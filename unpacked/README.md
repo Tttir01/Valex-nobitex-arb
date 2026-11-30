@@ -32,3 +32,27 @@ After configuring read-only API credentials in your local `.env`, run:
 PYTHONPATH=. python -m live.check_accounts
 ```
 This prints wallet balances and currently open orders from both exchanges. It never places or cancels orders. See [ACCOUNT_CONNECTION.md](ACCOUNT_CONNECTION.md) for credential-safety instructions.
+
+
+## Persistent exchange-order journal (read-only reconciliation foundation)
+
+The separate `live.exchange_order_store.ExchangeOrderStore` uses SQLite (WAL + FULL synchronous mode) to persist order intents, exchange order IDs, cumulative fills, terminal state, and an append-only event history. It is separate from the paper ledger and never submits or cancels orders.
+
+Use a path on a durable local disk or persistent volume, not an ephemeral GitHub Actions runner:
+```python
+from live.exchange_order_store import ExchangeOrderStore, reconcile_order_by_client_id
+from live.account import WallexAccount, NobitexAccount
+
+store = ExchangeOrderStore("/var/lib/valex-arb/exchange-orders.sqlite3")
+```
+
+The journal API supports:
+- `register_intent(...)`: persist a unique client order intent before any future order submission is implemented.
+- `reconcile_order_by_client_id(...)`: query the existing read-only status methods and persist the response.
+- `mark_lookup_failed(...)`: quarantine a record after a timeout or failed lookup.
+- `list_unresolved()`: list intents that are open, partial, quarantined, or otherwise not conclusively terminal.
+- `integrity_check()`: verify SQLite integrity and quantity invariants.
+
+For Nobitex, a known numeric exchange order ID is preferred for status lookup. Falling back to `clientOrderId` is only a lookup aid; it is not treated as guaranteed recovery. Unknown states, failed lookups, fill regressions, and ID conflicts fail closed. No retry is authorized by the journal.
+
+**Important:** this journal is currently a tested foundation, not an enabled live-order workflow. The GitHub Actions runner is ephemeral, so its filesystem cannot serve as the durable production database. Live trading remains hard-disabled until the order submission/recovery lifecycle is separately verified and connected to persistent storage.
