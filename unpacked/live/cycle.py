@@ -1,141 +1,105 @@
-"""
-Live arbitrage cycle:
-  1. Fetch order books from both exchanges (public).
-  2. Find shared symbols & compute estimated net profit.
-  3. Gate through RiskManager.
-  4. Place limit BUY on cheaper exchange.
-  5. Wait for fill (poll get_order).
-  6. Place limit SELL on the other exchange at target price.
-  7. Wait for sell fill.
-  8. Record P&L, update risk state, log.
-
-Default mode is PAPER. Pass --live to actually place orders.
-"""
-
+"""Cross-exchange opportunity scanner. Execution remains paper-only by default."""
 from __future__ import annotations
-
 import logging
-import time
 from dataclasses import dataclass
-from typing import Optional
-
-from live.exchanges import WallexClient, NobitexClient, OrderResult
+from typing import Any
+from live.exchanges import WallexClient, NobitexClient
 from live.risk import RiskManager
-from config import (
-    SCAN_INTERVAL,
-    MIN_PROFIT_PCT,
-    FEE_BUY,
-    FEE_SELL,
-    SLIPPAGE_BPS,
-    TRANSFER_COST,
-    PAPER_MODE,
-)
+from config import MIN_PROFIT_PCT,FEE_BUY,FEE_SELL,SLIPPAGE_BPS,TRANSFER_COST,PAPER_MODE,ENABLE_LIVE_TRADING
 
-log = logging.getLogger("live.cycle")
-
+log=logging.getLogger("live.cycle")
 
 @dataclass
 class ArbitrageOpportunity:
-    symbol: str
-    buy_exchange: str      # "wallex" | "nobitex"
-    sell_exchange: str
-    buy_price: float
-    sell_price: float
-    estimated_net_profit_pct: float
+    symbol:str
+    buy_exchange:str
+    sell_exchange:str
+    buy_price:float
+    sell_price:float
+    estimated_net_profit_pct:float
 
+def _unwrap_depth(payload:Any)->dict:
+    if not isinstance(payload,dict): return {}
+    cur=payload
+    for _ in range(4):
+        if any(k in cur for k in ("bids","asks","bid","ask")): return cur
+        nxt=cur.get("result",cur.get("data"))
+        if isinstance(nxt,dict): cur=nxt
+        else: break
+    return cur if isinstance(cur,dict) else {}
 
-def _top_of_book(depth: dict) -> tuple[float, float]:
-    """Return (best_bid, best_ask) from a depth response.
-    Handles both Wallex ({bids:[], asks:[]}) and Nobitex ({bids:[], asks:[]}).
-    """
-    bids = depth.get("bids", [])
-    asks = depth.get("asks", [])
-    best_bid = float(bids[0][0]) if bids else 0.0
-    best_ask = float(asks[0][0]) if asks else 0.0
-    return best_bid, best_ask
+def _price(level:Any)->float:
+    try:
+        if isinstance(level,dict):
+            return float(level.get("price",level.get("rate",0)) or 0)
+        if isinstance(level,(list,tuple)) and level:
+            return float(level[0])
+        return float(level)
+    except (TypeError,ValueError,IndexError):
+        return 0.0
 
+def _top_of_book(depth:dict)->tuple[float,float]:
+    d=_unwrap_depth(depth)
+    bids=d.get("bids") or d.get("bid") or []
+    asks=d.get("asks") or d.get("ask") or []
+    # Some APIs return a single level as an object.
+    if isinstance(bids,dict): bids=[bids]
+    if isinstance(asks,dict): asks=[asks]
+    bid=max((_price(x) for x in bids),default=0.0)
+    ask=min((p for p in (_price(x) for x in asks) if p>0),default=0.0)
+    if isinstance(bids,list) and bids:
+        bid=max((_price(x) for x in bids),default=0.0)
+    return bid,ask
 
-def scan_opportunities(wallex: WallexClient, nobitex: NobitexClient,
-                       symbols: list[str]) -> list[ArbitrageOpportunity]:
-    """Scan shared symbols for cross-exchange spread above threshold."""
-    opps: list[ArbitrageOpportunity] = []
-    for sym in symbols:
+def _net_pct(buy:float,sell:float)->float:
+    if buy<=0 or sell<=0: return float("-inf")
+    gross=(sell-buy)/buy*100.0
+    fees=(FEE_BUY+FEE_SELL)*100.0
+    slippage=max(0.0,SLIPPAGE_BPS)/100.0
+    transfer=max(0.0,TRANSFER_COST)*100.0
+    return gross-fees-slippage-transfer
+
+def scan_opportunities(wallex:WallexClient,nobitex:NobitexClient,
+                       symbols:list[str])->list[ArbitrageOpportunity]:
+    opportunities=[]
+    for symbol in symbols:
         try:
-            d_wal = wallex.get_depth(sym)
-            d_nob = nobitex.get_depth(sym)
+            wb,wa=_top_of_book(wallex.get_depth(symbol))
+            nb,na=_top_of_book(nobitex.get_depth(symbol))
         except Exception as exc:
-            log.warning("depth fetch failed for %s: %s", sym, exc)
+            log.warning("orderbook fetch failed for %s: %s",symbol,exc)
             continue
+        if min(wb,wa,nb,na)<=0:
+            log.warning("invalid/empty orderbook for %s; skipped",symbol)
+            continue
+        for buy_ex,buy,sell_ex,sell in (
+            ("wallex",wa,"nobitex",nb),
+            ("nobitex",na,"wallex",wb),
+        ):
+            net=_net_pct(buy,sell)
+            if net>=MIN_PROFIT_PCT:
+                opportunities.append(ArbitrageOpportunity(
+                    symbol=symbol,buy_exchange=buy_ex,sell_exchange=sell_ex,
+                    buy_price=buy,sell_price=sell,estimated_net_profit_pct=net))
+    return sorted(opportunities,key=lambda x:x.estimated_net_profit_pct,reverse=True)
 
-        w_bid, w_ask = _top_of_book(d_wal)
-        n_bid, n_ask = _top_of_book(d_nob)
+def execute_opportunity(opp:ArbitrageOpportunity,live:bool=False,
+                        risk:RiskManager|None=None,amount_usdt:float=0.0)->dict:
+    """Fail closed: no private order is sent until both exchange APIs are verified."""
+    risk=risk or RiskManager()
+    allowed,reason=risk.can_trade()
+    if not allowed:
+        return {"executed":False,"error":reason}
+    if live:
+        return {"executed":False,"error":
+                "LIVE_LOCKED: private order endpoints, signing, fills and balance reconciliation are not verified. No order sent."}
+    return {"executed":False,"paper":True,"symbol":opp.symbol,
+            "est_pct":opp.estimated_net_profit_pct,
+            "buy_exchange":opp.buy_exchange,"sell_exchange":opp.sell_exchange,
+            "buy_price":opp.buy_price,"sell_price":opp.sell_price,
+            "amount_usdt":float(amount_usdt),
+            "message":"PAPER ONLY — indicative spread; no order placed."}
 
-        # Scenario A: buy on Wallex (ask), sell on Nobitex (bid)
-        net_a = (n_bid - w_ask) / w_ask * 100
-        fees = (FEE_BUY + FEE_SELL) * 100
-        slip = SLIPPAGE_BPS / 10000 * 100
-        net_a_pct = net_a - fees - slip - (TRANSFER_COST * 100)
-        if net_a_pct >= MIN_PROFIT_PCT:
-            opps.append(ArbitrageOpportunity(
-                symbol=sym, buy_exchange="wallex", sell_exchange="nobitex",
-                buy_price=w_ask, sell_price=n_bid,
-                estimated_net_profit_pct=net_a_pct,
-            ))
-
-        # Scenario B: buy on Nobitex, sell on Wallex
-        net_b = (w_bid - n_ask) / n_ask * 100
-        net_b_pct = net_b - fees - slip - (TRANSFER_COST * 100)
-        if net_b_pct >= MIN_PROFIT_PCT:
-            opps.append(ArbitrageOpportunity(
-                symbol=sym, buy_exchange="nobitex", sell_exchange="wallex",
-                buy_price=n_ask, sell_price=w_bid,
-                estimated_net_profit_pct=net_b_pct,
-            ))
-
-    opps.sort(key=lambda o: o.estimated_net_profit_pct, reverse=True)
-    return opps
-
-
-def _poll_fill(client, order_id: str, timeout_s: int = 300,
-               poll_s: int = 3) -> bool:
-    """Poll get_order until status is 'filled' or timeout."""
-    deadline = time.time() + timeout_s
-    while time.time() < deadline:
-        info = client.get_order(order_id)
-        status = ""
-        if isinstance(info, dict):
-            status = str(info.get("status", "")).lower()
-        if status in ("filled", "done", "2"):
-            return True
-        if status in ("cancelled", "rejected", "3"):
-            return False
-        time.sleep(poll_s)
-    return False  # timeout → caller should cancel
-
-
-def execute_cycle(opp: ArbitrageOpportunity, amount_base: float,
-                  live: bool = False) -> dict:
-    """
-    Execute one arbitrage: buy on cheaper, sell on pricier.
-    Returns a summary dict.
-    """
-    wallex = WallexClient()
-    nobitex = NobitexClient()
-    risk = RiskManager()
-
-    can, reason = risk.can_trade()
-    if not can:
-        return {"executed": False, "reason": reason}
-
-    buy_ex = wallex if opp.buy_exchange == "wallex" else nobitex
-    sell_ex = wallex if opp.sell_exchange == "wallex" else nobitex
-    buy_name = opp.buy_exchange
-    sell_name = opp.sell_exchange
-
-    log.info("CROSS %s  buy@%s %.4f  sell@%s %.4f  est_net %.2f%%",
-             opp.symbol, buy_name, opp.buy_price,
-             sell_name, opp.sell_price, opp.estimated_net_profit_pct)
-
-    # ── PAPER: just log ─────────────────────────────────────────────────
-    if not live:
-        log.info("[PAPER] would BUY %s %s @ %.4f on %s",
+# Compatibility with the previous helper name.
+def execute_cycle(opp:ArbitrageOpportunity,amount_base:float,live:bool=False)->dict:
+    return execute_opportunity(opp,live=live,amount_usdt=amount_base*opp.buy_price)
