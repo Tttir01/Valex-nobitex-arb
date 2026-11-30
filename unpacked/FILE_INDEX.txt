@@ -31,6 +31,7 @@ unpacked/tests/test_balance_gate.py
 unpacked/tests/test_exchange_order_adapters.py
 unpacked/tests/test_market_discovery.py
 unpacked/tests/test_opportunity_notify.py
+unpacked/tests/test_order_recovery.py
 unpacked/tests/test_paper_execution.py
 unpacked/tests/test_paper_ledger.py
 unpacked/tests/test_paper_risk.py
