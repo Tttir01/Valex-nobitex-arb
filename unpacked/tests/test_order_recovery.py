@@ -1,7 +1,7 @@
 """Offline tests for conservative exchange-order recovery decisions."""
 import unittest
 
-from live.order_recovery import decide_order_recovery, read_only_open_order_guard
+from live.order_recovery import (decide_order_recovery, decide_paired_order_recovery,\n                                 read_only_open_order_guard)
 
 
 class OrderRecoveryDecisionTests(unittest.TestCase):
@@ -98,6 +98,65 @@ class OrderRecoveryDecisionTests(unittest.TestCase):
         }}, 2)
         self.assertEqual(result["decision"], "quarantine")
         self.assertEqual(result["reason"], "filled_status_but_quantity_incomplete")
+
+
+    def test_paired_recovery_reports_complete_only_when_both_legs_filled(self):
+        result = decide_paired_order_recovery(
+            "wallex", {"result": {"status": "FILLED", "origQty": "2", "executedQty": "2"}},
+            2,
+            "nobitex", {"order": {"status": "Done", "amount": "2", "matchedAmount": "2"}},
+            2,
+        )
+        self.assertEqual(result["decision"], "paired_complete")
+        self.assertEqual(result["unhedged_quantity"], 0.0)
+        self.assertFalse(result["retry_allowed"])
+
+    def test_paired_recovery_detects_buy_fill_without_sell_fill(self):
+        result = decide_paired_order_recovery(
+            "wallex", {"result": {"status": "FILLED", "origQty": "2", "executedQty": "2"}},
+            2,
+            "nobitex", {"order": {"status": "Canceled", "amount": "2", "matchedAmount": "0"}},
+            2,
+        )
+        self.assertEqual(result["decision"], "unhedged_exposure")
+        self.assertEqual(result["unhedged_quantity"], 2.0)
+        self.assertFalse(result["retry_allowed"])
+
+    def test_paired_recovery_preserves_equal_partial_fills_for_review(self):
+        result = decide_paired_order_recovery(
+            "wallex", {"result": {"status": "NEW", "origQty": "2", "executedQty": "0.5"}},
+            2,
+            "nobitex", {"order": {"status": "Active", "amount": "2",
+                                    "matchedAmount": "0.5", "unmatchedAmount": "1.5"}},
+            2,
+        )
+        self.assertEqual(result["decision"], "paired_open_review")
+        self.assertEqual(result["unhedged_quantity"], 0.0)
+        self.assertEqual(result["buy"]["remaining_quantity"], 1.5)
+        self.assertEqual(result["sell"]["remaining_quantity"], 1.5)
+        self.assertFalse(result["retry_allowed"])
+
+    def test_paired_recovery_quarantines_unknown_leg(self):
+        result = decide_paired_order_recovery(
+            "wallex", {"result": {"status": "FILLED", "origQty": "1", "executedQty": "1"}},
+            1,
+            "nobitex", {"order": {"status": "UnknownNewState", "amount": "1",
+                                    "matchedAmount": "0"}},
+            1,
+        )
+        self.assertEqual(result["decision"], "quarantine")
+        self.assertIsNone(result["unhedged_quantity"])
+        self.assertFalse(result["retry_allowed"])
+
+    def test_paired_recovery_detects_sell_fill_exceeding_buy_fill(self):
+        result = decide_paired_order_recovery(
+            "wallex", {"result": {"status": "CANCELED", "origQty": "2", "executedQty": "0.25"}},
+            2,
+            "nobitex", {"order": {"status": "Done", "amount": "2", "matchedAmount": "1"}},
+            2,
+        )
+        self.assertEqual(result["decision"], "unhedged_exposure")
+        self.assertEqual(result["unhedged_quantity"], -0.75)
 
 
 if __name__ == "__main__":
