@@ -160,11 +160,10 @@ def scan_opportunities(wallex:WallexClient,nobitex:NobitexClient,
 
 def execute_opportunity(opp:ArbitrageOpportunity,live:bool=False,
                         risk:RiskManager|None=None,amount_usdt:float=0.0)->dict:
-    """Create a local paired paper fill only; never calls exchange order endpoints."""
+    """Create an indicative local paired paper fill; never calls exchange order endpoints."""
     from datetime import datetime, timezone
     import hashlib
     import os
-    from pathlib import Path
     from live.paper_ledger import PaperLedger
 
     risk=risk or RiskManager()
@@ -178,29 +177,52 @@ def execute_opportunity(opp:ArbitrageOpportunity,live:bool=False,
         return {"executed":False,"error":"Invalid paper amount or price."}
 
     quantity=float(amount_usdt)/float(opp.buy_price)
-    # A stable 15-minute key makes workflow retries idempotent without suppressing
-    # later independent paper observations.
+    # A stable 15-minute key makes workflow retries idempotent.
     bucket=int(datetime.now(timezone.utc).timestamp())//900
     identity="|".join((opp.symbol.upper(),opp.buy_exchange.lower(),
                        opp.sell_exchange.lower(),f"{amount_usdt:.8f}",str(bucket)))
     tag=hashlib.sha256(identity.encode("utf-8")).hexdigest()[:24]
     ledger=PaperLedger(os.getenv("PAPER_LEDGER_PATH","data/paper-orders.json"))
-    buy=ledger.create_order(client_order_id=f"{tag}-buy",symbol=opp.symbol,
+    buy_client_id=f"{tag}-buy"
+    sell_client_id=f"{tag}-sell"
+    prior_ids={x.client_order_id for x in ledger.list_orders()}
+    duplicate_pair=buy_client_id in prior_ids and sell_client_id in prior_ids
+    buy=ledger.create_order(client_order_id=buy_client_id,symbol=opp.symbol,
         exchange=opp.buy_exchange,side="buy",quantity=quantity,limit_price=opp.buy_price)
-    sell=ledger.create_order(client_order_id=f"{tag}-sell",symbol=opp.symbol,
+    sell=ledger.create_order(client_order_id=sell_client_id,symbol=opp.symbol,
         exchange=opp.sell_exchange,side="sell",quantity=quantity,limit_price=opp.sell_price)
+
     # This is an indicative simulation at scanner VWAP, not a claim of executable fills.
     if buy.status in ("open","partially_filled"):
         ledger.apply_fill(buy.order_id,buy.quantity-buy.filled_quantity,opp.buy_price)
     if sell.status in ("open","partially_filled"):
         ledger.apply_fill(sell.order_id,sell.quantity-sell.filled_quantity,opp.sell_price)
+    buy=ledger.get_order(buy.order_id)
+    sell=ledger.get_order(sell.order_id)
     report=ledger.reconcile()
     if not report["ok"]:
         return {"executed":False,"paper":True,"error":"Paper ledger reconciliation failed",
                 "reconciliation":report}
-    return {"executed":True,"paper":True,"symbol":opp.symbol,
-            "buy_order_id":buy.order_id,"sell_order_id":sell.order_id,
-            "quantity":quantity,"buy_price":opp.buy_price,"sell_price":opp.sell_price,
+    if buy.status!="filled" or sell.status!="filled":
+        return {"executed":False,"paper":True,"error":"Paired paper orders are not both filled",
+                "buy_status":buy.status,"sell_status":sell.status,"reconciliation":report}
+
+    buy_cost=buy.filled_quantity*buy.average_fill_price
+    sell_proceeds=sell.filled_quantity*sell.average_fill_price
+    gross_pnl=sell_proceeds-buy_cost
+    fees=buy_cost*FEE_BUY+sell_proceeds*FEE_SELL
+    net_pnl=gross_pnl-fees
+    if not duplicate_pair:
+        # Risk PnL is denominated in the quote asset (USDT for current symbols).
+        risk.on_trade_opened()
+        risk.on_trade_closed(net_pnl)
+    return {"executed":True,"paper":True,"duplicate":duplicate_pair,
+            "symbol":opp.symbol,"buy_order_id":buy.order_id,"sell_order_id":sell.order_id,
+            "quantity":quantity,"buy_price":buy.average_fill_price,
+            "sell_price":sell.average_fill_price,
+            "gross_pnl_quote":gross_pnl,"fees_quote":fees,"paper_pnl_quote":net_pnl,
+            "risk_daily_pnl_quote":risk.state.daily_pnl,
+            "risk_trade_count":risk.state.trade_count,
             "estimated_net_profit_pct":opp.estimated_net_profit_pct,
             "reconciliation":report,
             "message":"PAPER SIMULATION ONLY — indicative VWAP fills; no exchange order sent."}
