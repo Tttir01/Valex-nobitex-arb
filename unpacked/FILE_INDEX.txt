@@ -2,6 +2,7 @@ unpacked/.env.example
 unpacked/.extracted-successfully
 unpacked/FILE_INDEX.txt
 unpacked/README.md
+unpacked/VALIDATION_REPORT.md
 unpacked/cd-opt.sh
 unpacked/config.py
 unpacked/live/__init__.py
