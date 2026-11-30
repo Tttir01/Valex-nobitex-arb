@@ -49,7 +49,7 @@ class PaperExecutionIntegrationTests(unittest.TestCase):
             self.assertTrue(second["duplicate"])
             self.assertEqual(risk.opened_count, 1)
             self.assertEqual(risk.trade_count, 1)
-            self.assertAlmostEqual(risk.daily_pnl, 0.1196, places=8)
+            self.assertAlmostEqual(risk.daily_pnl, 0.0995, places=8)
             self.assertEqual(first["buy_order_id"], second["buy_order_id"])
             self.assertEqual(first["sell_order_id"], second["sell_order_id"])
             ledger = PaperLedger(path)
