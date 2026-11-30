@@ -51,4 +51,7 @@ STOP_ON_LOSS=_bool("STOP_ON_LOSS",True)
 PAPER_MODE=_bool("PAPER_MODE",True)
 # Intentionally hard-disabled: private order endpoints/signatures in the uploaded
 # project have not yet been validated against both exchanges.
-ENABLE_LIVE_TRADING=_bool("ENABLE_LIVE_TRADING",False)
+# Hard safety lock: environment variables cannot enable real orders.
+# Remove this lock only after both exchange order/auth contracts and recovery
+# handling have been verified against the live APIs.
+ENABLE_LIVE_TRADING=False
