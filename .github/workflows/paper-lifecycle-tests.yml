@@ -1,0 +1,29 @@
+name: Paper order lifecycle tests
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "unpacked/live/paper_ledger.py"
+      - "unpacked/tests/test_paper_ledger.py"
+      - ".github/workflows/paper-lifecycle-tests.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  paper-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Run offline paper lifecycle tests
+        working-directory: unpacked
+        env:
+          PAPER_MODE: "true"
+          ENABLE_LIVE_TRADING: "false"
+        run: python -m unittest discover -s tests -p "test_paper_ledger.py" -v
