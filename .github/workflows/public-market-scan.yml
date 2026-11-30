@@ -2,6 +2,12 @@ name: Public market scan (Wallex + Nobitex)
 
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "unpacked/live/**"
+      - "unpacked/config.py"
+      - ".github/workflows/public-market-scan.yml"
   schedule:
     - cron: "*/15 * * * *"
 
