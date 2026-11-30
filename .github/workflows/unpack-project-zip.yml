@@ -1,0 +1,71 @@
+name: Extract uploaded project ZIP
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+
+jobs:
+  extract:
+    if: "!contains(github.event.head_commit.message, '[skip unzip]')"
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Extract ZIP safely
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          from zipfile import ZipFile
+          import shutil
+
+          archive = Path("ai-generated-files-2026-11-30.zip")
+          target = Path("unpacked")
+          if not archive.is_file():
+              raise SystemExit("Source ZIP not found")
+          if target.exists() and any(target.iterdir()):
+              print("unpacked/ already contains files; nothing to do")
+              raise SystemExit(0)
+
+          target.mkdir(exist_ok=True)
+          root = target.resolve()
+          with ZipFile(archive) as z:
+              for info in z.infolist():
+                  name = info.filename.replace("\\", "/")
+                  p = Path(name)
+                  if p.is_absolute() or ".." in p.parts:
+                      raise SystemExit(f"Unsafe ZIP path: {name}")
+                  mode = (info.external_attr >> 16) & 0o170000
+                  if mode == 0o120000:
+                      raise SystemExit(f"Symlink not allowed: {name}")
+                  dest = (target / p).resolve()
+                  if root not in dest.parents and dest != root:
+                      raise SystemExit(f"Path escapes extraction folder: {name}")
+                  if info.is_dir():
+                      dest.mkdir(parents=True, exist_ok=True)
+                  else:
+                      dest.parent.mkdir(parents=True, exist_ok=True)
+                      with z.open(info) as src, dest.open("wb") as out:
+                          shutil.copyfileobj(src, out)
+
+          (target / ".extracted-successfully").write_text(
+              "Extracted from ai-generated-files-2026-11-30.zip\n",
+              encoding="utf-8"
+          )
+          print("ZIP extracted successfully")
+          PY
+
+      - name: Commit extracted files
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add unpacked/
+          if git diff --cached --quiet; then
+            echo "No extracted files to commit"
+          else
+            git commit -m "[skip unzip] Extract project ZIP into unpacked/"
+            git push
+          fi
