@@ -32,6 +32,16 @@ class ExchangeOrderAdapterTests(unittest.TestCase):
             "DELETE", "/v1/account/orders?clientOrderId=w-order-1"
         )
 
+    def test_nobitex_uses_official_token_header_for_spot_api(self):
+        client = NobitexClient()
+        client.api_key = "test-token"
+        self.assertEqual(client._headers()["Authorization"], "Token test-token")
+
+    def test_nobitex_fiat_symbol_aliases_map_to_rial_quote(self):
+        self.assertEqual(NobitexClient._split_symbol("BTC-TMN"), ("btc", "rls"))
+        self.assertEqual(NobitexClient._split_symbol("BTCIRT"), ("btc", "rls"))
+        self.assertEqual(NobitexClient._split_symbol("BTCUSDT"), ("btc", "usdt"))
+
     def test_nobitex_order_splits_symbol_and_uses_token_api_contract(self):
         client = NobitexClient()
         response = {"status": "ok", "order": {"id": 12345, "status": "Active"}}
