@@ -24,3 +24,11 @@ Copy `.env.example` to `.env` on the machine running the bot and adjust public s
 
 ## Before any real trading
 Do not use `--live`. A real arbitrage transaction needs both exchange balances, market precision/minimum order sizes, account-specific fees, valid authenticated API methods, reliable order/fill reconciliation, partial-fill and cancellation handling, and a funded transfer/settlement plan. The current program intentionally refuses live orders until these are implemented and verified.
+
+
+## Authenticated read-only account test
+After configuring read-only API credentials in your local `.env`, run:
+```bash
+PYTHONPATH=. python -m live.check_accounts
+```
+This prints wallet balances and currently open orders from both exchanges. It never places or cancels orders. See [ACCOUNT_CONNECTION.md](ACCOUNT_CONNECTION.md) for credential-safety instructions.
