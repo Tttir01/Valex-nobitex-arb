@@ -6,6 +6,7 @@ from urllib.request import Request, urlopen
 import json
 
 from live.account import WallexAccount, NobitexAccount
+from live.balance_gate import free_balance, BalanceDataError
 
 
 def _decimal(value) -> Decimal:
@@ -130,6 +131,31 @@ def check_nobitex() -> tuple[bool, Decimal]:
         return False, Decimal("0")
 
 
+
+def _positive_asset_symbols(exchange: str, balances) -> set[str]:
+    """Return symbols with strictly positive spendable balances; never print amounts."""
+    symbols = set()
+    if exchange == "wallex" and isinstance(balances, dict):
+        candidates = [str(asset).upper() for asset in balances]
+    elif exchange == "nobitex" and isinstance(balances, list):
+        candidates = sorted({
+            str(row.get("currency", "")).upper()
+            for row in balances if isinstance(row, dict) and row.get("currency")
+        })
+    else:
+        return symbols
+    for asset in candidates:
+        if asset in {"RLS", "IRT", "TMN"}:
+            continue
+        try:
+            if free_balance(exchange, balances, asset) > 0:
+                symbols.add(asset)
+        except (BalanceDataError, ArithmeticError, TypeError, ValueError):
+            continue
+    return symbols
+
+
+
 def main() -> int:
     wallex_ok, wallex_toman = check_wallex()
     nobitex_ok, nobitex_toman = check_nobitex()
@@ -147,6 +173,15 @@ def main() -> int:
         except Exception as exc:
             print(f"Wallex market minimum lookup unavailable: {type(exc).__name__}")
         print("Nobitex public market stats do not provide a per-market minimum order value.")
+    if wallex_ok and nobitex_ok:
+        wallex_assets = _positive_asset_symbols("wallex", WallexAccount().balances())
+        nobitex_assets = _positive_asset_symbols("nobitex", NobitexAccount().balances())
+        common_assets = sorted(wallex_assets & nobitex_assets)
+        print("\\n=== POSITIVE FREE CRYPTO BALANCES (SYMBOLS ONLY) ===")
+        print(f"Wallex positive crypto assets: {len(wallex_assets)}")
+        print(f"Nobitex positive crypto assets: {len(nobitex_assets)}")
+        print("Positive on BOTH exchanges: " + (", ".join(common_assets) if common_assets else "none"))
+        print("No holdings quantities or credential data are displayed.")
     print("\\n=== SUMMARY ===")
     print(f"Wallex: {'OK' if wallex_ok else 'FAILED'}")
     print(f"Nobitex: {'OK' if nobitex_ok else 'FAILED'}")
