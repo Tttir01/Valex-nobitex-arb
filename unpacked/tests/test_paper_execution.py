@@ -13,6 +13,7 @@ class AllowRisk:
         self.daily_pnl = 0.0
         self.trade_count = 0
         self.opened_count = 0
+        self.state = type("State", (), {"daily_pnl": 0.0, "trade_count": 0})()
 
     def can_trade(self):
         return True, "ok"
@@ -23,6 +24,8 @@ class AllowRisk:
     def on_trade_closed(self, pnl):
         self.daily_pnl += float(pnl)
         self.trade_count += 1
+        self.state.daily_pnl += float(pnl)
+        self.state.trade_count += 1
 
 
 class PaperExecutionIntegrationTests(unittest.TestCase):
