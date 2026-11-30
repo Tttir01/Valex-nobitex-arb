@@ -46,10 +46,16 @@ jobs:
         with:
           python-version: "3.11"
 
+      - name: Install read-only account signing dependency
+        run: python -m pip install --disable-pip-version-check cryptography
+
       - name: Scan public order books and notify (paper only)
         working-directory: unpacked
         env:
           PYTHONPATH: .
+          WALLEX_API_KEY: ${{ secrets.WALLEX_API_KEY }}
+          NOBITEX_API_KEY: ${{ secrets.NOBITEX_API_KEY }}
+          NOBITEX_API_PRIVATE_KEY: ${{ secrets.NOBITEX_API_PRIVATE_KEY }}
           PAPER_MODE: "true"
           ENABLE_LIVE_TRADING: "false"
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
