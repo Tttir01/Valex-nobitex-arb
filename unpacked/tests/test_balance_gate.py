@@ -15,7 +15,7 @@ class BalanceGateTests(unittest.TestCase):
         with self.assertRaises(BalanceDataError):
             free_balance("nobitex",[{"currency":"rls","balance":"1000"}],"USDT")
     def test_locked_balance_is_not_spendable(self):
-        self.assertEqual(free_balance("wallex",{"BTC":{"value":"2","locked":"1.5"}},"BTC"),1)
+        self.assertEqual(free_balance("wallex",{"BTC":{"value":"2","locked":"1.5"}},"BTC"),0.5)
         self.assertEqual(free_balance("nobitex",[{"currency":"btc","balance":"2","blocked":"1.5"}],"BTC"),0.5)
     def test_rial_converts_to_toman(self):
         self.assertEqual(free_balance("nobitex",[{"currency":"rls","activeBalance":"9970000"}],"TMN"),997000)
