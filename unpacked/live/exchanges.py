@@ -43,6 +43,89 @@ class OrderResult:
     error: str = ""
 
 
+def normalize_order_state(exchange: str, response: dict) -> dict:
+    """Normalize documented exchange order fields without discarding partial fills.
+
+    Unknown or malformed states remain non-terminal/unknown so callers must fail closed.
+    """
+    if not isinstance(response, dict):
+        raise TypeError("order response must be a dictionary")
+    venue = str(exchange).strip().lower()
+    order = response
+    if venue == "wallex" and isinstance(response.get("result"), dict):
+        order = response["result"]
+    elif venue == "nobitex" and isinstance(response.get("order"), dict):
+        order = response["order"]
+    elif venue not in ("wallex", "nobitex"):
+        raise ValueError("exchange must be wallex or nobitex")
+
+    def number(*keys: str) -> float | None:
+        for key in keys:
+            if key not in order or order.get(key) is None:
+                continue
+            try:
+                value = float(order[key])
+                if value >= 0 and value == value and value not in (float("inf"), float("-inf")):
+                    return value
+            except (TypeError, ValueError, OverflowError):
+                return None
+        return None
+
+    if venue == "wallex":
+        original = number("origQty", "quantity")
+        filled = number("executedQty")
+        remaining = max(0.0, original - filled) if original is not None and filled is not None else None
+        raw_status = str(order.get("status", "")).strip().upper()
+        if raw_status == "FILLED":
+            status = "filled"
+        elif raw_status == "CANCELED":
+            status = "canceled"
+        elif raw_status == "NEW":
+            status = "partially_filled" if filled is not None and filled > 0 else "open"
+        elif raw_status in ("PARTIALLY_FILLED", "PARTIAL"):
+            status = "partially_filled"
+        else:
+            status = "unknown"
+        avg_price = number("executedPrice")
+        fee = number("fee")
+    else:
+        original = number("amount")
+        filled = number("matchedAmount")
+        remaining = number("unmatchedAmount")
+        raw_status = str(order.get("status", "")).strip().lower()
+        if raw_status in ("done", "filled"):
+            status = "filled"
+        elif raw_status in ("canceled", "cancelled"):
+            status = "canceled"
+        elif raw_status == "active":
+            status = "partially_filled" if filled is not None and filled > 0 else "open"
+        elif raw_status == "inactive":
+            status = "inactive"
+        else:
+            status = "unknown"
+        avg_price = number("averagePrice")
+        fee = number("fee")
+
+    # A cancellation can retain a non-zero matched amount; never erase that fill.
+    if filled is not None and original is not None and filled > original + max(1e-12, original * 1e-9):
+        status = "unknown"
+    return {
+        "exchange": venue,
+        "status": status,
+        "raw_status": raw_status,
+        "original_quantity": original,
+        "filled_quantity": filled,
+        "remaining_quantity": remaining,
+        "average_fill_price": avg_price,
+        "fee": fee,
+        "is_terminal": status in ("filled", "canceled"),
+        "has_partial_fill": filled is not None and filled > 0 and (
+            original is None or filled < original
+        ),
+        "raw": order,
+    }
+
+
 # ── Wallex client ───────────────────────────────────────────────────────────
 
 class WallexClient:
