@@ -17,6 +17,7 @@ class ArbitrageOpportunity:
     buy_price:float
     sell_price:float
     estimated_net_profit_pct:float
+    estimated_net_profit_quote:float = 0.0
 
 def _unwrap_depth(payload:Any)->dict:
     if not isinstance(payload,dict): return {}
@@ -155,7 +156,8 @@ def scan_opportunities(wallex:WallexClient,nobitex:NobitexClient,
             if net>=MIN_PROFIT_PCT:
                 opportunities.append(ArbitrageOpportunity(
                     symbol=symbol,buy_exchange=buy_ex,sell_exchange=sell_ex,
-                    buy_price=buy_avg,sell_price=sell_avg,estimated_net_profit_pct=net))
+                    buy_price=buy_avg,sell_price=sell_avg,estimated_net_profit_pct=net,
+                    estimated_net_profit_quote=spent*net/100.0))
     return sorted(opportunities,key=lambda x:x.estimated_net_profit_pct,reverse=True)
 
 def execute_opportunity(opp:ArbitrageOpportunity,live:bool=False,
