@@ -235,14 +235,23 @@ class NobitexClient:
             for market, details in stats.items():
                 if isinstance(details, dict) and details.get("isClosed") is True:
                     continue
-                symbol = str(market).upper().replace("-", "").replace("_", "")
-                if symbol:
+                raw_symbol = str(market).upper().replace("_", "")
+                # Nobitex stats keys use BASE-RLS; the matching Wallex quote is TMN.
+                # Both represent the same market, but Nobitex order-book prices are Rials.
+                if raw_symbol.endswith("-RLS"):
+                    symbol = raw_symbol[:-4].replace("-", "") + "TMN"
+                else:
+                    symbol = raw_symbol.replace("-", "")
+                if symbol and symbol not in ("GLOBAL",):
                     symbols.append(symbol)
         return sorted(set(symbols))
 
     def get_depth(self, symbol: str) -> dict:
-        # Official Nobitex public order book: GET /v3/orderbook/SYMBOL
-        path = f"{NOBITEX_DEPTH_PATH}/{symbol}"
+        # Official Nobitex public order book: GET /v3/orderbook/SYMBOL.
+        # The shared scanner label BASETMN maps to Nobitex's BASEIRT ticker.
+        normalized = symbol.upper().replace("-", "").replace("_", "")
+        api_symbol = normalized[:-3] + "IRT" if normalized.endswith("TMN") else normalized
+        path = f"{NOBITEX_DEPTH_PATH}/{api_symbol}"
         url = f"{self.base}{path}"
         req = Request(url, headers={"Accept": "application/json"})
         with urlopen(req, timeout=HTTP_TIMEOUT) as resp:
