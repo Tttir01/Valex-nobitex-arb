@@ -159,7 +159,8 @@ def scan_opportunities(wallex:WallexClient,nobitex:NobitexClient,
     return sorted(opportunities,key=lambda x:x.estimated_net_profit_pct,reverse=True)
 
 def execute_opportunity(opp:ArbitrageOpportunity,live:bool=False,
-                        risk:RiskManager|None=None,amount_usdt:float=0.0)->dict:
+                        risk:RiskManager|None=None,amount_usdt:float=0.0,
+                        execution_id:str|None=None)->dict:
     """Create an indicative local paired paper fill; never calls exchange order endpoints."""
     from datetime import datetime, timezone
     import hashlib
@@ -177,10 +178,13 @@ def execute_opportunity(opp:ArbitrageOpportunity,live:bool=False,
         return {"executed":False,"error":"Invalid paper amount or price."}
 
     quantity=float(amount_usdt)/float(opp.buy_price)
-    # A stable 15-minute key makes workflow retries idempotent.
-    bucket=int(datetime.now(timezone.utc).timestamp())//900
+    # Stable per scan-cycle namespace: retries of the same scan are idempotent,
+    # while later scans may use refreshed VWAP prices without colliding with old rows.
+    namespace = execution_id or os.getenv("PAPER_EXECUTION_ID")
+    if not namespace:
+        namespace = str(int(datetime.now(timezone.utc).timestamp()))
     identity="|".join((opp.symbol.upper(),opp.buy_exchange.lower(),
-                       opp.sell_exchange.lower(),f"{amount_usdt:.8f}",str(bucket)))
+                       opp.sell_exchange.lower(),f"{amount_usdt:.8f}",str(namespace)))
     tag=hashlib.sha256(identity.encode("utf-8")).hexdigest()[:24]
     ledger=PaperLedger(os.getenv("PAPER_LEDGER_PATH","data/paper-orders.json"))
     buy_client_id=f"{tag}-buy"
