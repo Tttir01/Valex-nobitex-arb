@@ -1,0 +1,29 @@
+name: Read-only exchange account check
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  account-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install signing dependency
+        run: python -m pip install --disable-pip-version-check cryptography
+      - name: Check authenticated balances and open orders (read-only)
+        working-directory: unpacked
+        env:
+          PYTHONPATH: .
+          WALLEX_API_KEY: ${{ secrets.WALLEX_API_KEY }}
+          NOBITEX_API_KEY: ${{ secrets.NOBITEX_API_KEY }}
+          NOBITEX_API_PRIVATE_KEY: ${{ secrets.NOBITEX_API_PRIVATE_KEY }}
+        run: python -m scripts.account_readonly_check
