@@ -9,6 +9,7 @@ unpacked/cd-opt.sh
 unpacked/config.py
 unpacked/live/__init__.py
 unpacked/live/account.py
+unpacked/live/check_accounts.py
 unpacked/live/cycle (2).py
 unpacked/live/cycle.py
 unpacked/live/exchanges (2).py
