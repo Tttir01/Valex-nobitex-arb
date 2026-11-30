@@ -68,12 +68,16 @@ def notify_opportunities(opportunities: Iterable[ArbitrageOpportunity], usdt_tom
     if not items:
         lines.append("ℹ️ در این نوبت هیچ فرصت آربیتراژی با حداقل سود خالص تعیین‌شده پیدا نشد.")
     else:
+        usdt_items = [x for x in items if getattr(x, "quote_currency", "USDT") == "USDT"]
+        toman_items = [x for x in items if getattr(x, "quote_currency", "USDT") == "TOMAN"]
+        usdt_profit = sum(max(0.0, x.estimated_net_profit_quote) for x in usdt_items)
+        toman_profit = sum(max(0.0, x.estimated_net_profit_quote) for x in toman_items)
         lines.extend([
             f"🔔 هشدارهای تازه: {len(fresh)} | فرصت‌های داخل بازه تکرار: {len(items) - len(fresh)}",
-            f"💰 مجموع سود خالص تخمینی: {sum(max(0.0, opp.estimated_net_profit_quote) for opp in items):.6f} USDT",
-            (f"💱 نرخ تبدیل زنده: هر تتر ≈ {usdt_toman_rate:,.0f} تومان (میانگین بهترین خرید و فروش نوبیتکس)" if usdt_toman_rate and usdt_toman_rate > 0 else "⚠️ نرخ زنده USDT/IRT در دسترس نیست؛ مبلغ تومانی محاسبه نشد."),
-            (f"💵 مجموع سود تخمینی به تومان: {sum(max(0.0, opp.estimated_net_profit_quote) for opp in items) * usdt_toman_rate:,.0f} تومان" if usdt_toman_rate and usdt_toman_rate > 0 else ""),
-            "ℹ️ این مجموع، جمع فرضی سود فرصت‌ها با حجم مبنای هر فرصت است؛ سود تحقق‌یافته نیست و فرصت‌ها ممکن است هم‌پوشان باشند.",
+            f"💰 مجموع سود فرصت‌های تتری: {usdt_profit:.6f} USDT",
+            (f"💵 معادل تتری به تومان: {usdt_profit * usdt_toman_rate:,.0f} تومان" if usdt_toman_rate and usdt_toman_rate > 0 else "⚠️ نرخ تبدیل تتر به تومان در دسترس نیست."),
+            f"💴 مجموع سود فرصت‌های ریالی: {toman_profit:,.0f} تومان",
+            "ℹ️ مجموع‌ها تخمینی و غیرتحقق‌یافته‌اند؛ فرصت‌ها ممکن است هم‌پوشان باشند.",
             "📋 فهرست فرصت‌ها (بر اساس سود خالص تخمینی):",
             "⚠️ ارقام تخمینی‌اند؛ عمق بازار، کارمزد و لغزش قیمت می‌توانند نتیجه واقعی را تغییر دهند.",
             "",
@@ -86,8 +90,10 @@ def notify_opportunities(opportunities: Iterable[ArbitrageOpportunity], usdt_tom
                 f"{index}) {opp.symbol} | خرید {opp.buy_exchange} → فروش {opp.sell_exchange}\n"
                 f"   خرید میانگین: {opp.buy_price:.10g} | فروش میانگین: {opp.sell_price:.10g}\n"
                 f"   سود خالص تخمینی: {opp.estimated_net_profit_pct:.3f}٪ | "
-                f"{opp.estimated_net_profit_quote:.6f} USDT"
-                + (f" ≈ {opp.estimated_net_profit_quote * usdt_toman_rate:,.0f} تومان" if usdt_toman_rate and usdt_toman_rate > 0 else "")
+                + (f"{opp.estimated_net_profit_quote:.6f} USDT"
+                   + (f" ≈ {opp.estimated_net_profit_quote * usdt_toman_rate:,.0f} تومان" if usdt_toman_rate and usdt_toman_rate > 0 else "")
+                   if getattr(opp, "quote_currency", "USDT") == "USDT"
+                   else f"{opp.estimated_net_profit_quote:,.0f} تومان")
                 + f" | {status}"
             )
         if len(items) > len(shown):
