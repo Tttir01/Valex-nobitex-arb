@@ -9,8 +9,20 @@ from live.paper_ledger import PaperLedger
 
 
 class AllowRisk:
+    def __init__(self):
+        self.daily_pnl = 0.0
+        self.trade_count = 0
+        self.opened_count = 0
+
     def can_trade(self):
         return True, "ok"
+
+    def on_trade_opened(self):
+        self.opened_count += 1
+
+    def on_trade_closed(self, pnl):
+        self.daily_pnl += float(pnl)
+        self.trade_count += 1
 
 
 class PaperExecutionIntegrationTests(unittest.TestCase):
@@ -19,11 +31,20 @@ class PaperExecutionIntegrationTests(unittest.TestCase):
             path = Path(tmp) / "ledger.json"
             opp = ArbitrageOpportunity("BTCUSDT", "wallex", "nobitex",
                                        100.0, 101.0, 0.6)
+            risk = AllowRisk()
             with patch.dict("os.environ", {"PAPER_LEDGER_PATH": str(path)}):
-                first = execute_opportunity(opp, live=False, risk=AllowRisk(), amount_usdt=20)
-                second = execute_opportunity(opp, live=False, risk=AllowRisk(), amount_usdt=20)
+                first = execute_opportunity(opp, live=False, risk=risk, amount_usdt=20)
+                second = execute_opportunity(opp, live=False, risk=risk, amount_usdt=20)
             self.assertTrue(first["executed"])
             self.assertTrue(first["paper"])
+            self.assertAlmostEqual(first["gross_pnl_quote"], 0.2, places=8)
+            self.assertAlmostEqual(first["fees_quote"], 0.0804, places=8)
+            self.assertAlmostEqual(first["paper_pnl_quote"], 0.1196, places=8)
+            self.assertFalse(first["duplicate"])
+            self.assertTrue(second["duplicate"])
+            self.assertEqual(risk.opened_count, 1)
+            self.assertEqual(risk.trade_count, 1)
+            self.assertAlmostEqual(risk.daily_pnl, 0.1196, places=8)
             self.assertEqual(first["buy_order_id"], second["buy_order_id"])
             self.assertEqual(first["sell_order_id"], second["sell_order_id"])
             ledger = PaperLedger(path)
