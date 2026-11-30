@@ -29,7 +29,7 @@ def _load_state(path: Path) -> dict:
         return {}
 
 
-def notify_opportunities(opportunities: Iterable[ArbitrageOpportunity]) -> int:
+def notify_opportunities(opportunities: Iterable[ArbitrageOpportunity], usdt_toman_rate: float | None = None) -> int:
     """Report every qualifying opportunity; cooldown suppresses alerts, not visibility."""
     token = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
     chat_id = os.getenv("TELEGRAM_CHAT_ID", "").strip()
@@ -70,8 +70,10 @@ def notify_opportunities(opportunities: Iterable[ArbitrageOpportunity]) -> int:
     else:
         lines.extend([
             f"🔔 هشدارهای تازه: {len(fresh)} | فرصت‌های داخل بازه تکرار: {len(items) - len(fresh)}",
-            f"💰 مجموع سود خالص تخمینی فرصت‌ها: {sum(max(0.0, opp.estimated_net_profit_quote) for opp in items):.6f} USDT",
-            "ℹ️ این مجموع، جمع فرضی سود فرصت‌ها با حجم مبنای هر فرصت است؛ سود تحقق‌یافته نیست و اجرای همه فرصت‌ها ممکن است به سرمایه جداگانه یا فرصت‌های هم‌پوشان وابسته باشد.",
+            f"💰 مجموع سود خالص تخمینی: {sum(max(0.0, opp.estimated_net_profit_quote) for opp in items):.6f} USDT",
+            (f"💱 نرخ تبدیل زنده: هر تتر ≈ {usdt_toman_rate:,.0f} تومان (میانگین بهترین خرید و فروش نوبیتکس)" if usdt_toman_rate and usdt_toman_rate > 0 else "⚠️ نرخ زنده USDT/IRT در دسترس نیست؛ مبلغ تومانی محاسبه نشد."),
+            (f"💵 مجموع سود تخمینی به تومان: {sum(max(0.0, opp.estimated_net_profit_quote) for opp in items) * usdt_toman_rate:,.0f} تومان" if usdt_toman_rate and usdt_toman_rate > 0 else ""),
+            "ℹ️ این مجموع، جمع فرضی سود فرصت‌ها با حجم مبنای هر فرصت است؛ سود تحقق‌یافته نیست و فرصت‌ها ممکن است هم‌پوشان باشند.",
             "📋 فهرست فرصت‌ها (بر اساس سود خالص تخمینی):",
             "⚠️ ارقام تخمینی‌اند؛ عمق بازار، کارمزد و لغزش قیمت می‌توانند نتیجه واقعی را تغییر دهند.",
             "",
@@ -83,8 +85,10 @@ def notify_opportunities(opportunities: Iterable[ArbitrageOpportunity]) -> int:
             lines.append(
                 f"{index}) {opp.symbol} | خرید {opp.buy_exchange} → فروش {opp.sell_exchange}\n"
                 f"   خرید میانگین: {opp.buy_price:.10g} | فروش میانگین: {opp.sell_price:.10g}\n"
-                f"   سود خالص تخمینی: {opp.estimated_net_profit_pct:.3f}٪ ≈ "
-                f"{opp.estimated_net_profit_quote:.6f} USDT | {status}"
+                f"   سود خالص تخمینی: {opp.estimated_net_profit_pct:.3f}٪ | "
+                f"{opp.estimated_net_profit_quote:.6f} USDT"
+                + (f" ≈ {opp.estimated_net_profit_quote * usdt_toman_rate:,.0f} تومان" if usdt_toman_rate and usdt_toman_rate > 0 else "")
+                + f" | {status}"
             )
         if len(items) > len(shown):
             lines.append(f"… و {len(items) - len(shown)} فرصت دیگر؛ برای جلوگیری از طولانی‌شدن پیام نمایش داده نشد.")
