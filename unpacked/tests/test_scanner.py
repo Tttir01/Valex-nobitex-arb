@@ -1,4 +1,5 @@
 import unittest
+import json
 import tempfile
 from pathlib import Path
 from unittest.mock import patch
@@ -57,6 +58,11 @@ class ScannerTests(unittest.TestCase):
         self.assertTrue(first["reconciliation"]["ok"])
         self.assertTrue(second["duplicate"])
         self.assertEqual(first["paper_pnl_toman"],second["paper_pnl_toman"])
+        self.assertEqual(first["trade_count"],1)
+        self.assertEqual(second["trade_count"],1)
+        risk=json.loads((Path(tmp)/"risk.json").read_text(encoding="utf-8"))
+        self.assertEqual(risk["trade_count"],1)
+        self.assertEqual(len(risk["recorded_execution_ids"]),1)
 
     def test_live_fails_closed(self):
         opp=ArbitrageOpportunity("BTCIRT","wallex","nobitex",100,110,1.0)
