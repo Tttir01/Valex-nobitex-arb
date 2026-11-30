@@ -30,7 +30,9 @@ jobs:
       - name: Restore Telegram alert cooldown history
         uses: actions/cache/restore@v4
         with:
-          path: unpacked/data/telegram-alert-history.json
+          path: |
+            unpacked/data/telegram-alert-history.json
+            unpacked/data/paper-orders.json
           key: ${{ runner.os }}-telegram-alert-history-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
             ${{ runner.os }}-telegram-alert-history-
@@ -49,12 +51,15 @@ jobs:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           TELEGRAM_ALERT_STATE: data/telegram-alert-history.json
+          PAPER_LEDGER_PATH: data/paper-orders.json
           TELEGRAM_ALERT_COOLDOWN_SECONDS: "3600"
         run: python -m live.run_live --once --symbols BTCUSDT,ETHUSDT --amount 10
 
       - name: Save Telegram alert cooldown history
-        if: always() && hashFiles('unpacked/data/telegram-alert-history.json') != ''
+        if: always() && (hashFiles('unpacked/data/telegram-alert-history.json') != '' || hashFiles('unpacked/data/paper-orders.json') != '')
         uses: actions/cache/save@v4
         with:
-          path: unpacked/data/telegram-alert-history.json
+          path: |
+            unpacked/data/telegram-alert-history.json
+            unpacked/data/paper-orders.json
           key: ${{ runner.os }}-telegram-alert-history-${{ github.run_id }}-${{ github.run_attempt }}
