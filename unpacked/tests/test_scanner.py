@@ -3,7 +3,7 @@ import json
 import tempfile
 from pathlib import Path
 from unittest.mock import patch
-from live.cycle import (_top_of_book,_valid_orderbook,_net_pct,ArbitrageOpportunity,execute_opportunity,execute_fiat_paper_opportunity,
+from live.cycle import (_top_of_book,_valid_orderbook,_net_pct,_net_profit_quote,ArbitrageOpportunity,execute_opportunity,execute_fiat_paper_opportunity,
                         _level_price_qty,_buy_for_quote,_sell_base,
                         _nobitex_rial_book_to_toman,_book_levels)
 
@@ -22,6 +22,13 @@ class ScannerTests(unittest.TestCase):
 
     def test_net_is_below_gross(self):
         self.assertLess(_net_pct(100,101),1.0)
+
+    def test_net_quote_deducts_both_fees_and_slippage_on_both_legs(self):
+        # Defaults: 0.25% fee per side and 10 bps slippage per side.
+        net = _net_profit_quote(100.0, 102.0)
+        expected = 2.0 - 0.25 - 0.255 - 0.202
+        self.assertAlmostEqual(net, expected)
+        self.assertAlmostEqual(_net_pct(100.0, 102.0), expected)
 
     def test_nobitex_rial_orderbook_is_normalized_to_toman(self):
         book = {"bids": [["1000000", "2.5"]], "asks": [["1010000", "3.0"]]}
