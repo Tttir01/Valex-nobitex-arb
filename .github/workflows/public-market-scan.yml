@@ -1,4 +1,5 @@
 name: Public market scan (Wallex + Nobitex)
+# Fresh public-endpoint retest; no private Nobitex credentials required.
 
 on:
   workflow_dispatch:
