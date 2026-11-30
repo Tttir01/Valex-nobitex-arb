@@ -1,11 +1,14 @@
 unpacked/.env.example
 unpacked/.extracted-successfully
+unpacked/ACCOUNT_CONNECTION.md
+unpacked/CI_TRIGGER.txt
 unpacked/FILE_INDEX.txt
 unpacked/README.md
 unpacked/VALIDATION_REPORT.md
 unpacked/cd-opt.sh
 unpacked/config.py
 unpacked/live/__init__.py
+unpacked/live/account.py
 unpacked/live/cycle (2).py
 unpacked/live/cycle.py
 unpacked/live/exchanges (2).py
@@ -17,4 +20,5 @@ unpacked/make-new-repo.sh
 unpacked/project-config.ini
 unpacked/python-module.py
 unpacked/source-file.env
+unpacked/tests/test_account.py
 unpacked/tests/test_scanner.py
