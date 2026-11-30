@@ -80,13 +80,24 @@ def _valid_orderbook(bid:float,ask:float)->bool:
     """Reject empty, locked, or crossed books; they are unsafe for arbitrage signals."""
     return bid>0 and ask>0 and bid<ask
 
+def _net_profit_quote(spent:float,proceeds:float)->float:
+    """Conservative estimated net P/L in quote currency after both-side fees and slippage."""
+    if spent<=0 or proceeds<=0:
+        return float("-inf")
+    buy_fee=spent*max(0.0,FEE_BUY)
+    sell_fee=proceeds*max(0.0,FEE_SELL)
+    # Apply the configured slippage allowance to each leg, not just once to the spread.
+    slippage_cost=(spent+proceeds)*max(0.0,SLIPPAGE_BPS)/10000.0
+    transfer_cost=spent*max(0.0,TRANSFER_COST)
+    return proceeds-spent-buy_fee-sell_fee-slippage_cost-transfer_cost
+
+
 def _net_pct(buy:float,sell:float)->float:
-    if buy<=0 or sell<=0: return float("-inf")
-    gross=(sell-buy)/buy*100.0
-    fees=(FEE_BUY+FEE_SELL)*100.0
-    slippage=max(0.0,SLIPPAGE_BPS)/100.0
-    transfer=max(0.0,TRANSFER_COST)*100.0
-    return gross-fees-slippage-transfer
+    """Net return percentage for equal-quantity fills at the supplied VWAPs."""
+    if buy<=0 or sell<=0:
+        return float("-inf")
+    # One unit of base asset: quote spent is buy VWAP and quote proceeds is sell VWAP.
+    return _net_profit_quote(buy,sell)/buy*100.0
 
 
 def _level_price_qty(level:Any)->tuple[float,float]:
@@ -213,13 +224,18 @@ def scan_opportunities(wallex:WallexClient,nobitex:NobitexClient,
             buy_avg=spent/base_qty
             sell_avg=proceeds/base_qty
             gross=(proceeds/spent-1.0)*100.0
-            net=_net_pct(buy_avg,sell_avg)
-            log.info("DEPTH %s buy=%s sell=%s quote=%.4f base=%.10g buy_vwap=%.10g sell_vwap=%.10g gross=%.4f%% estimated_net=%.4f%% required=%.4f%%",symbol,buy_ex,sell_ex,spent,base_qty,buy_avg,sell_avg,gross,net,MIN_PROFIT_PCT)
+            net_quote=_net_profit_quote(spent,proceeds)
+            net=net_quote/spent*100.0
+            log.info("DEPTH %s buy=%s sell=%s quote=%.4f base=%.10g buy_vwap=%.10g sell_vwap=%.10g gross=%.4f%% fees=%.8g slippage=%.8g transfer=%.8g estimated_net=%.4f%% net_quote=%.8g required=%.4f%%",
+                     symbol,buy_ex,sell_ex,spent,base_qty,buy_avg,sell_avg,gross,
+                     spent*max(0.0,FEE_BUY)+proceeds*max(0.0,FEE_SELL),
+                     (spent+proceeds)*max(0.0,SLIPPAGE_BPS)/10000.0,
+                     spent*max(0.0,TRANSFER_COST),net,net_quote,MIN_PROFIT_PCT)
             if net>=MIN_PROFIT_PCT:
                 opportunities.append(ArbitrageOpportunity(
                     symbol=symbol,buy_exchange=buy_ex,sell_exchange=sell_ex,
                     buy_price=buy_avg,sell_price=sell_avg,estimated_net_profit_pct=net,
-                    estimated_net_profit_quote=spent*net/100.0,
+                    estimated_net_profit_quote=net_quote,
                     quote_currency=quote_currency))
     return sorted(opportunities,key=lambda x:x.estimated_net_profit_pct,reverse=True)
 
