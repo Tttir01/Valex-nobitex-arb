@@ -186,7 +186,7 @@ class NobitexAccount:
         # Probe each documented wallet category using read-only endpoints.
         # Keep the wallet type with each row for later balance reconciliation.
         collected: list[dict] = []
-        for wallet_type in ("spot", "margin", "credit", "debit"):
+        for wallet_type in ("spot", "margin"):
             # Official Nobitex docs specify GET /users/wallets/list?type=...
             data = self._get("/users/wallets/list", {"type": wallet_type})
             wallets = data.get("wallets")
