@@ -70,3 +70,30 @@ def decide_order_recovery(exchange: str, response: dict | None,
                 "reason": "order_still_open_do_not_submit_duplicate"}
     return {**common, "decision": "quarantine",
             "reason": "unknown_or_nonterminal_exchange_state"}
+
+
+
+def read_only_open_order_guard(wallex_account, nobitex_account) -> dict:
+    """Fail closed when either venue reports an unresolved open order.
+
+    Uses only the account adapters' read-only open_orders methods. It does not
+    query by guessed identifiers, mutate orders, or authorize a retry.
+    Any API/schema failure blocks downstream paper execution for that cycle.
+    """
+    try:
+        wallex_orders = wallex_account.open_orders()
+        nobitex_orders = nobitex_account.open_orders()
+        if not isinstance(wallex_orders, list) or not isinstance(nobitex_orders, list):
+            return {"safe_to_proceed": False, "reason": "invalid_open_orders_response",
+                    "wallex_open": 0, "nobitex_open": 0}
+    except Exception as exc:
+        return {"safe_to_proceed": False,
+                "reason": "open_orders_lookup_failed:" + type(exc).__name__,
+                "wallex_open": 0, "nobitex_open": 0}
+
+    wallex_count, nobitex_count = len(wallex_orders), len(nobitex_orders)
+    if wallex_count or nobitex_count:
+        return {"safe_to_proceed": False, "reason": "unresolved_open_orders_present",
+                "wallex_open": wallex_count, "nobitex_open": nobitex_count}
+    return {"safe_to_proceed": True, "reason": "no_open_orders",
+            "wallex_open": 0, "nobitex_open": 0}
