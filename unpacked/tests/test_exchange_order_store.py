@@ -112,8 +112,8 @@ class ExchangeOrderStoreTests(unittest.TestCase):
         self.intent("nobi-001", "nobitex")
         row = self.store.record_snapshot(
             exchange="nobitex", client_order_id="nobi-001",
-            response={"order": {"status": "Active", "amount": "3",
-                                "matchedAmount": "1", "unmatchedAmount": "2"}},
+            response={"order": {"status": "Active", "amount": "2",
+                                "matchedAmount": "1", "unmatchedAmount": "1"}},
             exchange_order_id=987,
         )
         self.assertEqual(row["state"], "partially_filled")
