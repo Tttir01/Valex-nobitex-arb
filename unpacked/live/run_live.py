@@ -39,9 +39,13 @@ def main():
    opps=scan_opportunities(wallex,nobitex,symbols,args.amount)
    if not opps: log.info("No qualifying opportunities")
    for opp in opps[:5]:
-    execute_opportunity(opp,False,risk,args.amount)
-    log.info("PAPER %s buy %s %.8g / sell %s %.8g / net %.3f%%",
-      opp.symbol,opp.buy_exchange,opp.buy_price,opp.sell_exchange,opp.sell_price,opp.estimated_net_profit_pct)
+    result=execute_opportunity(opp,False,risk,args.amount)
+    if result.get("executed"):
+     log.info("PAPER %s buy %s %.8g / sell %s %.8g / paper_pnl=%.8g quote fees=%.8g duplicate=%s",
+      opp.symbol,opp.buy_exchange,opp.buy_price,opp.sell_exchange,opp.sell_price,
+      result.get("paper_pnl_quote",0.0),result.get("fees_quote",0.0),result.get("duplicate",False))
+    else:
+     log.warning("PAPER execution skipped for %s: %s",opp.symbol,result.get("error","unknown reason"))
    # Notifications are informational only and cannot place or modify orders.
    try:
     from live.opportunity_notify import notify_opportunities
