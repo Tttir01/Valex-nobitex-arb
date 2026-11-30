@@ -1,36 +1,29 @@
 # Authenticated account connection — read-only stage
 
-This stage adds authenticated, read-only access:
-- Wallex: `GET /v1/account/balances`, `GET /v1/account/openOrders`, `GET /v1/account/orders/{clientOrderId}`.
-- Nobitex: `GET /users/wallets/list`, `GET /market/orders/list`, and read-only `POST /market/orders/status`.
+Nobitex authentication uses the Ed25519 API-key scheme:
+- `Nobitex-Key`
+- `Nobitex-Signature`
+- `Nobitex-Timestamp`
 
-No order placement, cancellation, withdrawal, or transfer is exposed by this module.
-Wallex authentication uses the API key header documented by Wallex. Nobitex uses
-`Authorization: Token ...`.
+Each request signs `timestamp + METHOD + path_with_query + raw_body`.
+The private key is read only from the runtime environment and is never logged.
 
-## Credentials
-Create API keys with **read-only permissions only** for the first connection test.
-Put them in a local `.env` file beside the app (never in GitHub):
-```env
-WALLEX_API_KEY=your_read_only_wallex_key
-NOBITEX_API_KEY=your_read_only_nobitex_token
-```
-Do not send API keys or tokens in this chat. Do not enable trading permissions yet.
+Read-only endpoints used:
+- Wallex: balances and open orders.
+- Nobitex: `POST /users/wallets/list`, `GET /market/orders/list?status=open`,
+  and read-only `POST /market/orders/status`.
 
-## Run local tests
-```bash
-cd unpacked
-PYTHONPATH=. python -m unittest discover -s tests -v
-```
+Only the read-only `READ` permission is required for this stage. Do not grant
+`TRADE`, `WITHDRAW`, or transfer permissions.
 
-## Live account check
-The account check can only be completed after the user configures the two credentials
-on the machine running the bot. A green unit-test result is not proof that a real
-account authenticated successfully. Compare free/locked balances and open orders
-against each exchange's own website before proceeding.
+GitHub Actions secrets (never commit credentials):
+- `WALLEX_API_KEY`
+- `NOBITEX_API_KEY` (public key)
+- `NOBITEX_API_PRIVATE_KEY` (private key)
 
-## Remaining gated work
-Authenticated order creation and cancellation must be implemented and tested separately
-against each exchange's current API contract, with market precision/minimum-notional
-checks, idempotent client IDs, partial-fill reconciliation, cancel-race handling,
-and a durable local order journal. Real trading remains disabled.
+Nobitex API requests may be restricted to Iranian IP addresses. GitHub-hosted
+runners may therefore fail at the network/geography layer even when signing is
+correct. A failed remote check is not proof that the key is invalid.
+
+No order placement, cancellation, withdrawal, or transfer is implemented here.
+Real trading remains disabled.
