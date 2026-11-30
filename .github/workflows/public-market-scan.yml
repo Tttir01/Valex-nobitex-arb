@@ -56,7 +56,7 @@ jobs:
           MAX_DAILY_LOSS: "5"
           RISK_STATE_PATH: data/risk-state.json
           TELEGRAM_ALERT_COOLDOWN_SECONDS: "3600"
-        run: python -m live.run_live --once --symbols BTCUSDT,ETHUSDT --amount 10
+        run: python -m live.run_live --once --all-common-markets --amount 10
 
       - name: Save Telegram alert cooldown history
         if: always() && (hashFiles('unpacked/data/telegram-alert-history.json') != '' || hashFiles('unpacked/data/paper-orders.json') != '' || hashFiles('unpacked/data/risk-state.json') != '')
