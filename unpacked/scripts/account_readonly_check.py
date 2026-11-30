@@ -1,13 +1,15 @@
 """Manual, read-only credential smoke test for both exchanges.
 
-Prints connectivity, asset codes and open-order counts only; never prints balances,
-API keys, signatures, wallet IDs, or order details. No order mutation endpoints.
+Only asset codes with a positive, recognized free balance are printed.
+No amounts, API credentials, signatures, wallet IDs, or order details are exposed.
+No order mutation endpoints are called.
 """
 from __future__ import annotations
 import json
 import sys
 
 from live.account import WallexAccount, NobitexAccount
+from live.balance_gate import free_balance, BalanceDataError
 
 results = {}
 
@@ -16,14 +18,26 @@ def check(name, fn):
         data = fn()
         results[name] = {"ok": True, **data}
     except Exception as exc:
-        results[name] = {"ok": False, "error_type": type(exc).__name__, "message": str(exc)[:180]}
+        results[name] = {
+            "ok": False,
+            "error_type": type(exc).__name__,
+            "message": str(exc)[:180],
+        }
 
 def wallex():
     client = WallexAccount()
     balances = client.balances()
     orders = client.open_orders()
+    positive, unknown = [], 0
+    for asset in balances:
+        try:
+            if free_balance("wallex", balances, str(asset)) > 0:
+                positive.append(str(asset).upper())
+        except (BalanceDataError, ValueError, TypeError):
+            unknown += 1
     return {
-        "asset_codes": sorted(str(k) for k in balances.keys()),
+        "positive_free_asset_codes": sorted(set(positive)),
+        "unrecognized_balance_rows": unknown,
         "open_orders_count": len(orders),
     }
 
@@ -31,13 +45,21 @@ def nobitex():
     client = NobitexAccount()
     wallets = client.balances()
     orders = client.open_orders()
-    assets = sorted({
-        str(row.get("currency", "")).upper()
-        for row in wallets if isinstance(row, dict) and row.get("currency")
-    })
+    positive, unknown = [], 0
+    for row in wallets:
+        if not isinstance(row, dict) or not row.get("currency"):
+            unknown += 1
+            continue
+        asset = str(row["currency"]).upper()
+        try:
+            if free_balance("nobitex", wallets, asset) > 0:
+                positive.append(asset)
+        except (BalanceDataError, ValueError, TypeError):
+            unknown += 1
     return {
-        "asset_codes": assets,
+        "positive_free_asset_codes": sorted(set(positive)),
         "wallet_rows": len(wallets),
+        "unrecognized_balance_rows": unknown,
         "open_orders_count": len(orders),
     }
 
