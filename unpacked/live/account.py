@@ -170,23 +170,47 @@ class NobitexAccount:
             raise AccountAPIError("POST is blocked except allow-listed read-only account lookups")
         return self._request(path, "POST", payload=payload)
 
+    def profile_summary(self) -> dict:
+        """Return only non-sensitive profile metadata; never expose PII."""
+        data = self._get("/users/profile")
+        profile = data.get("profile")
+        if not isinstance(profile, dict):
+            raise AccountAPIError("Nobitex profile response is invalid")
+        return {
+            "available": True,
+            "profile_fields": sorted(profile.keys()),
+            "has_user_id": bool(profile.get("id") or profile.get("uid")),
+        }
+
     def balances(self) -> list[dict]:
-        # Current Nobitex wallet-list API is POST, not GET.
-        data = self._readonly_post("/users/wallets/list", {"type": "spot"})
-        wallets = data.get("wallets")
-        if not isinstance(wallets, list):
-            raise AccountAPIError("Nobitex wallet response has no wallets list")
-        if wallets:
-            return wallets
+        # Probe each documented wallet category using read-only endpoints.
+        # Keep the wallet type with each row for later balance reconciliation.
+        collected: list[dict] = []
+        for wallet_type in ("spot", "margin", "credit", "debit"):
+            data = self._readonly_post("/users/wallets/list", {"type": wallet_type})
+            wallets = data.get("wallets")
+            if not isinstance(wallets, list):
+                raise AccountAPIError(
+                    f"Nobitex {wallet_type} wallet response has no wallets list"
+                )
+            collected.extend(
+                {"wallet_type": wallet_type, **row}
+                for row in wallets if isinstance(row, dict)
+            )
+
+        if collected:
+            return collected
+
         # Secondary documented read-only summary endpoint.
         summary = self._readonly_post("/v2/wallets", {})
         rows = summary.get("wallets")
         if isinstance(rows, dict) and rows:
             return [
-                {"currency": currency, **(row if isinstance(row, dict) else {})}
+                {"wallet_type": "summary", "currency": currency,
+                 **(row if isinstance(row, dict) else {})}
                 for currency, row in rows.items()
             ]
-        return wallets
+        return collected
 
     def open_orders(self, src_currency: str | None = None,
                     dst_currency: str | None = None) -> list[dict]:
