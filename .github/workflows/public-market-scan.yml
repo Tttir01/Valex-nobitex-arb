@@ -1,5 +1,6 @@
 name: Public market scan (Wallex + Nobitex)
 # Public order books only; Telegram sends informational paper-mode alerts.
+# Manual verification trigger: this workflow remains public-scan-only and cannot submit orders.
 
 on:
   workflow_dispatch:
