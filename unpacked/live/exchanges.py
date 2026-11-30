@@ -93,6 +93,32 @@ class WallexClient:
 
     # ── public helpers ─────────────────────────────────────────────────────
 
+    def get_markets(self) -> list[str]:
+        """Return symbols from Wallex public spot market catalogue."""
+        url = f"{self.base}/v1/markets"
+        req = Request(url, headers={"Accept": "application/json"})
+        with urlopen(req, timeout=HTTP_TIMEOUT) as resp:
+            import json
+            payload = json.loads(resp.read())
+        result = payload.get("result", {}) if isinstance(payload, dict) else {}
+        markets = result.get("symbols", {}) if isinstance(result, dict) else {}
+        symbols = []
+        if isinstance(markets, dict):
+            rows = markets.values()
+        elif isinstance(markets, list):
+            rows = markets
+        else:
+            rows = []
+        for row in rows:
+            if not isinstance(row, dict):
+                continue
+            symbol = str(row.get("symbol", "")).upper().replace("-", "").replace("_", "")
+            status = str(row.get("status", "")).lower()
+            if symbol and status not in ("closed", "disabled", "inactive"):
+                if row.get("isClosed") is not True and row.get("active") is not False:
+                    symbols.append(symbol)
+        return sorted(set(symbols))
+
     def get_depth(self, symbol: str) -> dict:
         """GET /v1/depth?symbol=SYMBOL — official public endpoint, no auth."""
         # Official Wallex public order book: GET /v1/depth?symbol=BTCUSDT
@@ -177,6 +203,26 @@ class NobitexClient:
             return {"ok": False, "error": f"HTTP {e.code}: {e.read().decode()[:300]}"}
 
     # ── public ────────────────────────────────────────────────────────────
+
+    def get_markets(self) -> list[str]:
+        """Return currently open Nobitex spot symbols from public market stats."""
+        url = f"{self.base}/market/stats"
+        req = Request(url, headers={"Accept": "application/json"})
+        with urlopen(req, timeout=HTTP_TIMEOUT) as resp:
+            import json
+            payload = json.loads(resp.read())
+        if not isinstance(payload, dict) or payload.get("status") != "ok":
+            raise RuntimeError("Nobitex market catalogue response was not successful")
+        stats = payload.get("stats", {})
+        symbols = []
+        if isinstance(stats, dict):
+            for market, details in stats.items():
+                if isinstance(details, dict) and details.get("isClosed") is True:
+                    continue
+                symbol = str(market).upper().replace("-", "").replace("_", "")
+                if symbol:
+                    symbols.append(symbol)
+        return sorted(set(symbols))
 
     def get_depth(self, symbol: str) -> dict:
         # Official Nobitex public order book: GET /v3/orderbook/SYMBOL
