@@ -1,5 +1,6 @@
 import unittest
-from live.cycle import _top_of_book,_net_pct,ArbitrageOpportunity,execute_opportunity
+from live.cycle import (_top_of_book,_net_pct,ArbitrageOpportunity,execute_opportunity,
+                        _level_price_qty,_buy_for_quote,_sell_base)
 
 class ScannerTests(unittest.TestCase):
     def test_orderbook_list_levels(self):
@@ -10,6 +11,24 @@ class ScannerTests(unittest.TestCase):
         self.assertEqual(_top_of_book({}),(0.0,0.0))
     def test_net_is_below_gross(self):
         self.assertLess(_net_pct(100,101),1.0)
+
+    def test_level_price_quantity_pair(self):
+        self.assertEqual(_level_price_qty([100, 2]), (100.0, 2.0))
+
+    def test_buy_quote_across_depth(self):
+        fill = _buy_for_quote([(10.0, 0.5), (11.0, 1.0)], 10.0)
+        self.assertIsNotNone(fill)
+        base, spent = fill
+        self.assertAlmostEqual(spent, 10.0)
+        self.assertAlmostEqual(base, 0.5 + (5.0 / 11.0))
+
+    def test_sell_base_across_depth(self):
+        proceeds = _sell_base([(12.0, 0.25), (11.0, 0.5)], 0.5)
+        self.assertAlmostEqual(proceeds, 5.75)
+
+    def test_buy_rejects_insufficient_depth(self):
+        self.assertIsNone(_buy_for_quote([(10.0, 0.1)], 10.0))
+
     def test_live_fails_closed(self):
         opp=ArbitrageOpportunity("BTCIRT","wallex","nobitex",100,110,1.0)
         result=execute_opportunity(opp,live=True,amount_usdt=10)
