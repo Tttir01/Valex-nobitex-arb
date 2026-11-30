@@ -1,4 +1,4 @@
-"""Telegram alerts for estimated, depth-checked paper arbitrage opportunities."""
+"""Telegram scan reports and deduplicated opportunity alerts."""
 from __future__ import annotations
 
 import json
@@ -30,13 +30,14 @@ def _load_state(path: Path) -> dict:
 
 
 def notify_opportunities(opportunities: Iterable[ArbitrageOpportunity]) -> int:
-    """Send one grouped message; deduplicate each symbol/direction for a cooldown."""
+    """Send a status report on every scan; include fresh opportunities when present."""
     token = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
     chat_id = os.getenv("TELEGRAM_CHAT_ID", "").strip()
     if not token or not chat_id:
-        log.info("Telegram alert credentials absent; opportunity notifications skipped")
+        log.warning("Telegram report skipped: credentials are not configured")
         return 0
 
+    items = list(opportunities)
     now = int(time.time())
     cooldown = max(60, int(os.getenv("TELEGRAM_ALERT_COOLDOWN_SECONDS", "3600")))
     path = _state_path()
@@ -44,7 +45,7 @@ def notify_opportunities(opportunities: Iterable[ArbitrageOpportunity]) -> int:
     fresh: list[ArbitrageOpportunity] = []
     keys: list[str] = []
 
-    for opp in opportunities:
+    for opp in items:
         key = "|".join((opp.symbol.upper(), opp.buy_exchange.lower(), opp.sell_exchange.lower()))
         try:
             last_sent = int(state.get(key, 0))
@@ -54,40 +55,53 @@ def notify_opportunities(opportunities: Iterable[ArbitrageOpportunity]) -> int:
             fresh.append(opp)
             keys.append(key)
 
-    if not fresh:
-        log.info("No new Telegram alerts (all qualifying opportunities are within cooldown)")
-        return 0
-
     lines = [
-        "🔔 فرصت آربیتراژ شناسایی شد (فقط پایش؛ بدون سفارش)",
-        "⚠️ سودها تخمینی‌اند و تضمین اجرا یا سود نیستند؛ پیش از معامله عمق و کارمزد نهایی را بررسی کنید.",
+        "📊 گزارش خودکار اسکن آربیتراژ والکس و نوبیتکس",
+        "وضعیت: اسکن بازار با موفقیت انجام شد.",
+        f"فرصت‌های واجد شرایط: {len(items)}",
+        "حالت اجرا: فقط پایش و شبیه‌سازی؛ معامله واقعی غیرفعال است.",
         "",
     ]
-    for opp in fresh[:8]:
+    if not items:
+        lines.append("ℹ️ در این نوبت هیچ فرصت آربیتراژ با حداقل سود خالص تعیین‌شده پیدا نشد.")
+    elif not fresh:
+        lines.append("ℹ️ فرصت واجد شرایط جدیدی برای هشدار نیست؛ هشدارهای قبلی هنوز در بازه جلوگیری از تکرار هستند.")
+    else:
         lines.extend([
-            f"نماد: {opp.symbol}",
-            f"خرید: {opp.buy_exchange} | میانگین: {opp.buy_price:.10g}",
-            f"فروش: {opp.sell_exchange} | میانگین: {opp.sell_price:.10g}",
-            f"سود خالص تخمینی: {opp.estimated_net_profit_pct:.3f}٪",
-            "—",
+            f"🔔 فرصت‌های تازه برای اطلاع‌رسانی: {len(fresh)}",
+            "⚠️ سودها تخمینی‌اند و تضمین اجرا یا سود نیستند.",
+            "",
         ])
-    if len(fresh) > 8:
-        lines.append(f"و {len(fresh) - 8} فرصت دیگر در گزارش اسکن ثبت شد.")
-    message = "\n".join(lines)
+        for opp in fresh[:8]:
+            lines.extend([
+                f"نماد: {opp.symbol}",
+                f"خرید: {opp.buy_exchange} | میانگین: {opp.buy_price:.10g}",
+                f"فروش: {opp.sell_exchange} | میانگین: {opp.sell_price:.10g}",
+                f"سود خالص تخمینی: {opp.estimated_net_profit_pct:.3f}٪",
+                "—",
+            ])
+        if len(fresh) > 8:
+            lines.append(f"و {len(fresh) - 8} فرصت دیگر.")
+
     try:
-        send_message(message)
+        send_message("\n".join(lines))
     except Exception as exc:
-        # Never let a notification outage interrupt the paper scanner.
-        log.warning("Telegram opportunity notification failed: %s", str(exc)[:180])
+        log.warning("Telegram scan report failed: %s", str(exc)[:180])
         return 0
 
     for key in keys:
         state[key] = now
-    try:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps(state, ensure_ascii=False, sort_keys=True), encoding="utf-8")
-    except OSError as exc:
-        # Message was sent; failure to persist means a later run may repeat it.
-        log.warning("Telegram alert history could not be saved: %s", type(exc).__name__)
-    log.info("Telegram opportunity alert sent (%d item(s))", min(len(fresh), 8))
+    if keys:
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(json.dumps(state, ensure_ascii=False, sort_keys=True), encoding="utf-8")
+        except OSError as exc:
+            log.warning("Telegram alert history could not be saved: %s", type(exc).__name__)
+
+    log.info("Telegram scan report sent successfully (qualifying=%d, fresh_alerts=%d)", len(items), min(len(fresh), 8))
     return min(len(fresh), 8)
+
+
+if __name__ == "__main__":
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
+    notify_opportunities([])
