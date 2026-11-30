@@ -3,6 +3,7 @@ import json
 import tempfile
 from pathlib import Path
 from unittest.mock import patch
+from live import opportunity_notify
 from live.cycle import (_top_of_book,_valid_orderbook,_net_pct,_net_profit_quote,ArbitrageOpportunity,execute_opportunity,execute_fiat_paper_opportunity,
                         _level_price_qty,_buy_for_quote,_sell_base,
                         _nobitex_rial_book_to_toman,_book_levels)
@@ -76,6 +77,40 @@ class ScannerTests(unittest.TestCase):
         self.assertEqual(first["paper_pnl_toman"],second["paper_pnl_toman"])
         self.assertEqual(first["trade_count"],1)
         self.assertEqual(second["trade_count"],1)
+
+
+    def test_public_scan_alert_is_explicitly_theoretical_and_not_inventory_checked(self):
+        opp=ArbitrageOpportunity("BTCTMN","wallex","nobitex",100000,101000,0.5,
+                                 estimated_net_profit_quote=500,quote_currency="TOMAN")
+        with tempfile.TemporaryDirectory() as tmp:
+            with patch.dict("os.environ", {
+                "TELEGRAM_BOT_TOKEN":"test-token",
+                "TELEGRAM_CHAT_ID":"test-chat",
+                "TELEGRAM_ALERT_STATE":str(Path(tmp)/"alerts.json"),
+            }):
+                with patch.object(opportunity_notify,"PUBLIC_SCAN_ONLY",True):
+                    with patch.object(opportunity_notify,"send_message") as send:
+                        opportunity_notify.notify_opportunities([opp])
+        message=send.call_args.args[0]
+        self.assertIn("موجودی حساب‌ها بررسی نشده",message)
+        self.assertIn("بدون شبیه‌سازی سفارش",message)
+        self.assertIn("PUBLIC_THEORETICAL",message)
+
+    def test_paper_alert_does_not_claim_inventory_verified(self):
+        opp=ArbitrageOpportunity("BTCTMN","wallex","nobitex",100000,101000,0.5,
+                                 estimated_net_profit_quote=500,quote_currency="TOMAN")
+        with tempfile.TemporaryDirectory() as tmp:
+            with patch.dict("os.environ", {
+                "TELEGRAM_BOT_TOKEN":"test-token",
+                "TELEGRAM_CHAT_ID":"test-chat",
+                "TELEGRAM_ALERT_STATE":str(Path(tmp)/"alerts.json"),
+            }):
+                with patch.object(opportunity_notify,"PUBLIC_SCAN_ONLY",False):
+                    with patch.object(opportunity_notify,"send_message") as send:
+                        opportunity_notify.notify_opportunities([opp])
+        message=send.call_args.args[0]
+        self.assertIn("PAPER ONLY",message)
+        self.assertIn("ACCOUNT_STATUS_NOT_INCLUDED",message)
 
     def test_live_fails_closed(self):
         opp=ArbitrageOpportunity("BTCIRT","wallex","nobitex",100,110,1.0)
