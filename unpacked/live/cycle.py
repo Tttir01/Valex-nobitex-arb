@@ -256,10 +256,15 @@ def execute_fiat_paper_opportunity(opp:ArbitrageOpportunity,amount_toman:float,e
     slippage_cost=buy_cost*max(0.0,SLIPPAGE_BPS)/10000.0
     transfer_cost=buy_cost*max(0.0,TRANSFER_COST)
     net=gross-fees-slippage_cost-transfer_cost
-    if not duplicate:
+    recorded_ids=set(risk_state.get("recorded_execution_ids",[]))
+    if tag not in recorded_ids:
+        # Recovery-safe: if a run stopped after ledger fills but before risk-state save,
+        # the next retry records this completed pair exactly once.
         risk_state["daily_pnl_toman"]=float(risk_state.get("daily_pnl_toman",0.0))+net
         risk_state["trade_count"]=int(risk_state.get("trade_count",0))+1
         risk_state["last_trade_ts"]=time.time()
+        recorded_ids.add(tag)
+        risk_state["recorded_execution_ids"]=sorted(recorded_ids)
         risk_path.parent.mkdir(parents=True,exist_ok=True)
         fd,tmp=tempfile.mkstemp(prefix=risk_path.name,dir=str(risk_path.parent))
         try:
