@@ -28,4 +28,4 @@ jobs:
         env:
           PAPER_MODE: "true"
           ENABLE_LIVE_TRADING: "false"
-        run: python -m unittest discover -s tests -p "test_paper_ledger.py" -v
+        run: python -m unittest discover -s tests -p "test_paper_*.py" -v
