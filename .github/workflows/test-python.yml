@@ -19,7 +19,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      - name: Compile and run tests
+      - name: Compile, tests, imports and public API smoke test
         id: checks
         continue-on-error: true
         env:
@@ -32,20 +32,50 @@ jobs:
           TESTS=$?
           python -c "from live.run_live import main; from live.cycle import scan_opportunities, execute_opportunity; print('imports OK')"
           IMPORTS=$?
+          python - <<'PY'
+          import json, urllib.request
+          tests = [
+              ("Wallex BTCUSDT", "https://api.wallex.ir/v1/depth?symbol=BTCUSDT", "wallex"),
+              ("Nobitex BTCUSDT", "https://apiv2.nobitex.ir/v3/orderbook/BTCUSDT", "nobitex"),
+          ]
+          failed = []
+          for label, url, venue in tests:
+              try:
+                  req = urllib.request.Request(url, headers={"Accept":"application/json","User-Agent":"arb-smoke-test/1.0"})
+                  with urllib.request.urlopen(req, timeout=15) as response:
+                      data = json.loads(response.read())
+                  if venue == "wallex":
+                      book = data.get("result", {})
+                      bids = book.get("bid", [])
+                      asks = book.get("ask", [])
+                      ok = data.get("success") is True and bool(bids) and bool(asks)
+                  else:
+                      ok = data.get("status") == "ok" and bool(data.get("bids")) and bool(data.get("asks"))
+                  print(f"{label}: {'PASS' if ok else 'FAIL'}")
+                  if not ok: failed.append(label)
+              except Exception as exc:
+                  print(f"{label}: FAIL ({type(exc).__name__}: {exc})")
+                  failed.append(label)
+          with open("/tmp/api_smoke.txt","w",encoding="utf-8") as f:
+              f.write("API smoke: " + ("PASS" if not failed else "FAIL: "+", ".join(failed)))
+          raise SystemExit(1 if failed else 0)
+          PY
+          API_SMOKE=$?
           {
             echo "# Validation report"
             echo
             echo "- Python compileall exit: $COMPILE"
             echo "- Unit tests exit: $TESTS"
             echo "- Application imports exit: $IMPORTS"
+            cat /tmp/api_smoke.txt 2>/dev/null || echo "API smoke: did not complete"
             echo
-            if [ "$COMPILE" -eq 0 ] && [ "$TESTS" -eq 0 ] && [ "$IMPORTS" -eq 0 ]; then
+            if [ "$COMPILE" -eq 0 ] && [ "$TESTS" -eq 0 ] && [ "$IMPORTS" -eq 0 ] && [ "$API_SMOKE" -eq 0 ]; then
               echo "RESULT=PASS"
             else
               echo "RESULT=FAIL"
             fi
           } > unpacked/VALIDATION_REPORT.md
-          if [ "$COMPILE" -eq 0 ] && [ "$TESTS" -eq 0 ] && [ "$IMPORTS" -eq 0 ]; then exit 0; else exit 1; fi
+          if [ "$COMPILE" -eq 0 ] && [ "$TESTS" -eq 0 ] && [ "$IMPORTS" -eq 0 ] && [ "$API_SMOKE" -eq 0 ]; then exit 0; else exit 1; fi
       - name: Commit validation report
         if: always()
         run: |
