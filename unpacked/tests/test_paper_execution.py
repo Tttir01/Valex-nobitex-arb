@@ -36,8 +36,10 @@ class PaperExecutionIntegrationTests(unittest.TestCase):
                                        100.0, 101.0, 0.6)
             risk = AllowRisk()
             with patch.dict("os.environ", {"PAPER_LEDGER_PATH": str(path)}):
-                first = execute_opportunity(opp, live=False, risk=risk, amount_usdt=20)
-                second = execute_opportunity(opp, live=False, risk=risk, amount_usdt=20)
+                first = execute_opportunity(opp, live=False, risk=risk, amount_usdt=20,
+                                            execution_id="scan-1")
+                second = execute_opportunity(opp, live=False, risk=risk, amount_usdt=20,
+                                             execution_id="scan-1")
             self.assertTrue(first["executed"])
             self.assertTrue(first["paper"])
             self.assertAlmostEqual(first["gross_pnl_quote"], 0.2, places=8)
@@ -54,6 +56,27 @@ class PaperExecutionIntegrationTests(unittest.TestCase):
             orders = ledger.list_orders()
             self.assertEqual(len(orders), 2)
             self.assertTrue(all(x.status == "filled" for x in orders))
+            self.assertTrue(ledger.reconcile()["ok"])
+
+
+    def test_new_scan_cycle_allows_updated_vwap_prices(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "ledger.json"
+            first_opp = ArbitrageOpportunity("BTCUSDT", "wallex", "nobitex",
+                                             100.0, 101.0, 0.6)
+            refreshed_opp = ArbitrageOpportunity("BTCUSDT", "wallex", "nobitex",
+                                                  102.0, 103.0, 0.6)
+            risk = AllowRisk()
+            with patch.dict("os.environ", {"PAPER_LEDGER_PATH": str(path)}):
+                first = execute_opportunity(first_opp, live=False, risk=risk,
+                                             amount_usdt=20, execution_id="scan-1")
+                second = execute_opportunity(refreshed_opp, live=False, risk=risk,
+                                              amount_usdt=20, execution_id="scan-2")
+            self.assertTrue(first["executed"])
+            self.assertTrue(second["executed"])
+            self.assertFalse(second["duplicate"])
+            ledger = PaperLedger(path)
+            self.assertEqual(len(ledger.list_orders()), 4)
             self.assertTrue(ledger.reconcile()["ok"])
 
     def test_live_request_is_blocked_without_ledger_write(self):
