@@ -109,6 +109,7 @@ def check_nobitex() -> tuple[bool, Decimal]:
         print("Nobitex wallet row schema: " + " | ".join(sorted({str(k) for row in wallets for k in row.keys()})))
         print("Nobitex wallet types: " + ", ".join(sorted({str(row.get("wallet_type", "unknown")) for row in wallets})))
         print(f"Spendable Toman: {_toman_text(toman)} Toman")
+        print(f"Asset symbols returned (first 30): {', '.join(sorted(assets)[:30]) or 'none'}")
         print(f"USDT asset entry: {'present' if 'USDT' in assets else 'not returned'}")
         print(f"Open orders: {len(orders)}")
         print("Nobitex authenticated read-only check: OK")
