@@ -1,0 +1,46 @@
+"""Tests for Telegram opportunity report visibility and cooldown behavior."""
+import json
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from live.cycle import ArbitrageOpportunity
+from live.opportunity_notify import notify_opportunities
+
+
+class OpportunityNotifyTests(unittest.TestCase):
+    def test_cooldown_suppresses_repeat_alert_but_lists_each_opportunity(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            state_path = Path(tmp) / "history.json"
+            opportunities = [
+                ArbitrageOpportunity("BTCUSDT", "wallex", "nobitex", 100.0, 101.0, 0.55),
+                ArbitrageOpportunity("ETHUSDT", "nobitex", "wallex", 200.0, 202.0, 0.62),
+                ArbitrageOpportunity("XRPUSDT", "wallex", "nobitex", 1.0, 1.02, 0.71),
+                ArbitrageOpportunity("ONEUSDT", "nobitex", "wallex", 0.01, 0.0102, 0.81),
+            ]
+            history = {
+                "|".join((opp.symbol, opp.buy_exchange, opp.sell_exchange)): 9500
+                for opp in opportunities
+            }
+            state_path.write_text(json.dumps(history), encoding="utf-8")
+            with patch.dict("os.environ", {
+                "TELEGRAM_BOT_TOKEN": "test-token",
+                "TELEGRAM_CHAT_ID": "test-chat",
+                "TELEGRAM_ALERT_STATE": str(state_path),
+                "TELEGRAM_ALERT_COOLDOWN_SECONDS": "3600",
+            }), patch("live.opportunity_notify.time.time", return_value=10000), patch(
+                "live.opportunity_notify.send_message"
+            ) as send:
+                fresh_count = notify_opportunities(opportunities)
+
+            self.assertEqual(fresh_count, 0)
+            message = send.call_args.args[0]
+            for symbol in ("BTCUSDT", "ETHUSDT", "XRPUSDT", "ONEUSDT"):
+                self.assertIn(symbol, message)
+            self.assertIn("در بازه جلوگیری از تکرار", message)
+            self.assertIn("سود خالص تخمینی", message)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
