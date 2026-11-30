@@ -96,9 +96,11 @@ class WallexClient:
 
     def get_depth(self, symbol: str) -> dict:
         """GET /v2/depth/all/{symbol} — public, no auth."""
-        path = f"{WALLEX_DEPTH_PATH}/{symbol}"
-        url = f"{self.base}{path}"
-        req = Request(url)
+        # Official Wallex public order book: GET /v1/depth?symbol=BTCUSDT
+        from urllib.parse import urlencode
+        query = urlencode({"symbol": symbol})
+        url = f"{self.base}{WALLEX_DEPTH_PATH}?{query}"
+        req = Request(url, headers={"Accept": "application/json"})
         with urlopen(req, timeout=HTTP_TIMEOUT) as resp:
             import json
             return json.loads(resp.read())
@@ -177,6 +179,7 @@ class NobitexClient:
     # ── public ────────────────────────────────────────────────────────────
 
     def get_depth(self, symbol: str) -> dict:
+        # Official Nobitex public order book: GET /v3/orderbook/SYMBOL
         path = f"{NOBITEX_DEPTH_PATH}/{symbol}"
         url = f"{self.base}{path}"
         req = Request(url, headers={"Accept": "application/json"})
