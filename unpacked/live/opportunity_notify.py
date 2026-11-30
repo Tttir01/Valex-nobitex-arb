@@ -74,9 +74,10 @@ def notify_opportunities(opportunities: Iterable[ArbitrageOpportunity], usdt_tom
         toman_profit = sum(max(0.0, x.estimated_net_profit_quote) for x in toman_items)
         lines.extend([
             f"🔔 هشدارهای تازه: {len(fresh)} | فرصت‌های داخل بازه تکرار: {len(items) - len(fresh)}",
-            f"💰 مجموع سود فرصت‌های تتری: {usdt_profit:.6f} USDT",
-            (f"💵 معادل تتری به تومان: {usdt_profit * usdt_toman_rate:,.0f} تومان" if usdt_toman_rate and usdt_toman_rate > 0 else "⚠️ نرخ تبدیل تتر به تومان در دسترس نیست."),
-            f"💴 مجموع سود فرصت‌های ریالی: {toman_profit:,.0f} تومان",
+            f"💰 مجموع سود خالص تخمینی: {usdt_profit:.6f} USDT",
+            (f"💱 نرخ تبدیل زنده: هر تتر ≈ {usdt_toman_rate:,.0f} تومان (میانگین بهترین خرید و فروش نوبیتکس)" if usdt_toman_rate and usdt_toman_rate > 0 else "⚠️ نرخ زنده USDT/IRT در دسترس نیست؛ مبلغ تومانی سود تتری محاسبه نشد."),
+            (f"💵 مجموع سود تخمینی به تومان: {usdt_profit * usdt_toman_rate:,.0f} تومان" if usdt_toman_rate and usdt_toman_rate > 0 else ""),
+            f"💴 مجموع سود فرصت‌های بازار ریالی: {toman_profit:,.0f} تومان",
             "ℹ️ مجموع‌ها تخمینی و غیرتحقق‌یافته‌اند؛ فرصت‌ها ممکن است هم‌پوشان باشند.",
             "📋 فهرست فرصت‌ها (بر اساس سود خالص تخمینی):",
             "⚠️ ارقام تخمینی‌اند؛ عمق بازار، کارمزد و لغزش قیمت می‌توانند نتیجه واقعی را تغییر دهند.",
