@@ -117,5 +117,51 @@ class ExchangeOrderAdapterTests(unittest.TestCase):
             client.get_market_constraints("BTCTMN")
 
 
+    def test_wallex_order_passes_optional_idempotency_client_id(self):
+        client = WallexClient()
+        response = {"success": True, "result": {"clientOrderId": "wallex-client-123"}}
+        with patch("live.exchanges.ENABLE_LIVE_TRADING", True), patch.object(
+            client, "_request", return_value=response
+        ) as request:
+            result = client.place_order("buy", "BTCUSDT", 50000, 0.001,
+                                        client_order_id="wallex-client-123")
+        self.assertEqual(request.call_args.args[2]["client_id"], "wallex-client-123")
+        self.assertTrue(result.ok)
+        self.assertEqual(result.order_id, "wallex-client-123")
+
+    def test_nobitex_order_passes_documented_client_order_id(self):
+        client = NobitexClient()
+        response = {"status": "ok", "order": {"id": 12345}}
+        with patch("live.exchanges.ENABLE_LIVE_TRADING", True), patch.object(
+            client, "_request", return_value=response
+        ) as request:
+            result = client.place_order("buy", "BTCUSDT", 50000, 0.001,
+                                        client_order_id="arb-cycle-123")
+        self.assertEqual(request.call_args.args[2]["clientOrderId"], "arb-cycle-123")
+        self.assertTrue(result.ok)
+
+    def test_nobitex_status_and_cancel_accept_client_order_id(self):
+        client = NobitexClient()
+        with patch.object(client, "_request", return_value={"status": "ok", "order": {"id": 1}}) as request:
+            client.get_order("arb-cycle-123")
+        request.assert_called_once_with(
+            "POST", "/market/orders/status", {"clientOrderId": "arb-cycle-123"}
+        )
+        with patch("live.exchanges.ENABLE_LIVE_TRADING", True), patch.object(
+            client, "_request", return_value={"status": "ok"}
+        ) as request:
+            self.assertTrue(client.cancel_order("arb-cycle-123"))
+        request.assert_called_once_with(
+            "POST", "/market/orders/update-status",
+            {"clientOrderId": "arb-cycle-123", "status": "canceled"}
+        )
+
+    def test_nobitex_client_order_id_is_limited_to_32_characters(self):
+        client = NobitexClient()
+        with self.assertRaisesRegex(ValueError, "1 to 32"):
+            client.place_order("buy", "BTCUSDT", 1, 1,
+                               client_order_id="x" * 33)
+
+
 if __name__ == "__main__":
     unittest.main()
