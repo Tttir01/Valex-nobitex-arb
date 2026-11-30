@@ -187,7 +187,8 @@ class NobitexAccount:
         # Keep the wallet type with each row for later balance reconciliation.
         collected: list[dict] = []
         for wallet_type in ("spot", "margin", "credit", "debit"):
-            data = self._readonly_post("/users/wallets/list", {"type": wallet_type})
+            # Official Nobitex docs specify GET /users/wallets/list?type=...
+            data = self._get("/users/wallets/list", {"type": wallet_type})
             wallets = data.get("wallets")
             if not isinstance(wallets, list):
                 raise AccountAPIError(
@@ -201,7 +202,8 @@ class NobitexAccount:
         # The list endpoint can occasionally return a partial wallet set.
         # Cross-check the read-only summary endpoint and merge missing currencies.
         # Nobitex documents /v2/wallets as an alternative wallet listing endpoint.
-        summary = self._readonly_post("/v2/wallets", {})
+        # Official API documents GET /v2/wallets (not POST).
+        summary = self._get("/v2/wallets", {"type": "spot"})
         rows = summary.get("wallets")
         summary_rows = []
         if isinstance(rows, dict):
