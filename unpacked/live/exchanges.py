@@ -1,11 +1,8 @@
 """
-Real order-placement clients for Wallex and Nobitex.
+Public order-book clients for Wallex and Nobitex.
 
-All endpoints and signing details are driven by config so you can
-adjust a single line in .env without touching logic.
-
-IMPORTANT: Before going live, verify the exact private-endpoint paths
-and signature scheme with each exchange's API documentation or support.
+Private order placement is intentionally blocked in this build. The uploaded
+private endpoints/signatures and order lifecycle are not yet verified.
 """
 
 from __future__ import annotations
@@ -65,6 +62,8 @@ class WallexClient:
         return hmac.new(self.secret.encode(), msg, hashlib.sha512).hexdigest()
 
     def _request(self, method: str, path: str, payload: dict | None = None) -> dict:
+        if method.upper() != "GET":
+            raise RuntimeError("LIVE_LOCKED: private mutations are disabled pending API verification")
         body = ""
         if payload is not None:
             import json
@@ -95,7 +94,7 @@ class WallexClient:
     # ── public helpers ─────────────────────────────────────────────────────
 
     def get_depth(self, symbol: str) -> dict:
-        """GET /v2/depth/all/{symbol} — public, no auth."""
+        """GET /v1/depth?symbol=SYMBOL — official public endpoint, no auth."""
         # Official Wallex public order book: GET /v1/depth?symbol=BTCUSDT
         from urllib.parse import urlencode
         query = urlencode({"symbol": symbol})
@@ -146,9 +145,8 @@ class WallexClient:
 
 class NobitexClient:
     """
-    Auth: Authorization: Token <api_key>
-    Endpoints (v3): /v3/orderbook/all/{symbol} (public)
-                    /v3/orders (private, needs Token)
+    Public order book: GET /v3/orderbook/SYMBOL (no authentication).
+    Private trading endpoints are not enabled in this build.
     """
 
     def __init__(self) -> None:
@@ -162,6 +160,8 @@ class NobitexClient:
         return h
 
     def _request(self, method: str, path: str, payload: dict | None = None) -> dict:
+        if method.upper() != "GET":
+            raise RuntimeError("LIVE_LOCKED: private mutations are disabled pending API verification")
         import json
         body = json.dumps(payload, separators=(",", ":")) if payload else ""
         headers = self._headers()
