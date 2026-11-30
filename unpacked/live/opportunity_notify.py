@@ -10,6 +10,7 @@ from typing import Iterable
 
 from live.cycle import ArbitrageOpportunity
 from live.telegram_notify import send_message
+from config import PUBLIC_SCAN_ONLY
 
 log = logging.getLogger("live.telegram_alerts")
 
@@ -58,11 +59,17 @@ def notify_opportunities(opportunities: Iterable[ArbitrageOpportunity], usdt_tom
             fresh.append(opp)
             keys.append(key)
 
+    execution_mode = (
+        "حالت اجرا: PUBLIC SCAN ONLY؛ موجودی حساب‌ها بررسی نشده؛ بدون شبیه‌سازی سفارش و بدون معامله واقعی."
+        if PUBLIC_SCAN_ONLY else
+        "حالت اجرا: PAPER ONLY؛ این گزارش به‌تنهایی تأیید موجودی یا مجوز معامله واقعی نیست."
+    )
+    opportunity_status = "PUBLIC_THEORETICAL" if PUBLIC_SCAN_ONLY else "ACCOUNT_STATUS_NOT_INCLUDED"
     lines = [
         "📊 گزارش خودکار اسکن آربیتراژ والکس و نوبیتکس",
         "وضعیت: اسکن بازار با موفقیت انجام شد.",
         f"فرصت‌های واجد شرایط: {len(items)}",
-        "حالت اجرا: فقط پایش و شبیه‌سازی؛ معامله واقعی غیرفعال است.",
+        execution_mode,
         "⚠️ هزینه انتقال اولیه/Seed در سودها لحاظ نشده؛ شبکه و کارمزد برداشت باید در هر دو صرافی تطبیق داده شود.",
         "",
     ]
@@ -91,6 +98,7 @@ def notify_opportunities(opportunities: Iterable[ArbitrageOpportunity], usdt_tom
             lines.append(
                 f"{index}) {opp.symbol} | خرید {opp.buy_exchange} → فروش {opp.sell_exchange}\n"
                 f"   خرید میانگین: {opp.buy_price:.10g} | فروش میانگین: {opp.sell_price:.10g}\n"
+                f"   وضعیت: {opportunity_status}\n"
                 f"   سود خالص تخمینی: {opp.estimated_net_profit_pct:.3f}٪ | "
                 + (f"{opp.estimated_net_profit_quote:.6f} USDT"
                    + (f" ≈ {opp.estimated_net_profit_quote * usdt_toman_rate:,.0f} تومان" if usdt_toman_rate and usdt_toman_rate > 0 else "")
