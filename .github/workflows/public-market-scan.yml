@@ -68,8 +68,8 @@ jobs:
           FIAT_PAPER_RISK_STATE_PATH: data/fiat-paper-risk.json
           FEE_BUY: "0.0025"
           FEE_SELL: "0.0025"
-          TRADE_AMOUNT_USDT: "1"
-          TRADE_AMOUNT_TOMAN: "100000"
+          TRADE_AMOUNT_USDT: "12"
+          TRADE_AMOUNT_TOMAN: "350000"
           MAX_DAILY_LOSS_TOMAN: "100000"
           TELEGRAM_ALERT_COOLDOWN_SECONDS: "3600"
         run: python -m live.run_live --once --all-common-markets --amount 1
