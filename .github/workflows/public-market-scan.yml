@@ -10,7 +10,7 @@ on:
       - "unpacked/config.py"
       - ".github/workflows/public-market-scan.yml"
   schedule:
-    - cron: "*/15 * * * *"
+    - cron: "*/5 * * * *"
 
 permissions:
   contents: read
@@ -46,17 +46,12 @@ jobs:
         with:
           python-version: "3.11"
 
-      - name: Install read-only account signing dependency
-        run: python -m pip install --disable-pip-version-check cryptography
-
       - name: Scan public order books and notify (paper only)
         working-directory: unpacked
         env:
           PYTHONPATH: .
-          WALLEX_API_KEY: ${{ secrets.WALLEX_API_KEY }}
-          NOBITEX_API_KEY: ${{ secrets.NOBITEX_API_KEY }}
-          NOBITEX_API_PRIVATE_KEY: ${{ secrets.NOBITEX_API_PRIVATE_KEY }}
           PAPER_MODE: "true"
+          PUBLIC_SCAN_ONLY: "true"
           ENABLE_LIVE_TRADING: "false"
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
