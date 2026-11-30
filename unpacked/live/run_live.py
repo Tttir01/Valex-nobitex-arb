@@ -6,7 +6,7 @@ import os
 import signal
 import time
 
-from live.cycle import scan_opportunities, execute_opportunity
+from live.cycle import scan_opportunities, execute_opportunity, execute_fiat_paper_opportunity
 from live.exchanges import WallexClient, NobitexClient
 from live.risk import RiskManager
 from config import (
@@ -96,12 +96,21 @@ def main():
             if not opportunities:
                 log.info("No qualifying opportunities across %d markets", len(symbols))
             for opportunity in opportunities[:5]:
-                if opportunity.quote_currency != "USDT":
-                    log.info(
-                        "FIAT PAPER SIGNAL ONLY %s buy=%s sell=%s estimated_pnl=%.4f Toman; ledger simulation skipped",
-                        opportunity.symbol, opportunity.buy_exchange,
-                        opportunity.sell_exchange, opportunity.estimated_net_profit_quote,
+                if opportunity.quote_currency == "TOMAN":
+                    result = execute_fiat_paper_opportunity(
+                        opportunity, TRADE_AMOUNT_TOMAN, execution_id=execution_id
                     )
+                    if result.get("executed"):
+                        log.info(
+                            "FIAT PAPER %s buy=%s sell=%s gross=%.2f fees=%.2f net=%.2f Toman daily_net=%.2f trades=%d duplicate=%s",
+                            opportunity.symbol, opportunity.buy_exchange, opportunity.sell_exchange,
+                            result.get("gross_pnl_toman", 0.0), result.get("fees_toman", 0.0),
+                            result.get("paper_pnl_toman", 0.0), result.get("daily_pnl_toman", 0.0),
+                            result.get("trade_count", 0), result.get("duplicate", False),
+                        )
+                    else:
+                        log.warning("FIAT PAPER execution skipped for %s: %s",
+                                    opportunity.symbol, result.get("error", "unknown reason"))
                     continue
                 result = execute_opportunity(
                     opportunity, False, risk, args.amount, execution_id=execution_id
