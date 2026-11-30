@@ -18,6 +18,7 @@ class ArbitrageOpportunity:
     sell_price:float
     estimated_net_profit_pct:float
     estimated_net_profit_quote:float = 0.0
+    quote_currency:str = "USDT"
 
 def _unwrap_depth(payload:Any)->dict:
     if not isinstance(payload,dict): return {}
@@ -38,6 +39,28 @@ def _price(level:Any)->float:
         return float(level)
     except (TypeError,ValueError,IndexError):
         return 0.0
+
+def _nobitex_rial_book_to_toman(depth:dict)->dict:
+    """Convert Nobitex IRT order-book prices (Rial) to Toman; quantities stay unchanged."""
+    book=_unwrap_depth(depth)
+    converted=dict(book)
+    for side in ("bids","asks"):
+        levels=book.get(side) or []
+        if isinstance(levels,dict):
+            levels=[levels]
+        out=[]
+        for level in levels if isinstance(levels,list) else []:
+            if isinstance(level,(list,tuple)) and len(level)>=2:
+                out.append([str(float(level[0])/10.0),level[1]])
+            elif isinstance(level,dict):
+                item=dict(level)
+                key="price" if "price" in item else "rate"
+                if key in item:
+                    item[key]=str(float(item[key])/10.0)
+                out.append(item)
+        converted[side]=out
+    return converted
+
 
 def _top_of_book(depth:dict)->tuple[float,float]:
     d=_unwrap_depth(depth)
@@ -106,14 +129,20 @@ def _sell_base(bids:list[tuple[float,float]],base_amount:float)->float|None:
     return None
 
 def scan_opportunities(wallex:WallexClient,nobitex:NobitexClient,
-                       symbols:list[str],quote_amount:float=10.0)->list[ArbitrageOpportunity]:
+                       symbols:list[str],quote_amount:float=10.0,
+                       quote_amount_toman:float=10_000_000.0)->list[ArbitrageOpportunity]:
     opportunities=[]
-    if quote_amount<=0:
-        raise ValueError("quote_amount must be positive")
+    if quote_amount<=0 or quote_amount_toman<=0:
+        raise ValueError("quote amounts must be positive")
     for symbol in symbols:
+        is_toman=symbol.upper().endswith("TMN")
+        active_quote_amount=quote_amount_toman if is_toman else quote_amount
+        quote_currency="TOMAN" if is_toman else "USDT"
         try:
             w_depth=wallex.get_depth(symbol)
             n_depth=nobitex.get_depth(symbol)
+            if is_toman:
+                n_depth=_nobitex_rial_book_to_toman(n_depth)
             wb,wa=_top_of_book(w_depth)
             nb,na=_top_of_book(n_depth)
         except Exception as exc:
@@ -139,9 +168,9 @@ def scan_opportunities(wallex:WallexClient,nobitex:NobitexClient,
             ("nobitex",n_asks,"wallex",w_bids),
         )
         for buy_ex,asks,sell_ex,bids in directions:
-            buy_fill=_buy_for_quote(asks,quote_amount)
+            buy_fill=_buy_for_quote(asks,active_quote_amount)
             if buy_fill is None:
-                log.info("DEPTH %s buy=%s insufficient asks for quote_amount=%.4f",symbol,buy_ex,quote_amount)
+                log.info("DEPTH %s buy=%s insufficient asks for quote_amount=%.4f %s",symbol,buy_ex,active_quote_amount,quote_currency)
                 continue
             base_qty,spent=buy_fill
             proceeds=_sell_base(bids,base_qty)
@@ -157,7 +186,8 @@ def scan_opportunities(wallex:WallexClient,nobitex:NobitexClient,
                 opportunities.append(ArbitrageOpportunity(
                     symbol=symbol,buy_exchange=buy_ex,sell_exchange=sell_ex,
                     buy_price=buy_avg,sell_price=sell_avg,estimated_net_profit_pct=net,
-                    estimated_net_profit_quote=spent*net/100.0))
+                    estimated_net_profit_quote=spent*net/100.0,
+                    quote_currency=quote_currency))
     return sorted(opportunities,key=lambda x:x.estimated_net_profit_pct,reverse=True)
 
 def execute_opportunity(opp:ArbitrageOpportunity,live:bool=False,
