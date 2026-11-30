@@ -2,6 +2,7 @@
 from __future__ import annotations
 import argparse
 import logging
+import os
 import signal
 import time
 
@@ -81,13 +82,19 @@ def main():
         "WALLEX/NOBITEX SCANNER [PAPER ONLY] markets=%d amount=%s USDT live_trading=DISABLED",
         len(symbols), args.amount,
     )
+    execution_namespace = os.getenv("GITHUB_RUN_ID") or f"local-{int(time.time())}"
+    scan_cycle = 0
     while _running:
+        scan_cycle += 1
+        execution_id = f"{execution_namespace}-{scan_cycle}"
         try:
             opportunities = scan_opportunities(wallex, nobitex, symbols, args.amount)
             if not opportunities:
                 log.info("No qualifying opportunities across %d markets", len(symbols))
             for opportunity in opportunities[:5]:
-                result = execute_opportunity(opportunity, False, risk, args.amount)
+                result = execute_opportunity(
+                    opportunity, False, risk, args.amount, execution_id=execution_id
+                )
                 if result.get("executed"):
                     log.info(
                         "PAPER %s buy %s %.8g / sell %s %.8g / paper_pnl=%.8g quote fees=%.8g duplicate=%s",
