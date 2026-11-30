@@ -160,20 +160,50 @@ def scan_opportunities(wallex:WallexClient,nobitex:NobitexClient,
 
 def execute_opportunity(opp:ArbitrageOpportunity,live:bool=False,
                         risk:RiskManager|None=None,amount_usdt:float=0.0)->dict:
-    """Fail closed: no private order is sent until both exchange APIs are verified."""
+    """Create a local paired paper fill only; never calls exchange order endpoints."""
+    from datetime import datetime, timezone
+    import hashlib
+    import os
+    from pathlib import Path
+    from live.paper_ledger import PaperLedger
+
     risk=risk or RiskManager()
     allowed,reason=risk.can_trade()
     if not allowed:
         return {"executed":False,"error":reason}
-    if live:
+    if live or ENABLE_LIVE_TRADING or not PAPER_MODE:
         return {"executed":False,"error":
-                "LIVE_LOCKED: private order endpoints, signing, fills and balance reconciliation are not verified. No order sent."}
-    return {"executed":False,"paper":True,"symbol":opp.symbol,
-            "est_pct":opp.estimated_net_profit_pct,
-            "buy_exchange":opp.buy_exchange,"sell_exchange":opp.sell_exchange,
-            "buy_price":opp.buy_price,"sell_price":opp.sell_price,
-            "amount_usdt":float(amount_usdt),
-            "message":"PAPER ONLY — indicative spread; no order placed."}
+                "LIVE_LOCKED: paper mode must remain enabled; no exchange order sent."}
+    if amount_usdt<=0 or opp.buy_price<=0 or opp.sell_price<=0:
+        return {"executed":False,"error":"Invalid paper amount or price."}
+
+    quantity=float(amount_usdt)/float(opp.buy_price)
+    # A stable 15-minute key makes workflow retries idempotent without suppressing
+    # later independent paper observations.
+    bucket=int(datetime.now(timezone.utc).timestamp())//900
+    identity="|".join((opp.symbol.upper(),opp.buy_exchange.lower(),
+                       opp.sell_exchange.lower(),f"{amount_usdt:.8f}",str(bucket)))
+    tag=hashlib.sha256(identity.encode("utf-8")).hexdigest()[:24]
+    ledger=PaperLedger(os.getenv("PAPER_LEDGER_PATH","data/paper-orders.json"))
+    buy=ledger.create_order(client_order_id=f"{tag}-buy",symbol=opp.symbol,
+        exchange=opp.buy_exchange,side="buy",quantity=quantity,limit_price=opp.buy_price)
+    sell=ledger.create_order(client_order_id=f"{tag}-sell",symbol=opp.symbol,
+        exchange=opp.sell_exchange,side="sell",quantity=quantity,limit_price=opp.sell_price)
+    # This is an indicative simulation at scanner VWAP, not a claim of executable fills.
+    if buy.status in ("open","partially_filled"):
+        ledger.apply_fill(buy.order_id,buy.quantity-buy.filled_quantity,opp.buy_price)
+    if sell.status in ("open","partially_filled"):
+        ledger.apply_fill(sell.order_id,sell.quantity-sell.filled_quantity,opp.sell_price)
+    report=ledger.reconcile()
+    if not report["ok"]:
+        return {"executed":False,"paper":True,"error":"Paper ledger reconciliation failed",
+                "reconciliation":report}
+    return {"executed":True,"paper":True,"symbol":opp.symbol,
+            "buy_order_id":buy.order_id,"sell_order_id":sell.order_id,
+            "quantity":quantity,"buy_price":opp.buy_price,"sell_price":opp.sell_price,
+            "estimated_net_profit_pct":opp.estimated_net_profit_pct,
+            "reconciliation":report,
+            "message":"PAPER SIMULATION ONLY — indicative VWAP fills; no exchange order sent."}
 
 # Compatibility with the previous helper name.
 def execute_cycle(opp:ArbitrageOpportunity,amount_base:float,live:bool=False)->dict:
