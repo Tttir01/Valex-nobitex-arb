@@ -30,6 +30,7 @@ unpacked/source-file.env
 unpacked/tests/test_account.py
 unpacked/tests/test_balance_gate.py
 unpacked/tests/test_exchange_order_adapters.py
+unpacked/tests/test_exchange_order_store.py
 unpacked/tests/test_market_discovery.py
 unpacked/tests/test_opportunity_notify.py
 unpacked/tests/test_order_recovery.py
