@@ -1,6 +1,7 @@
 import unittest
 from live.cycle import (_top_of_book,_net_pct,ArbitrageOpportunity,execute_opportunity,
-                        _level_price_qty,_buy_for_quote,_sell_base)
+                        _level_price_qty,_buy_for_quote,_sell_base,
+                        _nobitex_rial_book_to_toman,_book_levels)
 
 class ScannerTests(unittest.TestCase):
     def test_orderbook_list_levels(self):
@@ -11,6 +12,13 @@ class ScannerTests(unittest.TestCase):
         self.assertEqual(_top_of_book({}),(0.0,0.0))
     def test_net_is_below_gross(self):
         self.assertLess(_net_pct(100,101),1.0)
+
+    def test_nobitex_rial_orderbook_is_normalized_to_toman(self):
+        book = {"bids": [["1000000", "2.5"]], "asks": [["1010000", "3.0"]]}
+        converted = _nobitex_rial_book_to_toman(book)
+        self.assertEqual(_top_of_book(converted), (100000.0, 101000.0))
+        self.assertEqual(_book_levels(converted, "bids"), [(100000.0, 2.5)])
+        self.assertEqual(_book_levels(converted, "asks"), [(101000.0, 3.0)])
 
     def test_level_price_quantity_pair(self):
         self.assertEqual(_level_price_qty([100, 2]), (100.0, 2.0))
