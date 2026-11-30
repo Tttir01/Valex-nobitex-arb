@@ -286,3 +286,46 @@ class ExchangeOrderStore:
             """).fetchone()[0]
             return {"ok": result == "ok" and bad == 0,
                     "sqlite": result, "invalid_order_rows": bad}
+
+
+
+def reconcile_order_by_client_id(store: ExchangeOrderStore, account_api,
+                                 exchange: str, client_order_id: str) -> dict:
+    """Fetch one known order through read-only account APIs and persist its snapshot.
+
+    Nobitex prefers the numeric exchange order ID when already known. Its
+    clientOrderId lookup is used only as a fallback and remains subject to the
+    exchange's documented experimental limitations. Lookup failures quarantine
+    the intent; this function never submits, cancels, or retries.
+    """
+    venue = str(exchange).strip().lower()
+    record = store.get_order(exchange=venue, client_order_id=client_order_id)
+    if record is None:
+        raise KeyError("exchange order intent not found")
+    if record["state"] in ("filled", "canceled"):
+        return {"record": record, "lookup": "skipped_terminal",
+                "retry_allowed": False}
+    try:
+        if venue == "wallex":
+            response = account_api.order_status(client_order_id)
+        elif venue == "nobitex":
+            raw_id = record.get("exchange_order_id")
+            numeric_id = int(raw_id) if raw_id is not None and str(raw_id).isdigit() else None
+            if numeric_id is not None:
+                response = account_api.order_status(order_id=numeric_id)
+            else:
+                response = account_api.order_status(client_order_id=client_order_id)
+        else:
+            raise ValueError("exchange must be wallex or nobitex")
+        updated = store.record_snapshot(
+            exchange=venue, client_order_id=client_order_id, response=response,
+            exchange_order_id=record.get("exchange_order_id"),
+        )
+        return {"record": updated, "lookup": "success", "retry_allowed": False}
+    except Exception as exc:
+        updated = store.mark_lookup_failed(
+            exchange=venue, client_order_id=client_order_id,
+            error_type=type(exc).__name__,
+        )
+        return {"record": updated, "lookup": "failed",
+                "reason": updated["last_reason"], "retry_allowed": False}
