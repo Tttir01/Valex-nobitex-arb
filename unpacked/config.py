@@ -49,6 +49,7 @@ MAX_CONCURRENT_ORDERS=max(1,_int("MAX_CONCURRENT_ORDERS",1))
 COOLDOWN_SECONDS=max(0,_int("COOLDOWN_SECONDS",30))
 STOP_ON_LOSS=_bool("STOP_ON_LOSS",True)
 PAPER_MODE=_bool("PAPER_MODE",True)
+PUBLIC_SCAN_ONLY=_bool("PUBLIC_SCAN_ONLY",False)
 # Intentionally hard-disabled: private order endpoints/signatures in the uploaded
 # project have not yet been validated against both exchanges.
 # Hard safety lock: environment variables cannot enable real orders.
