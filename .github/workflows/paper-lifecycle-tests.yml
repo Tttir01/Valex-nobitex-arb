@@ -7,8 +7,10 @@ on:
     paths:
       - "unpacked/live/paper_ledger.py"
       - "unpacked/live/cycle.py"
+      - "unpacked/live/risk.py"
       - "unpacked/tests/test_paper_ledger.py"
       - "unpacked/tests/test_paper_execution.py"
+      - "unpacked/tests/test_paper_risk.py"
       - ".github/workflows/paper-lifecycle-tests.yml"
 
 permissions:
