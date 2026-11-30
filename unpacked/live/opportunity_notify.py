@@ -30,7 +30,7 @@ def _load_state(path: Path) -> dict:
 
 
 def notify_opportunities(opportunities: Iterable[ArbitrageOpportunity]) -> int:
-    """Send a status report on every scan; include fresh opportunities when present."""
+    """Report every qualifying opportunity; cooldown suppresses alerts, not visibility."""
     token = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
     chat_id = os.getenv("TELEGRAM_CHAT_ID", "").strip()
     if not token or not chat_id:
@@ -44,6 +44,7 @@ def notify_opportunities(opportunities: Iterable[ArbitrageOpportunity]) -> int:
     state = _load_state(path)
     fresh: list[ArbitrageOpportunity] = []
     keys: list[str] = []
+    freshness: dict[int, bool] = {}
 
     for opp in items:
         key = "|".join((opp.symbol.upper(), opp.buy_exchange.lower(), opp.sell_exchange.lower()))
@@ -51,7 +52,9 @@ def notify_opportunities(opportunities: Iterable[ArbitrageOpportunity]) -> int:
             last_sent = int(state.get(key, 0))
         except (TypeError, ValueError):
             last_sent = 0
-        if now - last_sent >= cooldown:
+        is_fresh = now - last_sent >= cooldown
+        freshness[id(opp)] = is_fresh
+        if is_fresh:
             fresh.append(opp)
             keys.append(key)
 
@@ -63,28 +66,31 @@ def notify_opportunities(opportunities: Iterable[ArbitrageOpportunity]) -> int:
         "",
     ]
     if not items:
-        lines.append("ℹ️ در این نوبت هیچ فرصت آربیتراژ با حداقل سود خالص تعیین‌شده پیدا نشد.")
-    elif not fresh:
-        lines.append("ℹ️ فرصت واجد شرایط جدیدی برای هشدار نیست؛ هشدارهای قبلی هنوز در بازه جلوگیری از تکرار هستند.")
+        lines.append("ℹ️ در این نوبت هیچ فرصت آربیتراژی با حداقل سود خالص تعیین‌شده پیدا نشد.")
     else:
         lines.extend([
-            f"🔔 فرصت‌های تازه برای اطلاع‌رسانی: {len(fresh)}",
-            "⚠️ سودها تخمینی‌اند و تضمین اجرا یا سود نیستند.",
+            f"🔔 هشدارهای تازه: {len(fresh)} | فرصت‌های داخل بازه تکرار: {len(items) - len(fresh)}",
+            "📋 فهرست فرصت‌ها (بر اساس سود خالص تخمینی):",
+            "⚠️ ارقام تخمینی‌اند؛ عمق بازار، کارمزد و لغزش قیمت می‌توانند نتیجه واقعی را تغییر دهند.",
             "",
         ])
-        for opp in fresh[:8]:
-            lines.extend([
-                f"نماد: {opp.symbol}",
-                f"خرید: {opp.buy_exchange} | میانگین: {opp.buy_price:.10g}",
-                f"فروش: {opp.sell_exchange} | میانگین: {opp.sell_price:.10g}",
-                f"سود خالص تخمینی: {opp.estimated_net_profit_pct:.3f}٪",
-                "—",
-            ])
-        if len(fresh) > 8:
-            lines.append(f"و {len(fresh) - 8} فرصت دیگر.")
+        # Keep the Telegram message comfortably below the 4000-character Bot API limit.
+        shown = items[:20]
+        for index, opp in enumerate(shown, 1):
+            status = "🆕 هشدار تازه" if freshness[id(opp)] else "🔁 در بازه جلوگیری از تکرار"
+            lines.append(
+                f"{index}) {opp.symbol} | خرید {opp.buy_exchange} → فروش {opp.sell_exchange}\n"
+                f"   خرید میانگین: {opp.buy_price:.10g} | فروش میانگین: {opp.sell_price:.10g}\n"
+                f"   سود خالص تخمینی: {opp.estimated_net_profit_pct:.3f}٪ | {status}"
+            )
+        if len(items) > len(shown):
+            lines.append(f"… و {len(items) - len(shown)} فرصت دیگر؛ برای جلوگیری از طولانی‌شدن پیام نمایش داده نشد.")
 
+    message = "\n".join(lines)
+    if len(message) > 3900:
+        message = message[:3850] + "\n… ادامه فهرست به دلیل محدودیت طول پیام حذف شد."
     try:
-        send_message("\n".join(lines))
+        send_message(message)
     except Exception as exc:
         log.warning("Telegram scan report failed: %s", str(exc)[:180])
         return 0
@@ -98,8 +104,11 @@ def notify_opportunities(opportunities: Iterable[ArbitrageOpportunity]) -> int:
         except OSError as exc:
             log.warning("Telegram alert history could not be saved: %s", type(exc).__name__)
 
-    log.info("Telegram scan report sent successfully (qualifying=%d, fresh_alerts=%d)", len(items), min(len(fresh), 8))
-    return min(len(fresh), 8)
+    log.info(
+        "Telegram scan report sent successfully (qualifying=%d, fresh_alerts=%d)",
+        len(items), len(fresh),
+    )
+    return len(fresh)
 
 
 if __name__ == "__main__":
