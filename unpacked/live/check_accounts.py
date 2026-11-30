@@ -1,7 +1,66 @@
-"""Run authenticated read-only account checks without exposing balances or secrets."""
+"""Run authenticated read-only account checks and report spendable fiat balances."""
 from __future__ import annotations
 
+from decimal import Decimal, InvalidOperation, ROUND_DOWN
+from urllib.request import Request, urlopen
+import json
+
 from live.account import WallexAccount, NobitexAccount
+
+
+def _decimal(value) -> Decimal:
+    try:
+        return Decimal(str(value or "0"))
+    except (InvalidOperation, TypeError, ValueError):
+        return Decimal("0")
+
+
+def _toman_text(value: Decimal) -> str:
+    whole = int(value.quantize(Decimal("1"), rounding=ROUND_DOWN))
+    return f"{whole:,}"
+
+
+def _wallex_toman(balances: dict) -> Decimal:
+    row = balances.get("TMN") or balances.get("IRT") or {}
+    if not isinstance(row, dict):
+        return Decimal("0")
+    total = _decimal(row.get("value", row.get("balance", "0")))
+    locked = _decimal(row.get("locked", "0"))
+    return max(Decimal("0"), total - locked)
+
+
+def _nobitex_toman(wallets: list[dict]) -> Decimal:
+    # Nobitex fiat wallet values are in Rials; convert to Toman.
+    rial_total = Decimal("0")
+    for row in wallets:
+        if str(row.get("currency", "")).lower() in ("rls", "irt", "toman", "tmn"):
+            rial_total += _decimal(row.get("activeBalance", row.get("balance", "0")))
+    return max(Decimal("0"), rial_total / Decimal("10"))
+
+
+def _wallex_fiat_market_minimums() -> list[tuple[str, Decimal]]:
+    """Read public Wallex market rules; never sends an authenticated request."""
+    req = Request("https://api.wallex.ir/v1/markets",
+                  headers={"Accept": "application/json", "User-Agent": "ArbReadOnly/1.0"})
+    with urlopen(req, timeout=12) as response:
+        payload = json.loads(response.read().decode("utf-8"))
+    if not isinstance(payload, dict) or payload.get("success") is not True:
+        raise RuntimeError("Wallex market catalogue unavailable")
+    rows = (payload.get("result") or {}).get("symbols") or {}
+    found = []
+    iterable = rows.items() if isinstance(rows, dict) else (
+        ((str(x.get("symbol", "")), x) for x in rows if isinstance(x, dict))
+        if isinstance(rows, list) else []
+    )
+    for symbol, row in iterable:
+        if not isinstance(row, dict):
+            continue
+        quote = str(row.get("quoteAsset", "")).upper()
+        if quote in ("TMN", "IRT") and row.get("active") is not False and row.get("isClosed") is not True:
+            minimum = _decimal(row.get("minNotional"))
+            if minimum > 0:
+                found.append((str(symbol), minimum))
+    return sorted(found)
 
 
 def _asset_names(rows) -> set[str]:
@@ -17,45 +76,62 @@ def _asset_names(rows) -> set[str]:
     return names
 
 
-def check_wallex() -> bool:
-    print("\n=== WALLEX (READ ONLY) ===")
+def check_wallex() -> tuple[bool, Decimal]:
+    print("\\n=== WALLEX (READ ONLY) ===")
     try:
         client = WallexAccount()
         balances = client.balances()
         orders = client.open_orders()
         assets = _asset_names(balances)
-        print(f"Authenticated balances: OK ({len(assets)} assets; amounts hidden)")
+        toman = _wallex_toman(balances)
+        print(f"Authenticated balances: OK ({len(assets)} assets; detailed holdings hidden)")
+        print(f"Spendable Toman: {_toman_text(toman)} Toman")
         print(f"USDT asset entry: {'present' if 'USDT' in assets else 'not returned'}")
         print(f"Open orders: {len(orders)}")
         print("Wallex authenticated read-only check: OK")
-        return True
+        return True, toman
     except Exception as exc:
-        # Exception messages can contain exchange response details; keep CI output minimal.
         print(f"Wallex check FAILED: {type(exc).__name__}")
-        return False
+        return False, Decimal("0")
 
 
-def check_nobitex() -> bool:
-    print("\n=== NOBITEX (READ ONLY) ===")
+def check_nobitex() -> tuple[bool, Decimal]:
+    print("\\n=== NOBITEX (READ ONLY) ===")
     try:
         client = NobitexAccount()
         wallets = client.balances()
         orders = client.open_orders()
         assets = _asset_names(wallets)
-        print(f"Authenticated wallet response: OK ({len(wallets)} wallet entries; amounts hidden)")
+        toman = _nobitex_toman(wallets)
+        print(f"Authenticated wallet response: OK ({len(wallets)} wallet entries; detailed holdings hidden)")
+        print(f"Spendable Toman: {_toman_text(toman)} Toman")
         print(f"USDT asset entry: {'present' if 'USDT' in assets else 'not returned'}")
         print(f"Open orders: {len(orders)}")
         print("Nobitex authenticated read-only check: OK")
-        return True
+        return True, toman
     except Exception as exc:
         print(f"Nobitex check FAILED: {type(exc).__name__}")
-        return False
+        return False, Decimal("0")
 
 
 def main() -> int:
-    wallex_ok = check_wallex()
-    nobitex_ok = check_nobitex()
-    print("\n=== SUMMARY ===")
+    wallex_ok, wallex_toman = check_wallex()
+    nobitex_ok, nobitex_toman = check_nobitex()
+    print("\\n=== FIAT BUYING POWER (READ ONLY) ===")
+    if wallex_ok and nobitex_ok:
+        print(f"Combined spendable Toman: {_toman_text(wallex_toman + nobitex_toman)} Toman")
+        try:
+            mins = _wallex_fiat_market_minimums()
+            if mins:
+                print("Wallex active Toman-market minimum notional (first 10):")
+                for symbol, minimum in mins[:10]:
+                    print(f"  {symbol}: {_toman_text(minimum)} Toman")
+            else:
+                print("Wallex Toman-market minimums: not published in market response")
+        except Exception as exc:
+            print(f"Wallex market minimum lookup unavailable: {type(exc).__name__}")
+        print("Nobitex public market stats do not provide a per-market minimum order value.")
+    print("\\n=== SUMMARY ===")
     print(f"Wallex: {'OK' if wallex_ok else 'FAILED'}")
     print(f"Nobitex: {'OK' if nobitex_ok else 'FAILED'}")
     print("READ ONLY: no orders created, changed, or canceled; no withdrawals or transfers.")
