@@ -14,10 +14,10 @@ class OpportunityNotifyTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             state_path = Path(tmp) / "history.json"
             opportunities = [
-                ArbitrageOpportunity("BTCUSDT", "wallex", "nobitex", 100.0, 101.0, 0.55),
-                ArbitrageOpportunity("ETHUSDT", "nobitex", "wallex", 200.0, 202.0, 0.62),
-                ArbitrageOpportunity("XRPUSDT", "wallex", "nobitex", 1.0, 1.02, 0.71),
-                ArbitrageOpportunity("ONEUSDT", "nobitex", "wallex", 0.01, 0.0102, 0.81),
+                ArbitrageOpportunity("BTCUSDT", "wallex", "nobitex", 100.0, 101.0, 0.55, 0.055),
+                ArbitrageOpportunity("ETHUSDT", "nobitex", "wallex", 200.0, 202.0, 0.62, 0.062),
+                ArbitrageOpportunity("XRPUSDT", "wallex", "nobitex", 1.0, 1.02, 0.71, 0.071),
+                ArbitrageOpportunity("ONEUSDT", "nobitex", "wallex", 0.01, 0.0102, 0.81, 0.081),
             ]
             history = {
                 "|".join((opp.symbol, opp.buy_exchange, opp.sell_exchange)): 9500
@@ -40,6 +40,7 @@ class OpportunityNotifyTests(unittest.TestCase):
                 self.assertIn(symbol, message)
             self.assertIn("در بازه جلوگیری از تکرار", message)
             self.assertIn("سود خالص تخمینی", message)
+            self.assertIn("0.055000 USDT", message)
 
 
 if __name__ == "__main__":
