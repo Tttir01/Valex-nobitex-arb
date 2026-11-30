@@ -166,7 +166,7 @@ class NobitexAccount:
 
     def _readonly_post(self, path: str, payload: dict) -> dict:
         # POST endpoints are explicitly allow-listed and read-only.
-        if path not in ("/users/wallets/list", "/v2/wallets", "/market/orders/status"):
+        if path not in ("/users/wallets/list", "/v2/wallets", "/users/wallets/balance", "/market/orders/status"):
             raise AccountAPIError("POST is blocked except allow-listed read-only account lookups")
         return self._request(path, "POST", payload=payload)
 
@@ -226,6 +226,16 @@ class NobitexAccount:
         if merged:
             return list(merged.values())
         return collected
+
+    def wallet_balance(self, currency: str) -> dict:
+        """Read one currency wallet balance; this endpoint does not place orders."""
+        code = str(currency).strip().lower()
+        if not code or not code.isalnum():
+            raise ValueError("currency must be an alphanumeric asset code")
+        data = self._readonly_post("/users/wallets/balance", {"currency": code})
+        if "balance" not in data:
+            raise AccountAPIError("Nobitex wallet-balance response has no balance field")
+        return data
 
     def open_orders(self, src_currency: str | None = None,
                     dst_currency: str | None = None) -> list[dict]:
