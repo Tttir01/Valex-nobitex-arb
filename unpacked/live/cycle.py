@@ -75,6 +75,11 @@ def _top_of_book(depth:dict)->tuple[float,float]:
         bid=max((_price(x) for x in bids),default=0.0)
     return bid,ask
 
+
+def _valid_orderbook(bid:float,ask:float)->bool:
+    """Reject empty, locked, or crossed books; they are unsafe for arbitrage signals."""
+    return bid>0 and ask>0 and bid<ask
+
 def _net_pct(buy:float,sell:float)->float:
     if buy<=0 or sell<=0: return float("-inf")
     gross=(sell-buy)/buy*100.0
@@ -163,8 +168,12 @@ def scan_opportunities(wallex:WallexClient,nobitex:NobitexClient,
         except Exception as exc:
             log.warning("orderbook fetch failed for %s: %s",symbol,exc)
             continue
-        if min(wb,wa,nb,na)<=0:
-            log.warning("invalid/empty orderbook for %s; skipped (Wallex bid=%s ask=%s; Nobitex bid=%s ask=%s)", symbol, wb, wa, nb, na)
+        if not _valid_orderbook(wb,wa) or not _valid_orderbook(nb,na):
+            log.warning(
+                "INVALID ORDERBOOK %s; skipped fail-closed "
+                "(Wallex bid=%s ask=%s valid=%s; Nobitex bid=%s ask=%s valid=%s)",
+                symbol, wb, wa, _valid_orderbook(wb,wa), nb, na, _valid_orderbook(nb,na),
+            )
             continue
         wallex_spread=(wa-wb)/wb*100.0
         nobitex_spread=(na-nb)/nb*100.0
