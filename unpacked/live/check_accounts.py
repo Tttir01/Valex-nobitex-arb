@@ -87,7 +87,12 @@ def check_wallex() -> tuple[bool, Decimal]:
         print(f"Authenticated balances: OK ({len(assets)} assets; detailed holdings hidden)")
         print("Wallex balance field schema: " + ", ".join(sorted({str(k) for v in balances.values() if isinstance(v, dict) for k in v.keys()})))
         print(f"Spendable Toman: {_toman_text(toman)} Toman")
-        print(f"Asset symbols returned (first 30): {', '.join(sorted(assets)[:30]) or 'none'}")
+        print(f"Asset symbols returned (all): {', '.join(sorted(assets)) or 'none'}")
+        print("Wallet balance-field availability by asset (values hidden):")
+        for asset, row in sorted(balances.items()):
+            if isinstance(row, dict):
+                fields = [k for k in ("availableBalance", "available", "value", "balance", "locked") if k in row]
+                print(f"  {str(asset).upper()}: {','.join(fields) or 'unrecognized'}")
         for symbol in ("USDT", "USDC", "BTC", "ETH", "RLS", "IRT", "TMN"):
             print(f"{symbol} wallet entry: {'present' if symbol in assets else 'not returned'}")
         print(f"Open orders: {len(orders)}")
@@ -110,7 +115,12 @@ def check_nobitex() -> tuple[bool, Decimal]:
         print("Nobitex wallet row schema: " + " | ".join(sorted({str(k) for row in wallets for k in row.keys()})))
         print("Nobitex wallet types: " + ", ".join(sorted({str(row.get("wallet_type", "unknown")) for row in wallets})))
         print(f"Spendable Toman: {_toman_text(toman)} Toman")
-        print(f"Asset symbols returned (first 30): {', '.join(sorted(assets)[:30]) or 'none'}")
+        print(f"Asset symbols returned (all): {', '.join(sorted(assets)) or 'none'}")
+        print("Wallet balance-field availability by asset (values hidden):")
+        for row in sorted(wallets, key=lambda x: str(x.get("currency", ""))):
+            currency = str(row.get("currency", "unknown")).upper()
+            fields = [k for k in ("activeBalance", "balance", "blocked", "blockedBalance", "rialBalance") if k in row]
+            print(f"  {currency}: {','.join(fields) or 'unrecognized'}")
         print(f"USDT asset entry: {'present' if 'USDT' in assets else 'not returned'}")
         print(f"Open orders: {len(orders)}")
         print("Nobitex authenticated read-only check: OK")
