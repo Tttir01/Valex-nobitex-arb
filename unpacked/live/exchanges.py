@@ -324,7 +324,10 @@ class NobitexClient:
         normalized = symbol.upper().replace("-", "").replace("_", "")
         for quote in ("USDT", "RLS", "IRT", "TMN"):
             if normalized.endswith(quote) and len(normalized) > len(quote):
-                return normalized[:-len(quote)].lower(), quote.lower()
+                # Nobitex fiat market API currency code is RLS (rial);
+                # TMN/IRT are scanner-facing ticker aliases for that same market.
+                dst = "usdt" if quote == "USDT" else "rls"
+                return normalized[:-len(quote)].lower(), dst
         raise ValueError(f"Unsupported Nobitex quote asset in symbol: {symbol}")
 
     def cancel_order(self, order_id: str) -> bool:
