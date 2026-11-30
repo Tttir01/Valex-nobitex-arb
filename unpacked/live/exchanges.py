@@ -18,13 +18,13 @@ from urllib.parse import urlencode
 
 from config import (
     WALLEX_API_KEY,
-    WALLEX_SECRET,
     WALLEX_BASE,
     WALLEX_DEPTH_PATH,
     NOBITEX_API_KEY,
     NOBITEX_BASE,
     NOBITEX_DEPTH_PATH,
     HTTP_TIMEOUT,
+    ENABLE_LIVE_TRADING,
 )
 
 
@@ -47,42 +47,35 @@ class OrderResult:
 
 class WallexClient:
     """
-    Signing: X-Auth-Timestamp (ms), X-Auth-Signature = HMAC-SHA512(secret,
-    method + path + timestamp + body_sha512)
-    Headers: X-API-Key, X-Auth-Timestamp, X-Auth-Signature
+    Spot order API: POST /v1/account/orders.
+    Authentication: X-API-Key. Private mutations stay disabled unless
+    ENABLE_LIVE_TRADING=true is explicitly configured outside the scanner.
     """
 
     def __init__(self) -> None:
         self.base = WALLEX_BASE.rstrip("/")
         self.api_key = WALLEX_API_KEY
-        self.secret = WALLEX_SECRET
-
-    def _sign(self, method: str, path: str, ts_ms: str, body_sha512: str) -> str:
-        msg = f"{method}{path}{ts_ms}{body_sha512}".encode()
-        return hmac.new(self.secret.encode(), msg, hashlib.sha512).hexdigest()
+        self.api_key = WALLEX_API_KEY
 
     def _request(self, method: str, path: str, payload: dict | None = None) -> dict:
-        if method.upper() != "GET":
-            raise RuntimeError("LIVE_LOCKED: private mutations are disabled pending API verification")
-        body = ""
-        if payload is not None:
-            import json
-            body = json.dumps(payload, separators=(",", ":"))
-        ts_ms = str(int(time.time() * 1000))
-        body_sha512 = hashlib.sha512(body.encode()).hexdigest()
-        sig = self._sign(method, path, ts_ms, body_sha512)
-
+        method = method.upper()
+        if method not in ("GET", "POST", "DELETE"):
+            raise ValueError(f"Unsupported Wallex method: {method}")
+        if method != "GET" and not ENABLE_LIVE_TRADING:
+            raise RuntimeError("LIVE_LOCKED: ENABLE_LIVE_TRADING is false")
+        if not self.api_key:
+            raise RuntimeError("WALLEX_API_KEY is not configured")
+        import json
+        body = json.dumps(payload, separators=(",", ":"), ensure_ascii=False) if payload is not None else ""
         headers = {
+            "Accept": "application/json",
             "Content-Type": "application/json",
             "X-API-Key": self.api_key,
-            "X-Auth-Timestamp": ts_ms,
-            "X-Auth-Signature": sig,
         }
         if body:
             headers["Content-Length"] = str(len(body))
-
         url = f"{self.base}{path}"
-        req = Request(url, data=body.encode() if body else None,
+        req = Request(url, data=body.encode("utf-8") if body else None,
                       headers=headers, method=method)
         try:
             with urlopen(req, timeout=HTTP_TIMEOUT) as resp:
@@ -135,35 +128,43 @@ class WallexClient:
     def place_order(self, side: str, symbol: str, price: float,
                     amount: float, order_type: str = "limit") -> OrderResult:
         """
-        POST /v2/orders
-        body: {side, symbol, type, price, amount}
-        side: "buy" | "sell"
+        POST /v1/account/orders
+        Limit order fields: symbol, type=LIMIT, side=BUY|SELL, price, quantity.
         """
-        path = "/v2/orders"
+        if side.lower() not in ("buy", "sell"):
+            raise ValueError("side must be buy or sell")
+        if order_type.lower() != "limit":
+            raise ValueError("Only LIMIT orders are supported by this adapter")
+        if price <= 0 or amount <= 0:
+            raise ValueError("price and amount must be positive")
+        path = "/v1/account/orders"
         payload = {
-            "side": side,
-            "symbol": symbol,
-            "type": order_type,
-            "price": price,
-            "amount": amount,
+            "symbol": symbol.upper(),
+            "type": "LIMIT",
+            "side": side.upper(),
+            "price": str(price),
+            "quantity": str(amount),
         }
         resp = self._request("POST", path, payload)
-        ok = resp.get("ok", False) if isinstance(resp, dict) else False
+        result = resp.get("result", {}) if isinstance(resp, dict) else {}
+        ok = resp.get("success") is True and isinstance(result, dict)
         return OrderResult(
             ok=ok, exchange="wallex", side=side, symbol=symbol,
             price=price, amount=amount,
-            order_id=str(resp.get("id", "")) if ok else None,
+            order_id=str(result.get("clientOrderId", "")) if ok else None,
             raw=resp,
-            error=resp.get("message", "") if not ok else "",
+            error=resp.get("message", resp.get("error", "")) if not ok else "",
         )
 
     def cancel_order(self, order_id: str) -> bool:
-        path = f"/v2/orders/{order_id}/cancel"
-        resp = self._request("POST", path, {})
-        return resp.get("ok", False) if isinstance(resp, dict) else False
+        from urllib.parse import urlencode
+        path = "/v1/account/orders?" + urlencode({"clientOrderId": order_id})
+        resp = self._request("DELETE", path)
+        return resp.get("success") is True if isinstance(resp, dict) else False
 
     def get_order(self, order_id: str) -> dict:
-        path = f"/v2/orders/{order_id}"
+        from urllib.parse import quote
+        path = "/v1/account/orders/" + quote(str(order_id), safe="")
         return self._request("GET", path)
 
 
@@ -172,7 +173,7 @@ class WallexClient:
 class NobitexClient:
     """
     Public order book: GET /v3/orderbook/SYMBOL (no authentication).
-    Private trading endpoints are not enabled in this build.
+    Spot orders use the documented legacy API token header.
     """
 
     def __init__(self) -> None:
@@ -186,10 +187,25 @@ class NobitexClient:
         return h
 
     def _request(self, method: str, path: str, payload: dict | None = None) -> dict:
-        if method.upper() != "GET":
-            raise RuntimeError("LIVE_LOCKED: private mutations are disabled pending API verification")
+        method = method.upper()
+        allowed = {
+            ("POST", "/market/orders/add"),
+            ("POST", "/market/orders/update-status"),
+            ("POST", "/market/orders/status"),
+            ("GET", "/market/orders/list"),
+        }
+        if (method, path) not in allowed and method != "GET":
+            raise RuntimeError("Nobitex endpoint is not allow-listed")
+        is_mutation = (method, path) in {
+            ("POST", "/market/orders/add"),
+            ("POST", "/market/orders/update-status"),
+        }
+        if is_mutation and not ENABLE_LIVE_TRADING:
+            raise RuntimeError("LIVE_LOCKED: ENABLE_LIVE_TRADING is false")
+        if not self.api_key:
+            raise RuntimeError("NOBITEX_API_KEY is not configured")
         import json
-        body = json.dumps(payload, separators=(",", ":")) if payload else ""
+        body = json.dumps(payload, separators=(",", ":"), ensure_ascii=False) if payload is not None else ""
         headers = self._headers()
         if body:
             headers["Content-Length"] = str(len(body))
@@ -238,34 +254,50 @@ class NobitexClient:
     def place_order(self, side: str, symbol: str, price: float,
                     amount: float, order_type: str = "limit") -> OrderResult:
         """
-        POST /v3/orders
-        body: {type, symbol, side, price, volume}
-        side: "buy" | "sell"
-        volume: in base currency (e.g. BTC amount)
+        POST /market/orders/add
+        Symbols are split into srcCurrency and dstCurrency (e.g. BTCUSDT).
         """
-        path = "/v3/orders"
+        if side.lower() not in ("buy", "sell"):
+            raise ValueError("side must be buy or sell")
+        if order_type.lower() != "limit":
+            raise ValueError("Only limit orders are supported by this adapter")
+        if price <= 0 or amount <= 0:
+            raise ValueError("price and amount must be positive")
+        src, dst = self._split_symbol(symbol)
         payload = {
-            "type": order_type,
-            "symbol": symbol,
-            "side": side,
-            "price": price,
-            "volume": amount,
+            "type": side.lower(),
+            "execution": "limit",
+            "srcCurrency": src,
+            "dstCurrency": dst,
+            "amount": str(amount),
+            "price": str(price),
         }
-        resp = self._request("POST", path, payload)
-        ok = resp.get("ok", False) if isinstance(resp, dict) else False
+        resp = self._request("POST", "/market/orders/add", payload)
+        order = resp.get("order", {}) if isinstance(resp, dict) else {}
+        ok = resp.get("status") == "ok" and isinstance(order, dict) and bool(order.get("id"))
         return OrderResult(
             ok=ok, exchange="nobitex", side=side, symbol=symbol,
             price=price, amount=amount,
-            order_id=str(resp.get("id", "")) if ok else None,
+            order_id=str(order.get("id")) if ok else None,
             raw=resp,
-            error=resp.get("error", resp.get("message", "")) if not ok else "",
+            error=resp.get("message", resp.get("code", "")) if not ok else "",
         )
 
+    @staticmethod
+    def _split_symbol(symbol: str) -> tuple[str, str]:
+        normalized = symbol.upper().replace("-", "").replace("_", "")
+        for quote in ("USDT", "RLS", "IRT", "TMN"):
+            if normalized.endswith(quote) and len(normalized) > len(quote):
+                return normalized[:-len(quote)].lower(), quote.lower()
+        raise ValueError(f"Unsupported Nobitex quote asset in symbol: {symbol}")
+
     def cancel_order(self, order_id: str) -> bool:
-        path = f"/v3/orders/{order_id}/cancel"
-        resp = self._request("POST", path, {})
-        return resp.get("ok", False) if isinstance(resp, dict) else False
+        resp = self._request("POST", "/market/orders/update-status",
+                             {"order": int(order_id), "status": "canceled"})
+        return resp.get("status") == "ok" if isinstance(resp, dict) else False
 
     def get_order(self, order_id: str) -> dict:
-        path = f"/v3/orders/{order_id}"
-        return self._request("GET", path)
+        resp = self._request("POST", "/market/orders/status", {"id": int(order_id)})
+        if not isinstance(resp, dict) or resp.get("status") != "ok":
+            return resp if isinstance(resp, dict) else {"status": "failed"}
+        return resp.get("order", {})
