@@ -1,0 +1,9 @@
+# Local exchange order journal data (never commit account/order state)
+*.sqlite
+*.sqlite3
+*.sqlite-journal
+*.sqlite-wal
+*.sqlite-shm
+exchange-orders.db
+exchange-orders.db-wal
+exchange-orders.db-shm
