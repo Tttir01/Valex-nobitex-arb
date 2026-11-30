@@ -288,6 +288,40 @@ class ExchangeOrderStore:
                     "sqlite": result, "invalid_order_rows": bad}
 
 
+def reconcile_unresolved_orders(store: ExchangeOrderStore, wallex_api, nobitex_api) -> dict:
+    """Read-only startup recovery for every durable unresolved order intent.
+
+    This deliberately performs status lookups only. It does not place, cancel,
+    or retry orders. Each result is committed to the SQLite journal before the
+    next order is examined, so a process restart can resume from durable state.
+    """
+    results = []
+    for record in store.list_unresolved():
+        venue = record["exchange"]
+        api = wallex_api if venue == "wallex" else nobitex_api
+        result = reconcile_order_by_client_id(
+            store, api, venue, record["client_order_id"]
+        )
+        results.append({
+            "exchange": venue,
+            "client_order_id": record["client_order_id"],
+            "lookup": result.get("lookup"),
+            "state": result.get("record", {}).get("state"),
+            "decision": result.get("record", {}).get("decision"),
+            "retry_allowed": False,
+        })
+    remaining = store.list_unresolved()
+    integrity = store.integrity_check()
+    return {
+        "checked": len(results),
+        "results": results,
+        "unresolved_remaining": len(remaining),
+        "integrity": integrity,
+        "safe_to_submit": False,
+        "message": "READ_ONLY_RECOVERY_ONLY: no order submission, cancellation, or retry was performed.",
+    }
+
+
 
 def reconcile_order_by_client_id(store: ExchangeOrderStore, account_api,
                                  exchange: str, client_order_id: str) -> dict:
