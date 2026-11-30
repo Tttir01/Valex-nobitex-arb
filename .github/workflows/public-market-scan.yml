@@ -34,6 +34,8 @@ jobs:
             unpacked/data/telegram-alert-history.json
             unpacked/data/paper-orders.json
             unpacked/data/risk-state.json
+            unpacked/data/fiat-paper-orders.json
+            unpacked/data/fiat-paper-risk.json
           key: ${{ runner.os }}-telegram-alert-history-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
             ${{ runner.os }}-telegram-alert-history-
@@ -55,11 +57,14 @@ jobs:
           PAPER_LEDGER_PATH: data/paper-orders.json
           MAX_DAILY_LOSS: "5"
           RISK_STATE_PATH: data/risk-state.json
+          FIAT_PAPER_LEDGER_PATH: data/fiat-paper-orders.json
+          FIAT_PAPER_RISK_STATE_PATH: data/fiat-paper-risk.json
+          MAX_DAILY_LOSS_TOMAN: "1000000"
           TELEGRAM_ALERT_COOLDOWN_SECONDS: "3600"
         run: python -m live.run_live --once --all-common-markets --amount 10
 
       - name: Save Telegram alert cooldown history
-        if: always() && (hashFiles('unpacked/data/telegram-alert-history.json') != '' || hashFiles('unpacked/data/paper-orders.json') != '' || hashFiles('unpacked/data/risk-state.json') != '')
+        if: always() && (hashFiles('unpacked/data/telegram-alert-history.json') != '' || hashFiles('unpacked/data/paper-orders.json') != '' || hashFiles('unpacked/data/risk-state.json') != '' || hashFiles('unpacked/data/fiat-paper-orders.json') != '' || hashFiles('unpacked/data/fiat-paper-risk.json') != '')
         uses: actions/cache/save@v4
         with:
           path: |
