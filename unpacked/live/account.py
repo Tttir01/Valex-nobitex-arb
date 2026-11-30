@@ -1,11 +1,15 @@
 """Read-only authenticated account access for Wallex and Nobitex.
 
-This module deliberately exposes balances and order reconciliation only.
-It does not create, cancel, amend, withdraw, or transfer assets.
+Nobitex API-key requests are signed with Ed25519. This module deliberately
+exposes balances and order reconciliation only; it cannot place/cancel orders,
+withdraw, or transfer assets.
 """
 from __future__ import annotations
 
+import base64
 import json
+import os
+import time
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 from urllib.error import HTTPError, URLError
@@ -14,23 +18,34 @@ from config import (
     WALLEX_API_KEY, WALLEX_BASE, NOBITEX_API_KEY, NOBITEX_BASE, HTTP_TIMEOUT,
 )
 
+try:
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+except ImportError:  # pragma: no cover - dependency is installed in CI/runtime
+    Ed25519PrivateKey = None
+
 
 class AccountAPIError(RuntimeError):
     pass
 
 
 def _json_request(url: str, headers: dict, method: str = "GET",
-                  payload: dict | None = None) -> dict:
-    data = json.dumps(payload).encode() if payload is not None else None
+                  payload: dict | None = None, raw_data: bytes | None = None) -> dict:
+    if raw_data is not None and payload is not None:
+        raise ValueError("Pass payload or raw_data, not both")
+    data = raw_data if raw_data is not None else (
+        json.dumps(payload, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+        if payload is not None else None
+    )
     req = Request(url, data=data, headers=headers, method=method)
     try:
         with urlopen(req, timeout=HTTP_TIMEOUT) as response:
             result = json.loads(response.read().decode("utf-8"))
     except HTTPError as exc:
+        # Do not include request headers or credentials in diagnostics.
         detail = exc.read().decode("utf-8", "replace")[:300]
         raise AccountAPIError(f"HTTP {exc.code}: {detail}") from exc
     except (URLError, TimeoutError, json.JSONDecodeError) as exc:
-        raise AccountAPIError(f"Account API request failed: {exc}") from exc
+        raise AccountAPIError(f"Account API request failed: {type(exc).__name__}") from exc
     if not isinstance(result, dict):
         raise AccountAPIError("Unexpected API response shape")
     return result
@@ -46,6 +61,35 @@ def _require_nobitex_ok(data: dict) -> dict:
     if data.get("status") != "ok":
         raise AccountAPIError(data.get("message") or data.get("code") or "Nobitex API rejected request")
     return data
+
+
+def _decode_private_key(value: str) -> bytes:
+    """Decode a base64url Ed25519 seed (32 bytes); accept 64-byte secret keys too."""
+    value = value.strip()
+    if not value:
+        raise AccountAPIError("NOBITEX_API_PRIVATE_KEY is not configured")
+    if value.startswith("-----BEGIN"):
+        raise AccountAPIError("PEM private keys are not supported; use the API panel's encoded private key")
+    padded = value + "=" * (-len(value) % 4)
+    try:
+        raw = base64.urlsafe_b64decode(padded.encode("ascii"))
+    except Exception as exc:
+        raise AccountAPIError("Nobitex private key is not valid URL-safe Base64") from exc
+    if len(raw) == 64:
+        raw = raw[:32]
+    if len(raw) != 32:
+        raise AccountAPIError(
+            f"Nobitex Ed25519 private key must decode to 32 bytes (got {len(raw)})"
+        )
+    return raw
+
+
+def _nobitex_signature(private_key: str, message: bytes) -> str:
+    if Ed25519PrivateKey is None:
+        raise AccountAPIError("Missing dependency: install cryptography")
+    seed = _decode_private_key(private_key)
+    signature = Ed25519PrivateKey.from_private_bytes(seed).sign(message)
+    return base64.urlsafe_b64encode(signature).decode("ascii").rstrip("=")
 
 
 class WallexAccount:
@@ -79,40 +123,56 @@ class WallexAccount:
     def order_status(self, client_order_id: str) -> dict:
         if not client_order_id:
             raise ValueError("client_order_id is required")
-        return _require_wallex_ok(self._get(
-            "/v1/account/orders/" + client_order_id
-        ))
+        return _require_wallex_ok(self._get("/v1/account/orders/" + client_order_id))
 
 
 class NobitexAccount:
     def __init__(self):
         self.base = NOBITEX_BASE.rstrip("/")
         self.api_key = NOBITEX_API_KEY
+        self.private_key = os.getenv("NOBITEX_API_PRIVATE_KEY", "")
 
-    def _headers(self) -> dict:
+    def _request(self, path: str, method: str = "GET",
+                 params: dict | None = None, payload: dict | None = None) -> dict:
         if not self.api_key:
             raise AccountAPIError("NOBITEX_API_KEY is not configured")
-        return {
-            "Accept": "application/json", "Content-Type": "application/json",
-            "Authorization": "Token " + self.api_key,
+        if not self.private_key:
+            raise AccountAPIError("NOBITEX_API_PRIVATE_KEY is not configured")
+        query = "?" + urlencode(params) if params else ""
+        request_path = path + query
+        raw_body = (
+            json.dumps(payload, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+            if payload is not None else b""
+        )
+        timestamp = str(int(time.time()))
+        signed_message = (timestamp + method.upper() + request_path).encode("utf-8") + raw_body
+        signature = _nobitex_signature(self.private_key, signed_message)
+        headers = {
+            "Accept": "application/json",
+            "Content-Type": "application/json",
+            "User-Agent": "TraderBot/ValexNobitexArb-1.0",
+            "Nobitex-Key": self.api_key,
+            "Nobitex-Signature": signature,
+            "Nobitex-Timestamp": timestamp,
         }
+        result = _json_request(
+            self.base + request_path, headers, method,
+            raw_data=raw_body if payload is not None else None,
+        )
+        return _require_nobitex_ok(result)
 
     def _get(self, path: str, params: dict | None = None) -> dict:
-        query = "?" + urlencode(params) if params else ""
-        return _require_nobitex_ok(_json_request(
-            self.base + path + query, self._headers()
-        ))
+        return self._request(path, "GET", params=params)
 
     def _readonly_post(self, path: str, payload: dict) -> dict:
-        # The only POST currently allowed here is Nobitex order-status lookup.
-        if path != "/market/orders/status":
-            raise AccountAPIError("POST is blocked except read-only order status lookup")
-        return _require_nobitex_ok(_json_request(
-            self.base + path, self._headers(), "POST", payload
-        ))
+        # POST endpoints are explicitly allow-listed and read-only.
+        if path not in ("/users/wallets/list", "/market/orders/status"):
+            raise AccountAPIError("POST is blocked except allow-listed read-only account lookups")
+        return self._request(path, "POST", payload=payload)
 
     def balances(self) -> list[dict]:
-        data = self._get("/users/wallets/list")
+        # Current Nobitex wallet-list API is POST, not GET.
+        data = self._readonly_post("/users/wallets/list", {})
         wallets = data.get("wallets")
         if not isinstance(wallets, list):
             raise AccountAPIError("Nobitex wallet response has no wallets list")
