@@ -3,7 +3,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from live.exchange_order_store import (ExchangeOrderStore, reconcile_order_by_client_id,\n                                       reconcile_unresolved_orders)
+from live.exchange_order_store import (ExchangeOrderStore, reconcile_order_by_client_id,
+                                       reconcile_unresolved_orders)
 
 
 class ExchangeOrderStoreTests(unittest.TestCase):
