@@ -138,6 +138,21 @@ def scan_opportunities(wallex:WallexClient,nobitex:NobitexClient,
         is_toman=symbol.upper().endswith("TMN")
         active_quote_amount=quote_amount_toman if is_toman else quote_amount
         quote_currency="TOMAN" if is_toman else "USDT"
+        # Both exchanges must publish valid minimum-notional rules; unknown means skip.
+        try:
+            wallex_rules = wallex.get_market_constraints(symbol)
+            nobitex_rules = nobitex.get_market_constraints(symbol)
+            minimums = [float(wallex_rules["min_notional"]), float(nobitex_rules["min_notional"])]
+            if any(value <= 0 for value in minimums):
+                raise ValueError("non-positive minimum notional")
+            required_minimum = max(minimums)
+            if active_quote_amount + 1e-9 < required_minimum:
+                log.info("MINIMUM ORDER BLOCK %s: requested=%.8g %s Wallex_min=%.8g Nobitex_min=%.8g; skipped",
+                         symbol, active_quote_amount, quote_currency, minimums[0], minimums[1])
+                continue
+        except Exception as exc:
+            log.warning("MINIMUM ORDER UNKNOWN %s: %s; skipped fail-closed", symbol, type(exc).__name__)
+            continue
         try:
             w_depth=wallex.get_depth(symbol)
             n_depth=nobitex.get_depth(symbol)
