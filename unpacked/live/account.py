@@ -198,18 +198,31 @@ class NobitexAccount:
                 for row in wallets if isinstance(row, dict)
             )
 
-        if collected:
-            return collected
-
-        # Secondary documented read-only summary endpoint.
+        # The list endpoint can occasionally return a partial wallet set.
+        # Cross-check the read-only summary endpoint and merge missing currencies.
+        # Nobitex documents /v2/wallets as an alternative wallet listing endpoint.
         summary = self._readonly_post("/v2/wallets", {})
         rows = summary.get("wallets")
-        if isinstance(rows, dict) and rows:
-            return [
-                {"wallet_type": "summary", "currency": currency,
+        summary_rows = []
+        if isinstance(rows, dict):
+            summary_rows = [
+                {"wallet_type": "summary", "currency": str(currency).lower(),
                  **(row if isinstance(row, dict) else {})}
                 for currency, row in rows.items()
             ]
+
+        merged: dict[str, dict] = {}
+        for row in summary_rows:
+            currency = str(row.get("currency", "")).lower()
+            if currency:
+                merged[currency] = row
+        for row in collected:
+            currency = str(row.get("currency", "")).lower()
+            if currency:
+                # Prefer detailed spot/list fields over summary fields.
+                merged[currency] = {**merged.get(currency, {}), **row}
+        if merged:
+            return list(merged.values())
         return collected
 
     def open_orders(self, src_currency: str | None = None,
