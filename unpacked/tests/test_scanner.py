@@ -1,5 +1,8 @@
 import unittest
-from live.cycle import (_top_of_book,_net_pct,ArbitrageOpportunity,execute_opportunity,
+import tempfile
+from pathlib import Path
+from unittest.mock import patch
+from live.cycle import (_top_of_book,_net_pct,ArbitrageOpportunity,execute_opportunity,execute_fiat_paper_opportunity,
                         _level_price_qty,_buy_for_quote,_sell_base,
                         _nobitex_rial_book_to_toman,_book_levels)
 
@@ -36,6 +39,22 @@ class ScannerTests(unittest.TestCase):
 
     def test_buy_rejects_insufficient_depth(self):
         self.assertIsNone(_buy_for_quote([(10.0, 0.1)], 10.0))
+
+    def test_fiat_paper_ledger_records_toman_pnl_and_is_idempotent(self):
+        opp=ArbitrageOpportunity("BTCTMN","wallex","nobitex",100000,101000,0.6,estimated_net_profit_quote=50000,quote_currency="TOMAN")
+        with tempfile.TemporaryDirectory() as tmp:
+            with patch.dict("os.environ", {
+                "FIAT_PAPER_LEDGER_PATH": str(Path(tmp)/"orders.json"),
+                "FIAT_PAPER_RISK_STATE_PATH": str(Path(tmp)/"risk.json"),
+            }):
+                first=execute_fiat_paper_opportunity(opp,10_000_000,execution_id="test-cycle")
+                second=execute_fiat_paper_opportunity(opp,10_000_000,execution_id="test-cycle")
+        self.assertTrue(first["executed"])
+        self.assertEqual(first["gross_pnl_toman"],100000.0)
+        self.assertGreater(first["fees_toman"],0)
+        self.assertTrue(first["reconciliation"]["ok"])
+        self.assertTrue(second["duplicate"])
+        self.assertEqual(first["paper_pnl_toman"],second["paper_pnl_toman"])
 
     def test_live_fails_closed(self):
         opp=ArbitrageOpportunity("BTCIRT","wallex","nobitex",100,110,1.0)
