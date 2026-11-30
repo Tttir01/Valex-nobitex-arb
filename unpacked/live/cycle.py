@@ -188,6 +188,15 @@ def scan_opportunities(wallex:WallexClient,nobitex:NobitexClient,
                 log.info("DEPTH %s buy=%s insufficient asks for quote_amount=%.4f %s",symbol,buy_ex,active_quote_amount,quote_currency)
                 continue
             base_qty,spent=buy_fill
+            # Enforce any published base-quantity minimum as well as quote notional.
+            minimum_base_qty = max(
+                float(wallex_rules.get("min_qty", 0.0) or 0.0),
+                float(nobitex_rules.get("min_qty", 0.0) or 0.0),
+            )
+            if minimum_base_qty > 0 and base_qty + max(1e-12, minimum_base_qty * 1e-9) < minimum_base_qty:
+                log.info("MINIMUM QUANTITY BLOCK %s: requested=%.10g base minimum=%.10g; skipped",
+                         symbol, base_qty, minimum_base_qty)
+                continue
             proceeds=_sell_base(bids,base_qty)
             if proceeds is None:
                 log.info("DEPTH %s sell=%s insufficient bids for base_amount=%.10g",symbol,sell_ex,base_qty)
