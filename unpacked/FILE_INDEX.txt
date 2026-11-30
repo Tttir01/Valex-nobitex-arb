@@ -26,6 +26,7 @@ unpacked/python-module.py
 unpacked/source-file.env
 unpacked/tests/test_account.py
 unpacked/tests/test_market_discovery.py
+unpacked/tests/test_opportunity_notify.py
 unpacked/tests/test_paper_execution.py
 unpacked/tests/test_paper_ledger.py
 unpacked/tests/test_paper_risk.py
