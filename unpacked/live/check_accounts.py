@@ -87,6 +87,7 @@ def check_wallex() -> tuple[bool, Decimal]:
         print(f"Authenticated balances: OK ({len(assets)} assets; detailed holdings hidden)")
         print("Wallex balance field schema: " + ", ".join(sorted({str(k) for v in balances.values() if isinstance(v, dict) for k in v.keys()})))
         print(f"Spendable Toman: {_toman_text(toman)} Toman")
+        print(f"Asset symbols returned (first 30): {', '.join(sorted(assets)[:30]) or 'none'}")
         print(f"USDT asset entry: {'present' if 'USDT' in assets else 'not returned'}")
         print(f"Open orders: {len(orders)}")
         print("Wallex authenticated read-only check: OK")
