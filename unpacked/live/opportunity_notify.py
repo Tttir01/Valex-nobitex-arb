@@ -81,7 +81,8 @@ def notify_opportunities(opportunities: Iterable[ArbitrageOpportunity]) -> int:
             lines.append(
                 f"{index}) {opp.symbol} | خرید {opp.buy_exchange} → فروش {opp.sell_exchange}\n"
                 f"   خرید میانگین: {opp.buy_price:.10g} | فروش میانگین: {opp.sell_price:.10g}\n"
-                f"   سود خالص تخمینی: {opp.estimated_net_profit_pct:.3f}٪ | {status}"
+                f"   سود خالص تخمینی: {opp.estimated_net_profit_pct:.3f}٪ ≈ "
+                f"{opp.estimated_net_profit_quote:.6f} USDT | {status}"
             )
         if len(items) > len(shown):
             lines.append(f"… و {len(items) - len(shown)} فرصت دیگر؛ برای جلوگیری از طولانی‌شدن پیام نمایش داده نشد.")
