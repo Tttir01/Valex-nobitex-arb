@@ -53,6 +53,7 @@ jobs:
           PAPER_MODE: "true"
           PUBLIC_SCAN_ONLY: "true"
           ENABLE_LIVE_TRADING: "false"
+          HTTP_TIMEOUT: "6"
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           TELEGRAM_ALERT_STATE: data/telegram-alert-history.json
