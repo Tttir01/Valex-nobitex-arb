@@ -15,7 +15,7 @@ from live.order_recovery import read_only_open_order_guard
 from config import (
     SCAN_INTERVAL, DEFAULT_SYMBOLS, TRADE_AMOUNT_USDT, TRADE_AMOUNT_TOMAN,
     MAX_DAILY_LOSS, MAX_CONCURRENT_ORDERS, COOLDOWN_SECONDS,
-    STOP_ON_LOSS,
+    STOP_ON_LOSS, PUBLIC_SCAN_ONLY,
 )
 
 logging.basicConfig(
@@ -96,49 +96,53 @@ def main():
                 wallex, nobitex, symbols, args.amount,
                 quote_amount_toman=TRADE_AMOUNT_TOMAN,
             )
-            # Read-only account snapshots; failures disable paper execution this cycle.
-            account_ok = True
+            # Public market scanning must never require private account credentials.
+            account_ok = False if PUBLIC_SCAN_ONLY else True
             wallex_balances, nobitex_wallets = {}, []
-            try:
-                wallex_balances = WallexAccount().balances()
-                log.info("WALLEX READ-ONLY BALANCES loaded")
-            except Exception as account_exc:
-                account_ok = False
-                log.error("WALLEX BALANCE CHECK FAILED (read-only); paper execution disabled: %s",
-                          type(account_exc).__name__)
-            try:
-                nobitex_wallets = NobitexAccount().balances()
-                log.info("NOBITEX READ-ONLY WALLETS loaded")
-            except Exception as account_exc:
-                account_ok = False
-                log.error("NOBITEX WALLET CHECK FAILED (read-only); paper execution disabled: %s",
-                          type(account_exc).__name__)
-            if account_ok:
+            if PUBLIC_SCAN_ONLY:
+                log.info("PUBLIC SCAN ONLY: no private balance/order APIs called; no paper execution")
+            else:
+                # Authenticated read-only snapshots; failures disable paper execution this cycle.
                 try:
-                    open_order_guard = read_only_open_order_guard(
-                        WallexAccount(), NobitexAccount()
-                    )
-                    if not open_order_guard["safe_to_proceed"]:
+                    wallex_balances = WallexAccount().balances()
+                    log.info("WALLEX READ-ONLY BALANCES loaded")
+                except Exception as account_exc:
+                    account_ok = False
+                    log.error("WALLEX BALANCE CHECK FAILED (read-only); paper execution disabled: %s",
+                              type(account_exc).__name__)
+                try:
+                    nobitex_wallets = NobitexAccount().balances()
+                    log.info("NOBITEX READ-ONLY WALLETS loaded")
+                except Exception as account_exc:
+                    account_ok = False
+                    log.error("NOBITEX WALLET CHECK FAILED (read-only); paper execution disabled: %s",
+                              type(account_exc).__name__)
+                if account_ok:
+                    try:
+                        open_order_guard = read_only_open_order_guard(
+                            WallexAccount(), NobitexAccount()
+                        )
+                        if not open_order_guard["safe_to_proceed"]:
+                            account_ok = False
+                            log.error(
+                                "OPEN-ORDER RECOVERY GUARD BLOCKED PAPER EXECUTION | "
+                                "Wallex_open=%d Nobitex_open=%d reason=%s",
+                                open_order_guard["wallex_open"],
+                                open_order_guard["nobitex_open"],
+                                open_order_guard["reason"],
+                            )
+                        else:
+                            log.info("READ-ONLY OPEN-ORDER CHECK PASSED | no unresolved open orders")
+                    except Exception as recovery_exc:
                         account_ok = False
                         log.error(
-                            "OPEN-ORDER RECOVERY GUARD BLOCKED PAPER EXECUTION | "
-                            "Wallex_open=%d Nobitex_open=%d reason=%s",
-                            open_order_guard["wallex_open"],
-                            open_order_guard["nobitex_open"],
-                            open_order_guard["reason"],
+                            "OPEN-ORDER RECOVERY CHECK FAILED; paper execution disabled: %s",
+                            type(recovery_exc).__name__,
                         )
-                    else:
-                        log.info("READ-ONLY OPEN-ORDER CHECK PASSED | no unresolved open orders")
-                except Exception as recovery_exc:
-                    account_ok = False
-                    log.error(
-                        "OPEN-ORDER RECOVERY CHECK FAILED; paper execution disabled: %s",
-                        type(recovery_exc).__name__,
-                    )
-            if account_ok:
-                log.info("READ-ONLY BALANCES AND OPEN-ORDER CHECK loaded for both exchanges")
-            else:
-                log.error("ACCOUNT/ORDER RECOVERY CHECK FAILED; all opportunities are THEORETICAL ONLY")
+                if account_ok:
+                    log.info("READ-ONLY BALANCES AND OPEN-ORDER CHECK loaded for both exchanges")
+                else:
+                    log.error("ACCOUNT/ORDER RECOVERY CHECK FAILED; all opportunities are THEORETICAL ONLY")
             if not opportunities:
                 log.info("No qualifying opportunities across %d markets", len(symbols))
             checked_count = 0
@@ -151,6 +155,11 @@ def main():
             for opportunity in opportunities:
                 checked_count += 1
                 amount = TRADE_AMOUNT_TOMAN if opportunity.quote_currency == "TOMAN" else args.amount
+                if PUBLIC_SCAN_ONLY:
+                    theoretical_count += 1
+                    log.info("PUBLIC SIGNAL ONLY %s: private account access disabled; no paper ledger or exchange order",
+                             opportunity.symbol)
+                    continue
                 if not account_ok:
                     theoretical_count += 1
                     log.warning("THEORETICAL ONLY %s: account API unavailable; no paper ledger entry",
