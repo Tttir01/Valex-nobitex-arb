@@ -72,6 +72,60 @@ def decide_order_recovery(exchange: str, response: dict | None,
             "reason": "unknown_or_nonterminal_exchange_state"}
 
 
+def decide_paired_order_recovery(
+    buy_exchange: str, buy_response: dict | None, buy_expected_quantity: float,
+    sell_exchange: str, sell_response: dict | None, sell_expected_quantity: float,
+) -> dict:
+    """Reconcile both legs without side effects; surface any unmatched base exposure.
+
+    The function never retries or cancels. A leg with an unknown snapshot is
+    quarantined. Unequal confirmed fills are explicitly reported as unhedged
+    exposure so an operator can choose a separately authorized recovery action.
+    """
+    buy = decide_order_recovery(buy_exchange, buy_response, buy_expected_quantity)
+    sell = decide_order_recovery(sell_exchange, sell_response, sell_expected_quantity)
+    if buy.get("decision") == "quarantine" or sell.get("decision") == "quarantine":
+        return {
+            "decision": "quarantine",
+            "reason": "one_or_both_legs_unverifiable",
+            "retry_allowed": False,
+            "buy": buy,
+            "sell": sell,
+            "unhedged_quantity": None,
+        }
+
+    buy_filled = float(buy["filled_quantity"])
+    sell_filled = float(sell["filled_quantity"])
+    tolerance = max(1e-12, buy_filled * 1e-9, sell_filled * 1e-9)
+    exposure = buy_filled - sell_filled
+    if abs(exposure) > tolerance:
+        return {
+            "decision": "unhedged_exposure",
+            "reason": "confirmed_base_fills_do_not_match",
+            "retry_allowed": False,
+            "buy": buy,
+            "sell": sell,
+            "unhedged_quantity": exposure,
+        }
+
+    if buy["decision"] == "record_filled" and sell["decision"] == "record_filled":
+        decision, reason = "paired_complete", "both_legs_confirmed_fully_filled"
+    elif buy["decision"] in ("record_canceled", "record_filled") and sell["decision"] in (
+        "record_canceled", "record_filled"
+    ):
+        decision, reason = "paired_terminal_review", "both_legs_terminal_with_equal_confirmed_fills"
+    else:
+        decision, reason = "paired_open_review", "fills_match_but_one_or_both_legs_are_nonterminal"
+    return {
+        "decision": decision,
+        "reason": reason,
+        "retry_allowed": False,
+        "buy": buy,
+        "sell": sell,
+        "unhedged_quantity": 0.0,
+    }
+
+
 
 def read_only_open_order_guard(wallex_account, nobitex_account) -> dict:
     """Fail closed when either venue reports an unresolved open order.
