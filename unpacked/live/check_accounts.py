@@ -156,9 +156,36 @@ def _positive_asset_symbols(exchange: str, balances) -> set[str]:
 
 
 
+
+def check_nobitex_currency_balances() -> None:
+    """Probe documented read-only per-currency endpoint; report status only."""
+    print("\\n=== NOBITEX PER-CURRENCY READ-ONLY PROBES ===")
+    client = NobitexAccount()
+    positive = []
+    for asset in ("doge", "btc", "eth", "usdt", "usdc", "xrp"):
+        try:
+            result = client.wallet_balance(asset)
+            amount = _decimal(result.get("balance"))
+            if amount > 0:
+                positive.append(asset.upper())
+                status = "positive"
+            else:
+                status = "zero"
+            print(f"{asset.upper()}: {status}")
+        except Exception as exc:
+            print(f"{asset.upper()}: unavailable ({type(exc).__name__})")
+    print("Currencies with positive API balance: " + (", ".join(positive) if positive else "none"))
+    print("Balance values are hidden; this probe does not infer spendable amount when blocked fields are unavailable.")
+
+
 def main() -> int:
     wallex_ok, wallex_toman = check_wallex()
     nobitex_ok, nobitex_toman = check_nobitex()
+    if nobitex_ok:
+        try:
+            check_nobitex_currency_balances()
+        except Exception as exc:
+            print(f"Nobitex per-currency probes unavailable: {type(exc).__name__}")
     print("\\n=== FIAT BUYING POWER (READ ONLY) ===")
     if wallex_ok and nobitex_ok:
         print(f"Combined spendable Toman: {_toman_text(wallex_toman + nobitex_toman)} Toman")
