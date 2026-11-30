@@ -249,6 +249,33 @@ class NobitexClient:
             import json
             return json.loads(resp.read())
 
+    def get_usdt_toman_rate(self) -> float:
+        """Return a live USDT/IRT mid-price converted from rial to toman."""
+        from datetime import datetime, timezone
+        book = self.get_depth("USDTIRT")
+        if not isinstance(book, dict) or book.get("status") != "ok":
+            raise RuntimeError("Nobitex USDTIRT order book is unavailable")
+        updated = book.get("lastUpdate")
+        try:
+            stamp = float(updated)
+            if stamp > 10_000_000_000:
+                stamp /= 1000.0
+            age = datetime.now(timezone.utc).timestamp() - stamp
+            if age < -30 or age > 180:
+                raise RuntimeError("Nobitex USDTIRT order book is stale")
+        except (TypeError, ValueError):
+            raise RuntimeError("Nobitex USDTIRT order book has no valid update time")
+        bids = book.get("bids") or []
+        asks = book.get("asks") or []
+        try:
+            best_bid = max(float(level[0]) for level in bids if len(level) >= 2 and float(level[0]) > 0)
+            best_ask = min(float(level[0]) for level in asks if len(level) >= 2 and float(level[0]) > 0)
+        except (TypeError, ValueError, IndexError):
+            raise RuntimeError("Nobitex USDTIRT order book has invalid bid/ask levels")
+        if best_bid <= 0 or best_ask <= 0 or best_ask < best_bid:
+            raise RuntimeError("Nobitex USDTIRT order book prices are invalid")
+        return ((best_bid + best_ask) / 2.0) / 10.0
+
     # ── private ───────────────────────────────────────────────────────────
 
     def place_order(self, side: str, symbol: str, price: float,
