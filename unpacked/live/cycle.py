@@ -253,7 +253,9 @@ def execute_fiat_paper_opportunity(opp:ArbitrageOpportunity,amount_toman:float,e
     sell_proceeds=sell.filled_quantity*sell.average_fill_price
     gross=sell_proceeds-buy_cost
     fees=buy_cost*FEE_BUY+sell_proceeds*FEE_SELL
-    net=gross-fees
+    slippage_cost=buy_cost*max(0.0,SLIPPAGE_BPS)/10000.0
+    transfer_cost=buy_cost*max(0.0,TRANSFER_COST)
+    net=gross-fees-slippage_cost-transfer_cost
     if not duplicate:
         risk_state["daily_pnl_toman"]=float(risk_state.get("daily_pnl_toman",0.0))+net
         risk_state["trade_count"]=int(risk_state.get("trade_count",0))+1
@@ -269,7 +271,8 @@ def execute_fiat_paper_opportunity(opp:ArbitrageOpportunity,amount_toman:float,e
             if os.path.exists(tmp): os.unlink(tmp)
     return {"executed":True,"paper":True,"duplicate":duplicate,"symbol":opp.symbol,
             "quantity":quantity,"buy_price":buy.average_fill_price,"sell_price":sell.average_fill_price,
-            "gross_pnl_toman":gross,"fees_toman":fees,"paper_pnl_toman":net,
+            "gross_pnl_toman":gross,"fees_toman":fees,"slippage_cost_toman":slippage_cost,
+            "transfer_cost_toman":transfer_cost,"paper_pnl_toman":net,
             "daily_pnl_toman":float(risk_state.get("daily_pnl_toman",0.0)),
             "trade_count":int(risk_state.get("trade_count",0)),"reconciliation":reconciliation,
             "message":"FIAT PAPER SIMULATION ONLY — indicative VWAP fills; no exchange order sent."}
