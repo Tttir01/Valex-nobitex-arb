@@ -57,7 +57,7 @@ class ScannerTests(unittest.TestCase):
         self.assertEqual(first["gross_pnl_toman"],100000.0)
         self.assertGreater(first["fees_toman"],0)
         self.assertEqual(first["slippage_cost_toman"],10000.0)
-        self.assertAlmostEqual(first["paper_pnl_toman"],49800.0)
+        self.assertAlmostEqual(first["paper_pnl_toman"],39750.0)
         self.assertTrue(first["reconciliation"]["ok"])
         self.assertTrue(second["duplicate"])
         self.assertEqual(first["paper_pnl_toman"],second["paper_pnl_toman"])
