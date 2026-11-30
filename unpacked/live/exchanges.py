@@ -287,6 +287,13 @@ class WallexClient:
         path = "/v1/account/orders/" + quote(str(order_id), safe="")
         return self._request("GET", path)
 
+    def order_status(self, client_order_id: str) -> dict:
+        """Read one Wallex order by its clientOrderId for recovery reconciliation."""
+        identifier = str(client_order_id).strip()
+        if not identifier:
+            raise ValueError("client_order_id must not be empty")
+        return self.get_order(identifier)
+
 
 # ── Nobitex client ──────────────────────────────────────────────────────────
 
@@ -535,3 +542,13 @@ class NobitexClient:
         if not isinstance(resp, dict) or resp.get("status") != "ok":
             return resp if isinstance(resp, dict) else {"status": "failed"}
         return resp.get("order", {})
+
+    def order_status(self, order_id: int | str | None = None,
+                     client_order_id: str | None = None) -> dict:
+        """Read one Nobitex order using its known numeric ID or client order ID."""
+        if (order_id is None) == (client_order_id is None):
+            raise ValueError("provide exactly one of order_id or client_order_id")
+        identifier = str(order_id if order_id is not None else client_order_id).strip()
+        if not identifier:
+            raise ValueError("order identifier must not be empty")
+        return self.get_order(identifier)
