@@ -1,7 +1,7 @@
 import unittest
 from unittest.mock import patch
 
-from live.exchanges import WallexClient, NobitexClient
+from live.exchanges import WallexClient, NobitexClient, normalize_order_state
 
 
 class ExchangeOrderAdapterTests(unittest.TestCase):
@@ -161,6 +161,62 @@ class ExchangeOrderAdapterTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "1 to 32"):
             client.place_order("buy", "BTCUSDT", 1, 1,
                                client_order_id="x" * 33)
+
+
+    def test_wallex_partial_fill_is_preserved(self):
+        state = normalize_order_state("wallex", {"success": True, "result": {
+            "status": "NEW", "origQty": "1.0", "executedQty": "0.4",
+            "executedPrice": "250.5"
+        }})
+        self.assertEqual(state["status"], "partially_filled")
+        self.assertEqual(state["filled_quantity"], 0.4)
+        self.assertAlmostEqual(state["remaining_quantity"], 0.6)
+        self.assertTrue(state["has_partial_fill"])
+        self.assertFalse(state["is_terminal"])
+
+    def test_wallex_canceled_order_keeps_prior_fills(self):
+        state = normalize_order_state("wallex", {"result": {
+            "status": "CANCELED", "origQty": "2", "executedQty": "0.5"
+        }})
+        self.assertEqual(state["status"], "canceled")
+        self.assertEqual(state["filled_quantity"], 0.5)
+        self.assertTrue(state["has_partial_fill"])
+        self.assertTrue(state["is_terminal"])
+
+    def test_nobitex_active_partial_fill_is_preserved(self):
+        state = normalize_order_state("nobitex", {"status": "ok", "order": {
+            "status": "Active", "amount": "3", "matchedAmount": "1.25",
+            "unmatchedAmount": "1.75", "averagePrice": "100"
+        }})
+        self.assertEqual(state["status"], "partially_filled")
+        self.assertEqual(state["filled_quantity"], 1.25)
+        self.assertEqual(state["remaining_quantity"], 1.75)
+
+    def test_nobitex_canceled_order_keeps_matched_amount(self):
+        state = normalize_order_state("nobitex", {"order": {
+            "status": "Canceled", "amount": "3", "matchedAmount": "0.75",
+            "unmatchedAmount": "2.25"
+        }})
+        self.assertEqual(state["status"], "canceled")
+        self.assertEqual(state["filled_quantity"], 0.75)
+        self.assertTrue(state["has_partial_fill"])
+
+    def test_unknown_order_status_fails_closed(self):
+        state = normalize_order_state("nobitex", {"order": {
+            "status": "SomethingNew", "amount": "1", "matchedAmount": "0"
+        }})
+        self.assertEqual(state["status"], "unknown")
+        self.assertFalse(state["is_terminal"])
+
+    def test_order_fill_greater_than_original_is_rejected(self):
+        state = normalize_order_state("wallex", {"result": {
+            "status": "NEW", "origQty": "1", "executedQty": "1.5"
+        }})
+        self.assertEqual(state["status"], "unknown")
+
+    def test_invalid_exchange_name_is_rejected(self):
+        with self.assertRaisesRegex(ValueError, "wallex or nobitex"):
+            normalize_order_state("unknown", {})
 
 
 if __name__ == "__main__":
