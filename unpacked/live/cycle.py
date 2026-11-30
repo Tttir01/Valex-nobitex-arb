@@ -59,13 +59,62 @@ def _net_pct(buy:float,sell:float)->float:
     transfer=max(0.0,TRANSFER_COST)*100.0
     return gross-fees-slippage-transfer
 
+
+def _level_price_qty(level:Any)->tuple[float,float]:
+    try:
+        if isinstance(level,dict):
+            price=float(level.get("price",level.get("rate",0)) or 0)
+            qty=float(level.get("quantity",level.get("amount",level.get("volume",level.get("qty",0)))) or 0)
+        elif isinstance(level,(list,tuple)) and len(level)>=2:
+            price=float(level[0]); qty=float(level[1])
+        else:
+            return 0.0,0.0
+        return (price,qty) if price>0 and qty>0 else (0.0,0.0)
+    except (TypeError,ValueError,IndexError):
+        return 0.0,0.0
+
+
+def _book_levels(depth:Any,side:str)->list[tuple[float,float]]:
+    book=_unwrap_depth(depth)
+    raw=book.get(side) or []
+    if isinstance(raw,dict): raw=[raw]
+    levels=[_level_price_qty(x) for x in raw] if isinstance(raw,list) else []
+    levels=[x for x in levels if x[0]>0 and x[1]>0]
+    return sorted(levels,key=lambda x:x[0],reverse=(side in ("bids","bid")))
+
+
+def _buy_for_quote(asks:list[tuple[float,float]],quote_amount:float)->tuple[float,float]|None:
+    remaining=quote_amount; acquired=0.0; spent=0.0
+    for price,available in asks:
+        take=min(available,remaining/price)
+        if take<=0: continue
+        cost=take*price; acquired+=take; spent+=cost; remaining-=cost
+        if remaining<=max(1e-10,quote_amount*1e-10):
+            return acquired,spent
+    return None
+
+
+def _sell_base(bids:list[tuple[float,float]],base_amount:float)->float|None:
+    remaining=base_amount; proceeds=0.0
+    for price,available in bids:
+        take=min(available,remaining)
+        if take<=0: continue
+        proceeds+=take*price; remaining-=take
+        if remaining<=max(1e-12,base_amount*1e-10):
+            return proceeds
+    return None
+
 def scan_opportunities(wallex:WallexClient,nobitex:NobitexClient,
-                       symbols:list[str])->list[ArbitrageOpportunity]:
+                       symbols:list[str],quote_amount:float=10.0)->list[ArbitrageOpportunity]:
     opportunities=[]
+    if quote_amount<=0:
+        raise ValueError("quote_amount must be positive")
     for symbol in symbols:
         try:
-            wb,wa=_top_of_book(wallex.get_depth(symbol))
-            nb,na=_top_of_book(nobitex.get_depth(symbol))
+            w_depth=wallex.get_depth(symbol)
+            n_depth=nobitex.get_depth(symbol)
+            wb,wa=_top_of_book(w_depth)
+            nb,na=_top_of_book(n_depth)
         except Exception as exc:
             log.warning("orderbook fetch failed for %s: %s",symbol,exc)
             continue
@@ -75,18 +124,38 @@ def scan_opportunities(wallex:WallexClient,nobitex:NobitexClient,
         wallex_spread=(wa-wb)/wb*100.0
         nobitex_spread=(na-nb)/nb*100.0
         log.info("BOOK %s | Wallex bid=%.10g ask=%.10g spread=%.4f%% | Nobitex bid=%.10g ask=%.10g spread=%.4f%%", symbol, wb, wa, wallex_spread, nb, na, nobitex_spread)
-        directions = (
-            ("wallex",wa,"nobitex",nb),
-            ("nobitex",na,"wallex",wb),
+
+        w_asks=_book_levels(w_depth,"asks") or _book_levels(w_depth,"ask")
+        w_bids=_book_levels(w_depth,"bids") or _book_levels(w_depth,"bid")
+        n_asks=_book_levels(n_depth,"asks") or _book_levels(n_depth,"ask")
+        n_bids=_book_levels(n_depth,"bids") or _book_levels(n_depth,"bid")
+        if not all((w_asks,w_bids,n_asks,n_bids)):
+            log.warning("DEPTH %s unavailable: quantity fields missing; top-of-book only, not eligible for opportunity signal",symbol)
+            continue
+
+        directions=(
+            ("wallex",w_asks,"nobitex",n_bids),
+            ("nobitex",n_asks,"wallex",w_bids),
         )
-        for buy_ex,buy,sell_ex,sell in directions:
-            gross=(sell-buy)/buy*100.0 if buy>0 else float("-inf")
-            net=_net_pct(buy,sell)
-            log.info("SPREAD %s buy=%s@%.10g sell=%s@%.10g gross=%.4f%% estimated_net=%.4f%% required=%.4f%%", symbol, buy_ex, buy, sell_ex, sell, gross, net, MIN_PROFIT_PCT)
+        for buy_ex,asks,sell_ex,bids in directions:
+            buy_fill=_buy_for_quote(asks,quote_amount)
+            if buy_fill is None:
+                log.info("DEPTH %s buy=%s insufficient asks for quote_amount=%.4f",symbol,buy_ex,quote_amount)
+                continue
+            base_qty,spent=buy_fill
+            proceeds=_sell_base(bids,base_qty)
+            if proceeds is None:
+                log.info("DEPTH %s sell=%s insufficient bids for base_amount=%.10g",symbol,sell_ex,base_qty)
+                continue
+            buy_avg=spent/base_qty
+            sell_avg=proceeds/base_qty
+            gross=(proceeds/spent-1.0)*100.0
+            net=_net_pct(buy_avg,sell_avg)
+            log.info("DEPTH %s buy=%s sell=%s quote=%.4f base=%.10g buy_vwap=%.10g sell_vwap=%.10g gross=%.4f%% estimated_net=%.4f%% required=%.4f%%",symbol,buy_ex,sell_ex,spent,base_qty,buy_avg,sell_avg,gross,net,MIN_PROFIT_PCT)
             if net>=MIN_PROFIT_PCT:
                 opportunities.append(ArbitrageOpportunity(
                     symbol=symbol,buy_exchange=buy_ex,sell_exchange=sell_ex,
-                    buy_price=buy,sell_price=sell,estimated_net_profit_pct=net))
+                    buy_price=buy_avg,sell_price=sell_avg,estimated_net_profit_pct=net))
     return sorted(opportunities,key=lambda x:x.estimated_net_profit_pct,reverse=True)
 
 def execute_opportunity(opp:ArbitrageOpportunity,live:bool=False,
