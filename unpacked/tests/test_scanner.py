@@ -50,6 +50,9 @@ class ScannerTests(unittest.TestCase):
             }):
                 first=execute_fiat_paper_opportunity(opp,10_000_000,execution_id="test-cycle")
                 second=execute_fiat_paper_opportunity(opp,10_000_000,execution_id="test-cycle")
+                risk=json.loads((Path(tmp)/"risk.json").read_text(encoding="utf-8"))
+                self.assertEqual(risk["trade_count"],1)
+                self.assertEqual(len(risk["recorded_execution_ids"]),1)
         self.assertTrue(first["executed"])
         self.assertEqual(first["gross_pnl_toman"],100000.0)
         self.assertGreater(first["fees_toman"],0)
@@ -60,9 +63,6 @@ class ScannerTests(unittest.TestCase):
         self.assertEqual(first["paper_pnl_toman"],second["paper_pnl_toman"])
         self.assertEqual(first["trade_count"],1)
         self.assertEqual(second["trade_count"],1)
-        risk=json.loads((Path(tmp)/"risk.json").read_text(encoding="utf-8"))
-        self.assertEqual(risk["trade_count"],1)
-        self.assertEqual(len(risk["recorded_execution_ids"]),1)
 
     def test_live_fails_closed(self):
         opp=ArbitrageOpportunity("BTCIRT","wallex","nobitex",100,110,1.0)
