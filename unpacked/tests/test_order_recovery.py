@@ -1,7 +1,8 @@
 """Offline tests for conservative exchange-order recovery decisions."""
 import unittest
 
-from live.order_recovery import (decide_order_recovery, decide_paired_order_recovery,\n                                 read_only_open_order_guard)
+from live.order_recovery import (decide_order_recovery, decide_paired_order_recovery,
+                                 read_only_open_order_guard)
 
 
 class OrderRecoveryDecisionTests(unittest.TestCase):
