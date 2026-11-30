@@ -153,7 +153,7 @@ class OrderRecoveryDecisionTests(unittest.TestCase):
         result = decide_paired_order_recovery(
             "wallex", {"result": {"status": "CANCELED", "origQty": "2", "executedQty": "0.25"}},
             2,
-            "nobitex", {"order": {"status": "Done", "amount": "2", "matchedAmount": "1"}},
+            "nobitex", {"order": {"status": "Active", "amount": "2", "matchedAmount": "1", "unmatchedAmount": "1"}},
             2,
         )
         self.assertEqual(result["decision"], "unhedged_exposure")
