@@ -1,7 +1,11 @@
-name: Wallex read-only account check
+name: Exchange read-only account check
 
 on:
   workflow_dispatch:
+  push:
+    paths:
+      - "unpacked/live/check_accounts.py"
+      - ".github/workflows/account-check.yml"
 
 permissions:
   contents: read
@@ -19,9 +23,10 @@ jobs:
         with:
           python-version: "3.11"
 
-      - name: Check Wallex account (read only)
+      - name: Check exchange accounts (read only)
         working-directory: unpacked
         env:
           PYTHONPATH: .
           WALLEX_API_KEY: ${{ secrets.WALLEX_API_KEY }}
+          NOBITEX_API_KEY: ${{ secrets.NOBITEX_API_KEY }}
         run: python -m live.check_accounts
