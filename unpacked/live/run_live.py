@@ -37,7 +37,7 @@ def main():
  log.info("WALLEX/NOBITEX SCANNER [PAPER ONLY] symbols=%s amount=%s",symbols,args.amount)
  while _running:
   try:
-   opps=scan_opportunities(wallex,nobitex,symbols)
+   opps=scan_opportunities(wallex,nobitex,symbols,args.amount)
    if not opps: log.info("No qualifying opportunities")
    for opp in opps[:5]:
     result=execute_opportunity(opp,False,risk,args.amount)
