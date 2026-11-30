@@ -10,7 +10,7 @@ from live.cycle import scan_opportunities, execute_opportunity
 from live.exchanges import WallexClient, NobitexClient
 from live.risk import RiskManager
 from config import (
-    SCAN_INTERVAL, DEFAULT_SYMBOLS, TRADE_AMOUNT_USDT,
+    SCAN_INTERVAL, DEFAULT_SYMBOLS, TRADE_AMOUNT_USDT, TRADE_AMOUNT_TOMAN,
     MAX_DAILY_LOSS, MAX_CONCURRENT_ORDERS, COOLDOWN_SECONDS,
     STOP_ON_LOSS,
 )
@@ -31,21 +31,22 @@ def _sig_handler(sig, frame):
 
 
 def discover_common_symbols(wallex: WallexClient, nobitex: NobitexClient) -> list[str]:
-    """Discover open markets on both exchanges; compare only identical USDT pairs.
-
-    USDT-only is intentional: the current risk cap and paper amount are denominated
-    in USDT. Mixing IRT/RLS/TMN quote markets would make PnL and the 5-USDT cap invalid.
-    """
+    """Discover common USDT and Toman-quoted spot markets on both exchanges."""
     wallex_symbols = set(wallex.get_markets())
     nobitex_symbols = set(nobitex.get_markets())
     common = wallex_symbols & nobitex_symbols
-    selected = sorted(s for s in common if s.endswith("USDT") and len(s) > 4)
+    selected = sorted(
+        s for s in common
+        if (s.endswith("USDT") or s.endswith("TMN")) and len(s) > 4
+    )
+    usdt_count = sum(s.endswith("USDT") for s in selected)
+    toman_count = sum(s.endswith("TMN") for s in selected)
     log.info(
-        "MARKET DISCOVERY | Wallex=%d Nobitex=%d common=%d common_USDT=%d",
-        len(wallex_symbols), len(nobitex_symbols), len(common), len(selected),
+        "MARKET DISCOVERY | Wallex=%d Nobitex=%d common=%d common_USDT=%d common_Toman=%d",
+        len(wallex_symbols), len(nobitex_symbols), len(common), usdt_count, toman_count,
     )
     if not selected:
-        raise RuntimeError("No common open USDT markets were found; scan aborted safely")
+        raise RuntimeError("No common open USDT or Toman markets were found; scan aborted safely")
     return selected
 
 
@@ -79,8 +80,8 @@ def main():
     signal.signal(signal.SIGINT, _sig_handler)
     signal.signal(signal.SIGTERM, _sig_handler)
     log.info(
-        "WALLEX/NOBITEX SCANNER [PAPER ONLY] markets=%d amount=%s USDT live_trading=DISABLED",
-        len(symbols), args.amount,
+        "WALLEX/NOBITEX SCANNER [PAPER ONLY] markets=%d amount=%s USDT / %s Toman live_trading=DISABLED",
+        len(symbols), args.amount, TRADE_AMOUNT_TOMAN,
     )
     execution_namespace = os.getenv("GITHUB_RUN_ID") or f"local-{int(time.time())}"
     scan_cycle = 0
@@ -88,10 +89,20 @@ def main():
         scan_cycle += 1
         execution_id = f"{execution_namespace}-{scan_cycle}"
         try:
-            opportunities = scan_opportunities(wallex, nobitex, symbols, args.amount)
+            opportunities = scan_opportunities(
+                wallex, nobitex, symbols, args.amount,
+                quote_amount_toman=TRADE_AMOUNT_TOMAN,
+            )
             if not opportunities:
                 log.info("No qualifying opportunities across %d markets", len(symbols))
             for opportunity in opportunities[:5]:
+                if opportunity.quote_currency != "USDT":
+                    log.info(
+                        "FIAT PAPER SIGNAL ONLY %s buy=%s sell=%s estimated_pnl=%.4f Toman; ledger simulation skipped",
+                        opportunity.symbol, opportunity.buy_exchange,
+                        opportunity.sell_exchange, opportunity.estimated_net_profit_quote,
+                    )
+                    continue
                 result = execute_opportunity(
                     opportunity, False, risk, args.amount, execution_id=execution_id
                 )
