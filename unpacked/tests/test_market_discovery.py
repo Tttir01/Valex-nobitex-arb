@@ -24,8 +24,18 @@ class MarketDiscoveryTests(unittest.TestCase):
         nobitex = Mock()
         wallex.get_markets.return_value = ["BTCUSDT"]
         nobitex.get_markets.return_value = ["ETHUSDT"]
-        with self.assertRaisesRegex(RuntimeError, "No common open USDT markets"):
+        with self.assertRaisesRegex(RuntimeError, "No common open USDT or Toman markets"):
             discover_common_symbols(wallex, nobitex)
+
+    def test_common_toman_markets_are_selected_with_usdt(self):
+        wallex = Mock()
+        nobitex = Mock()
+        wallex.get_markets.return_value = ["BTCUSDT", "ETHTMN", "BTC TMN", "DOGEUSDT"]
+        nobitex.get_markets.return_value = ["BTCUSDT", "ETHTMN", "SOLTMN", "DOGEUSDT"]
+        self.assertEqual(
+            discover_common_symbols(wallex, nobitex),
+            ["BTCUSDT", "DOGEUSDT", "ETHTMN"],
+        )
 
     def test_market_catalogue_error_propagates(self):
         wallex = Mock()
