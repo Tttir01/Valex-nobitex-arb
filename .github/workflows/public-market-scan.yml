@@ -15,9 +15,10 @@ on:
 permissions:
   contents: read
 
+# Prefer the newest scan; do not leave newer scans queued behind a stale run.
 concurrency:
   group: public-market-scan
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   scan:
