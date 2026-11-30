@@ -1,7 +1,7 @@
-"""Run read-only authenticated account checks for Wallex and Nobitex."""
+"""Run read-only authenticated account checks without exposing balances in CI logs."""
 from __future__ import annotations
 
-from live.account import WallexAccount, NobitexAccount, AccountAPIError
+from live.account import WallexAccount, NobitexAccount
 
 
 def check_wallex() -> bool:
@@ -9,13 +9,7 @@ def check_wallex() -> bool:
     try:
         client = WallexAccount()
         balances = client.balances()
-        print(f"Balance assets returned: {len(balances)}")
-        for asset, row in sorted(balances.items()):
-            if isinstance(row, dict):
-                total = row.get("value", row.get("balance", "unknown"))
-                free = row.get("activeBalance", "unknown")
-                locked = row.get("locked", row.get("blockedBalance", "unknown"))
-                print(f"  {asset}: total={total} free={free} locked={locked}")
+        print(f"Balance assets returned: {len(balances)} (amounts hidden in CI logs)")
         print(f"Open orders: {len(client.open_orders())}")
         print("Wallex authenticated read-only check: OK")
         return True
@@ -30,7 +24,7 @@ def check_nobitex() -> bool:
         client = NobitexAccount()
         wallets = client.balances()
         orders = client.open_orders()
-        print(f"Authenticated wallet response: OK ({len(wallets)} wallet entries)")
+        print(f"Authenticated wallet response: OK ({len(wallets)} wallet entries; amounts hidden in CI logs)")
         print(f"Open orders response: OK ({len(orders)} orders)")
         print("Nobitex authenticated read-only check: OK")
         return True
