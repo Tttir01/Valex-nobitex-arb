@@ -11,6 +11,7 @@ from live.exchanges import WallexClient, NobitexClient
 from live.risk import RiskManager
 from live.account import WallexAccount, NobitexAccount
 from live.balance_gate import check_opportunity_balance
+from live.order_recovery import read_only_open_order_guard
 from config import (
     SCAN_INTERVAL, DEFAULT_SYMBOLS, TRADE_AMOUNT_USDT, TRADE_AMOUNT_TOMAN,
     MAX_DAILY_LOSS, MAX_CONCURRENT_ORDERS, COOLDOWN_SECONDS,
@@ -113,9 +114,31 @@ def main():
                 log.error("NOBITEX WALLET CHECK FAILED (read-only); paper execution disabled: %s",
                           type(account_exc).__name__)
             if account_ok:
-                log.info("READ-ONLY BALANCES loaded for both exchanges")
+                try:
+                    open_order_guard = read_only_open_order_guard(
+                        WallexAccount(), NobitexAccount()
+                    )
+                    if not open_order_guard["safe_to_proceed"]:
+                        account_ok = False
+                        log.error(
+                            "OPEN-ORDER RECOVERY GUARD BLOCKED PAPER EXECUTION | "
+                            "Wallex_open=%d Nobitex_open=%d reason=%s",
+                            open_order_guard["wallex_open"],
+                            open_order_guard["nobitex_open"],
+                            open_order_guard["reason"],
+                        )
+                    else:
+                        log.info("READ-ONLY OPEN-ORDER CHECK PASSED | no unresolved open orders")
+                except Exception as recovery_exc:
+                    account_ok = False
+                    log.error(
+                        "OPEN-ORDER RECOVERY CHECK FAILED; paper execution disabled: %s",
+                        type(recovery_exc).__name__,
+                    )
+            if account_ok:
+                log.info("READ-ONLY BALANCES AND OPEN-ORDER CHECK loaded for both exchanges")
             else:
-                log.error("ACCOUNT BALANCE CHECK FAILED; all opportunities are THEORETICAL ONLY")
+                log.error("ACCOUNT/ORDER RECOVERY CHECK FAILED; all opportunities are THEORETICAL ONLY")
             if not opportunities:
                 log.info("No qualifying opportunities across %d markets", len(symbols))
             checked_count = 0
