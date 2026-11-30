@@ -108,7 +108,12 @@ def main():
                                 opportunity.symbol, result.get("error", "unknown reason"))
             try:
                 from live.opportunity_notify import notify_opportunities
-                notify_opportunities(opportunities)
+                try:
+                    usdt_toman_rate = nobitex.get_usdt_toman_rate()
+                except Exception as rate_exc:
+                    usdt_toman_rate = None
+                    log.warning("USDT/Toman conversion rate unavailable: %s", type(rate_exc).__name__)
+                notify_opportunities(opportunities, usdt_toman_rate=usdt_toman_rate)
             except Exception as exc:
                 log.warning("Opportunity notifier unavailable; scan continues: %s", type(exc).__name__)
         except Exception:
