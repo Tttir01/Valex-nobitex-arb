@@ -3,7 +3,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from live.exchange_order_store import ExchangeOrderStore
+from live.exchange_order_store import ExchangeOrderStore, reconcile_order_by_client_id
 
 
 class ExchangeOrderStoreTests(unittest.TestCase):
@@ -119,6 +119,64 @@ class ExchangeOrderStoreTests(unittest.TestCase):
         self.assertEqual(row["state"], "partially_filled")
         self.assertEqual(row["exchange_order_id"], "987")
         self.assertAlmostEqual(row["filled_quantity"], 1)
+
+
+    def test_wallex_reconciliation_uses_readonly_client_order_status(self):
+        self.intent()
+        class FakeWallex:
+            def order_status(self, client_order_id):
+                self.asserted_id = client_order_id
+                return {"status": "FILLED", "origQty": "2", "executedQty": "2"}
+        api = FakeWallex()
+        result = reconcile_order_by_client_id(self.store, api, "wallex", "client-001")
+        self.assertEqual(api.asserted_id, "client-001")
+        self.assertEqual(result["lookup"], "success")
+        self.assertEqual(result["record"]["state"], "filled")
+        self.assertFalse(result["retry_allowed"])
+
+    def test_nobitex_reconciliation_prefers_known_numeric_exchange_id(self):
+        self.intent("nobi-002", "nobitex")
+        self.store.record_snapshot(
+            exchange="nobitex", client_order_id="nobi-002",
+            response={"order": {"status": "Active", "amount": "2",
+                                "matchedAmount": "0", "unmatchedAmount": "2"}},
+            exchange_order_id=7654321,
+        )
+        class FakeNobitex:
+            def order_status(self, order_id=None, client_order_id=None):
+                self.asserted = (order_id, client_order_id)
+                return {"status": "ok", "order": {
+                    "status": "Done", "amount": "2", "matchedAmount": "2",
+                    "unmatchedAmount": "0"
+                }}
+        api = FakeNobitex()
+        result = reconcile_order_by_client_id(self.store, api, "nobitex", "nobi-002")
+        self.assertEqual(api.asserted, (7654321, None))
+        self.assertEqual(result["record"]["state"], "filled")
+
+    def test_nobitex_reconciliation_falls_back_to_client_id_when_exchange_id_unknown(self):
+        self.intent("nobi-003", "nobitex")
+        class FakeNobitex:
+            def order_status(self, order_id=None, client_order_id=None):
+                self.asserted = (order_id, client_order_id)
+                return {"status": "ok", "order": {
+                    "status": "Active", "amount": "2", "matchedAmount": "1",
+                    "unmatchedAmount": "1"
+                }}
+        api = FakeNobitex()
+        result = reconcile_order_by_client_id(self.store, api, "nobitex", "nobi-003")
+        self.assertEqual(api.asserted, (None, "nobi-003"))
+        self.assertEqual(result["record"]["state"], "partially_filled")
+
+    def test_reconciliation_failure_quarantines_order(self):
+        self.intent()
+        class Offline:
+            def order_status(self, client_order_id):
+                raise TimeoutError("network unavailable")
+        result = reconcile_order_by_client_id(self.store, Offline(), "wallex", "client-001")
+        self.assertEqual(result["lookup"], "failed")
+        self.assertEqual(result["record"]["state"], "quarantined")
+        self.assertFalse(result["retry_allowed"])
 
     def test_integrity_check_detects_valid_empty_database(self):
         self.assertEqual(self.store.integrity_check(),
