@@ -156,7 +156,8 @@ class WallexClient:
     # ── private: place / cancel / status ──────────────────────────────────
 
     def place_order(self, side: str, symbol: str, price: float,
-                    amount: float, order_type: str = "limit") -> OrderResult:
+                    amount: float, order_type: str = "limit",
+                    client_order_id: str | None = None) -> OrderResult:
         """
         POST /v1/account/orders
         Limit order fields: symbol, type=LIMIT, side=BUY|SELL, price, quantity.
@@ -175,6 +176,12 @@ class WallexClient:
             "price": str(price),
             "quantity": str(amount),
         }
+        if client_order_id is not None:
+            client_order_id = str(client_order_id).strip()
+            if not client_order_id:
+                raise ValueError("client_order_id must not be empty")
+            # Wallex documents client_id on create and clientOrderId in responses.
+            payload["client_id"] = client_order_id
         resp = self._request("POST", path, payload)
         result = resp.get("result", {}) if isinstance(resp, dict) else {}
         ok = resp.get("success") is True and isinstance(result, dict)
@@ -378,7 +385,8 @@ class NobitexClient:
     # ── private ───────────────────────────────────────────────────────────
 
     def place_order(self, side: str, symbol: str, price: float,
-                    amount: float, order_type: str = "limit") -> OrderResult:
+                    amount: float, order_type: str = "limit",
+                    client_order_id: str | None = None) -> OrderResult:
         """
         POST /market/orders/add
         Symbols are split into srcCurrency and dstCurrency (e.g. BTCUSDT).
@@ -398,6 +406,12 @@ class NobitexClient:
             "amount": str(amount),
             "price": str(price),
         }
+        if client_order_id is not None:
+            client_order_id = str(client_order_id).strip()
+            if not client_order_id or len(client_order_id) > 32:
+                raise ValueError("Nobitex client_order_id must contain 1 to 32 characters")
+            # Official Nobitex API supports clientOrderId on create/status/cancel.
+            payload["clientOrderId"] = client_order_id
         resp = self._request("POST", "/market/orders/add", payload)
         order = resp.get("order", {}) if isinstance(resp, dict) else {}
         ok = resp.get("status") == "ok" and isinstance(order, dict) and bool(order.get("id"))
@@ -421,12 +435,20 @@ class NobitexClient:
         raise ValueError(f"Unsupported Nobitex quote asset in symbol: {symbol}")
 
     def cancel_order(self, order_id: str) -> bool:
+        identifier = str(order_id).strip()
+        if not identifier:
+            raise ValueError("order_id must not be empty")
+        lookup = {"order": int(identifier)} if identifier.isdigit() else {"clientOrderId": identifier}
         resp = self._request("POST", "/market/orders/update-status",
-                             {"order": int(order_id), "status": "canceled"})
+                             {**lookup, "status": "canceled"})
         return resp.get("status") == "ok" if isinstance(resp, dict) else False
 
     def get_order(self, order_id: str) -> dict:
-        resp = self._request("POST", "/market/orders/status", {"id": int(order_id)})
+        identifier = str(order_id).strip()
+        if not identifier:
+            raise ValueError("order_id must not be empty")
+        lookup = {"id": int(identifier)} if identifier.isdigit() else {"clientOrderId": identifier}
+        resp = self._request("POST", "/market/orders/status", lookup)
         if not isinstance(resp, dict) or resp.get("status") != "ok":
             return resp if isinstance(resp, dict) else {"status": "failed"}
         return resp.get("order", {})
