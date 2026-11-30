@@ -97,15 +97,25 @@ def main():
             )
             # Read-only account snapshots; failures disable paper execution this cycle.
             account_ok = True
+            wallex_balances, nobitex_wallets = {}, []
             try:
                 wallex_balances = WallexAccount().balances()
-                nobitex_wallets = NobitexAccount().balances()
-                log.info("READ-ONLY BALANCES loaded for both exchanges")
+                log.info("WALLEX READ-ONLY BALANCES loaded")
             except Exception as account_exc:
                 account_ok = False
-                wallex_balances, nobitex_wallets = {}, []
-                log.error("ACCOUNT BALANCE CHECK FAILED; opportunities are THEORETICAL ONLY: %s",
+                log.error("WALLEX BALANCE CHECK FAILED (read-only); paper execution disabled: %s",
                           type(account_exc).__name__)
+            try:
+                nobitex_wallets = NobitexAccount().balances()
+                log.info("NOBITEX READ-ONLY WALLETS loaded")
+            except Exception as account_exc:
+                account_ok = False
+                log.error("NOBITEX WALLET CHECK FAILED (read-only); paper execution disabled: %s",
+                          type(account_exc).__name__)
+            if account_ok:
+                log.info("READ-ONLY BALANCES loaded for both exchanges")
+            else:
+                log.error("ACCOUNT BALANCE CHECK FAILED; all opportunities are THEORETICAL ONLY")
             if not opportunities:
                 log.info("No qualifying opportunities across %d markets", len(symbols))
             for opportunity in opportunities[:5]:
