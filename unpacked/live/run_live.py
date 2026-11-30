@@ -118,9 +118,18 @@ def main():
                 log.error("ACCOUNT BALANCE CHECK FAILED; all opportunities are THEORETICAL ONLY")
             if not opportunities:
                 log.info("No qualifying opportunities across %d markets", len(symbols))
-            for opportunity in opportunities[:5]:
+            checked_count = 0
+            balance_ready_count = 0
+            theoretical_count = 0
+            paper_attempt_count = 0
+            paper_executed_count = 0
+            # Check every qualifying opportunity, but cap paper execution per cycle.
+            max_paper_attempts = 5
+            for opportunity in opportunities:
+                checked_count += 1
                 amount = TRADE_AMOUNT_TOMAN if opportunity.quote_currency == "TOMAN" else args.amount
                 if not account_ok:
+                    theoretical_count += 1
                     log.warning("THEORETICAL ONLY %s: account API unavailable; no paper ledger entry",
                                 opportunity.symbol)
                     continue
@@ -128,16 +137,24 @@ def main():
                     opportunity, wallex_balances, nobitex_wallets, amount
                 )
                 if not eligible:
+                    theoretical_count += 1
                     log.info("THEORETICAL ONLY %s buy=%s sell=%s: %s",
                              opportunity.symbol, opportunity.buy_exchange,
                              opportunity.sell_exchange, balance_reason)
                     continue
+                balance_ready_count += 1
+                if paper_attempt_count >= max_paper_attempts:
+                    log.info("PAPER EXECUTION CAP reached; balance-qualified opportunity %s not executed this cycle",
+                             opportunity.symbol)
+                    continue
                 log.info("BALANCE GATE PASSED %s: %s", opportunity.symbol, balance_reason)
+                paper_attempt_count += 1
                 if opportunity.quote_currency == "TOMAN":
                     result = execute_fiat_paper_opportunity(
                         opportunity, TRADE_AMOUNT_TOMAN, execution_id=execution_id
                     )
                     if result.get("executed"):
+                        paper_executed_count += 1
                         log.info(
                             "FIAT PAPER %s buy=%s sell=%s gross=%.2f fees=%.2f net=%.2f Toman daily_net=%.2f trades=%d duplicate=%s",
                             opportunity.symbol, opportunity.buy_exchange, opportunity.sell_exchange,
@@ -153,6 +170,7 @@ def main():
                     opportunity, False, risk, args.amount, execution_id=execution_id
                 )
                 if result.get("executed"):
+                    paper_executed_count += 1
                     log.info(
                         "PAPER %s buy %s %.8g / sell %s %.8g / paper_pnl=%.8g quote fees=%.8g duplicate=%s",
                         opportunity.symbol, opportunity.buy_exchange, opportunity.buy_price,
@@ -163,6 +181,11 @@ def main():
                 else:
                     log.warning("PAPER execution skipped for %s: %s",
                                 opportunity.symbol, result.get("error", "unknown reason"))
+            log.info(
+                "OPPORTUNITY CYCLE SUMMARY | checked=%d balance_ready=%d theoretical=%d paper_attempts=%d paper_executed=%d paper_cap=%d",
+                checked_count, balance_ready_count, theoretical_count,
+                paper_attempt_count, paper_executed_count, max_paper_attempts,
+            )
             try:
                 from live.opportunity_notify import notify_opportunities
                 try:
