@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from typing import Any
 from live.exchanges import WallexClient, NobitexClient
 from live.risk import RiskManager
-from config import MIN_PROFIT_PCT,FEE_BUY,FEE_SELL,SLIPPAGE_BPS,TRANSFER_COST,PAPER_MODE,ENABLE_LIVE_TRADING
+from config import MIN_PROFIT_PCT,FEE_BUY,FEE_SELL,SLIPPAGE_BPS,TRANSFER_COST,PAPER_MODE,ENABLE_LIVE_TRADING,MAX_DAILY_LOSS_TOMAN,COOLDOWN_SECONDS
 
 log=logging.getLogger("live.cycle")
 
@@ -189,6 +189,91 @@ def scan_opportunities(wallex:WallexClient,nobitex:NobitexClient,
                     estimated_net_profit_quote=spent*net/100.0,
                     quote_currency=quote_currency))
     return sorted(opportunities,key=lambda x:x.estimated_net_profit_pct,reverse=True)
+
+def execute_fiat_paper_opportunity(opp:ArbitrageOpportunity,amount_toman:float,execution_id:str|None=None)->dict:
+    """Record a paired Toman-denominated paper simulation; never sends exchange orders."""
+    from datetime import datetime, timezone
+    import hashlib
+    import json
+    import os
+    import tempfile
+    import time
+    from pathlib import Path
+    from live.paper_ledger import PaperLedger
+
+    if getattr(opp,"quote_currency","USDT")!="TOMAN":
+        return {"executed":False,"error":"FIAT_LEDGER_REQUIRES_TOMAN_OPPORTUNITY"}
+    if not PAPER_MODE or ENABLE_LIVE_TRADING:
+        return {"executed":False,"error":"PAPER_LOCK_REQUIRED; no exchange order sent"}
+    if amount_toman<=0 or opp.buy_price<=0 or opp.sell_price<=0:
+        return {"executed":False,"error":"Invalid Toman paper amount or price"}
+
+    namespace=execution_id or str(int(datetime.now(timezone.utc).timestamp()))
+    identity="|".join((opp.symbol.upper(),opp.buy_exchange.lower(),opp.sell_exchange.lower(),f"{amount_toman:.2f}",str(namespace)))
+    tag=hashlib.sha256(identity.encode("utf-8")).hexdigest()[:24]
+    ledger=PaperLedger(os.getenv("FIAT_PAPER_LEDGER_PATH","data/fiat-paper-orders.json"))
+    buy_id=f"{tag}-buy"; sell_id=f"{tag}-sell"
+    existing={x.client_order_id for x in ledger.list_orders()}
+    duplicate=buy_id in existing and sell_id in existing
+
+    risk_path=Path(os.getenv("FIAT_PAPER_RISK_STATE_PATH","data/fiat-paper-risk.json"))
+    try:
+        risk_state=json.loads(risk_path.read_text(encoding="utf-8"))
+        if not isinstance(risk_state,dict) or risk_state.get("mode")!="fiat-paper-risk":
+            raise ValueError("Invalid fiat paper risk state")
+    except FileNotFoundError:
+        risk_state={}
+    today=datetime.now(timezone.utc).date().isoformat()
+    if risk_state.get("day")!=today:
+        risk_state={"mode":"fiat-paper-risk","day":today,"daily_pnl_toman":0.0,"trade_count":0,"last_trade_ts":0.0}
+    if not duplicate:
+        daily_pnl=float(risk_state.get("daily_pnl_toman",0.0))
+        if daily_pnl<=-MAX_DAILY_LOSS_TOMAN:
+            return {"executed":False,"error":f"FIAT_PAPER_DAILY_LOSS_LIMIT ({daily_pnl:.0f} Toman)"}
+        remaining=COOLDOWN_SECONDS-(time.time()-float(risk_state.get("last_trade_ts",0.0)))
+        if risk_state.get("last_trade_ts") and remaining>0:
+            return {"executed":False,"error":f"FIAT_PAPER_COOLDOWN ({int(remaining)}s)"}
+
+    quantity=amount_toman/opp.buy_price
+    buy=ledger.create_order(client_order_id=buy_id,symbol=opp.symbol,exchange=opp.buy_exchange,
+        side="buy",quantity=quantity,limit_price=opp.buy_price)
+    sell=ledger.create_order(client_order_id=sell_id,symbol=opp.symbol,exchange=opp.sell_exchange,
+        side="sell",quantity=quantity,limit_price=opp.sell_price)
+    if buy.status in ("open","partially_filled"):
+        ledger.apply_fill(buy.order_id,buy.quantity-buy.filled_quantity,opp.buy_price)
+    if sell.status in ("open","partially_filled"):
+        ledger.apply_fill(sell.order_id,sell.quantity-sell.filled_quantity,opp.sell_price)
+    buy=ledger.get_order(buy.order_id); sell=ledger.get_order(sell.order_id)
+    reconciliation=ledger.reconcile()
+    if not reconciliation["ok"] or buy.status!="filled" or sell.status!="filled":
+        return {"executed":False,"paper":True,"error":"FIAT paper pair reconciliation/fill failed",
+                "buy_status":buy.status,"sell_status":sell.status,"reconciliation":reconciliation}
+
+    buy_cost=buy.filled_quantity*buy.average_fill_price
+    sell_proceeds=sell.filled_quantity*sell.average_fill_price
+    gross=sell_proceeds-buy_cost
+    fees=buy_cost*FEE_BUY+sell_proceeds*FEE_SELL
+    net=gross-fees
+    if not duplicate:
+        risk_state["daily_pnl_toman"]=float(risk_state.get("daily_pnl_toman",0.0))+net
+        risk_state["trade_count"]=int(risk_state.get("trade_count",0))+1
+        risk_state["last_trade_ts"]=time.time()
+        risk_path.parent.mkdir(parents=True,exist_ok=True)
+        fd,tmp=tempfile.mkstemp(prefix=risk_path.name,dir=str(risk_path.parent))
+        try:
+            with os.fdopen(fd,"w",encoding="utf-8") as stream:
+                json.dump(risk_state,stream,ensure_ascii=False,sort_keys=True)
+                stream.flush(); os.fsync(stream.fileno())
+            os.replace(tmp,risk_path)
+        finally:
+            if os.path.exists(tmp): os.unlink(tmp)
+    return {"executed":True,"paper":True,"duplicate":duplicate,"symbol":opp.symbol,
+            "quantity":quantity,"buy_price":buy.average_fill_price,"sell_price":sell.average_fill_price,
+            "gross_pnl_toman":gross,"fees_toman":fees,"paper_pnl_toman":net,
+            "daily_pnl_toman":float(risk_state.get("daily_pnl_toman",0.0)),
+            "trade_count":int(risk_state.get("trade_count",0)),"reconciliation":reconciliation,
+            "message":"FIAT PAPER SIMULATION ONLY — indicative VWAP fills; no exchange order sent."}
+
 
 def execute_opportunity(opp:ArbitrageOpportunity,live:bool=False,
                         risk:RiskManager|None=None,amount_usdt:float=0.0,
