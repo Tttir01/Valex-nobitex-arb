@@ -1,4 +1,5 @@
 name: Exchange read-only account check
+# Trigger a fresh authenticated balance check after secret confirmation.
 
 on:
   workflow_dispatch:
