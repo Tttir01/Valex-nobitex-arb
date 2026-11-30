@@ -6,7 +6,9 @@ on:
     branches: [main]
     paths:
       - "unpacked/live/paper_ledger.py"
+      - "unpacked/live/cycle.py"
       - "unpacked/tests/test_paper_ledger.py"
+      - "unpacked/tests/test_paper_execution.py"
       - ".github/workflows/paper-lifecycle-tests.yml"
 
 permissions:
