@@ -71,4 +71,6 @@ jobs:
             unpacked/data/telegram-alert-history.json
             unpacked/data/paper-orders.json
             unpacked/data/risk-state.json
+            unpacked/data/fiat-paper-orders.json
+            unpacked/data/fiat-paper-risk.json
           key: ${{ runner.os }}-telegram-alert-history-${{ github.run_id }}-${{ github.run_attempt }}
