@@ -166,16 +166,26 @@ class NobitexAccount:
 
     def _readonly_post(self, path: str, payload: dict) -> dict:
         # POST endpoints are explicitly allow-listed and read-only.
-        if path not in ("/users/wallets/list", "/market/orders/status"):
+        if path not in ("/users/wallets/list", "/v2/wallets", "/market/orders/status"):
             raise AccountAPIError("POST is blocked except allow-listed read-only account lookups")
         return self._request(path, "POST", payload=payload)
 
     def balances(self) -> list[dict]:
         # Current Nobitex wallet-list API is POST, not GET.
-        data = self._readonly_post("/users/wallets/list", {})
+        data = self._readonly_post("/users/wallets/list", {"type": "spot"})
         wallets = data.get("wallets")
         if not isinstance(wallets, list):
             raise AccountAPIError("Nobitex wallet response has no wallets list")
+        if wallets:
+            return wallets
+        # Secondary documented read-only summary endpoint.
+        summary = self._readonly_post("/v2/wallets", {})
+        rows = summary.get("wallets")
+        if isinstance(rows, dict) and rows:
+            return [
+                {"currency": currency, **(row if isinstance(row, dict) else {})}
+                for currency, row in rows.items()
+            ]
         return wallets
 
     def open_orders(self, src_currency: str | None = None,
