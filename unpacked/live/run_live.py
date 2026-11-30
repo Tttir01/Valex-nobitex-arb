@@ -1,7 +1,6 @@
 """Safe scanner entry point. Real trading is deliberately blocked pending API validation."""
 from __future__ import annotations
 import argparse,logging,signal,time
-from datetime import datetime
 from live.cycle import scan_opportunities,execute_opportunity
 from live.exchanges import WallexClient,NobitexClient
 from live.risk import RiskManager
@@ -40,9 +39,15 @@ def main():
    opps=scan_opportunities(wallex,nobitex,symbols,args.amount)
    if not opps: log.info("No qualifying opportunities")
    for opp in opps[:5]:
-    result=execute_opportunity(opp,False,risk,args.amount)
+    execute_opportunity(opp,False,risk,args.amount)
     log.info("PAPER %s buy %s %.8g / sell %s %.8g / net %.3f%%",
       opp.symbol,opp.buy_exchange,opp.buy_price,opp.sell_exchange,opp.sell_price,opp.estimated_net_profit_pct)
+   # Notifications are informational only and cannot place or modify orders.
+   try:
+    from live.opportunity_notify import notify_opportunities
+    notify_opportunities(opps)
+   except Exception as exc:
+    log.warning("Opportunity notifier unavailable; scan continues: %s", type(exc).__name__)
   except Exception:
    log.exception("Scan failed")
   if args.once: break
