@@ -41,6 +41,8 @@ class OpportunityNotifyTests(unittest.TestCase):
             self.assertIn("در بازه جلوگیری از تکرار", message)
             self.assertIn("سود خالص تخمینی", message)
             self.assertIn("0.055000 USDT", message)
+            self.assertIn("مجموع سود خالص تخمینی فرصت‌ها: 0.269000 USDT", message)
+            self.assertIn("سود تحقق‌یافته نیست", message)
 
 
 if __name__ == "__main__":
