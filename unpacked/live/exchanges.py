@@ -112,6 +112,96 @@ class WallexClient:
                     symbols.append(symbol)
         return sorted(set(symbols))
 
+    def get_market_constraints(self, symbol: str) -> dict:
+        """Read official public market limits from GET /v1/markets."""
+        cache = getattr(self, "_market_constraints_cache", None)
+        if cache is None:
+            url = f"{self.base}/v1/markets"
+            req = Request(url, headers={"Accept": "application/json"})
+            with urlopen(req, timeout=HTTP_TIMEOUT) as resp:
+                import json
+                payload = json.loads(resp.read())
+            if not isinstance(payload, dict) or payload.get("success") is not True:
+                raise RuntimeError("Wallex market metadata response was not successful")
+            result = payload.get("result") or {}
+            symbols = result.get("symbols") or {}
+            if not isinstance(symbols, dict):
+                raise RuntimeError("Wallex market metadata has no symbols map")
+            cache = {str(k).upper(): v for k, v in symbols.items() if isinstance(v, dict)}
+            self._market_constraints_cache = cache
+        row = cache.get(symbol.upper())
+        if not isinstance(row, dict):
+            raise RuntimeError(f"Wallex market constraints unavailable for {symbol}")
+        try:
+            minimum = float(row["minNotional"])
+            min_qty = float(row["minQty"])
+        except (KeyError, TypeError, ValueError):
+            raise RuntimeError(f"Wallex minimum order fields missing for {symbol}")
+        if minimum <= 0 or min_qty <= 0:
+            raise RuntimeError(f"Wallex minimum order fields invalid for {symbol}")
+        return {"min_notional": minimum, "min_qty": min_qty,
+                "quote_asset": str(row.get("quoteAsset", "")).upper()}
+
+    def get_market_constraints(self, symbol: str) -> dict:
+        """Read public Nobitex /v2/options min-order limits (no API key)."""
+        options = getattr(self, "_public_options_cache", None)
+        if options is None:
+            url = f"{self.base}/v2/options"
+            req = Request(url, headers={"Accept": "application/json"})
+            with urlopen(req, timeout=HTTP_TIMEOUT) as resp:
+                import json
+                options = json.loads(resp.read())
+            if not isinstance(options, dict) or options.get("status") != "ok":
+                raise RuntimeError("Nobitex /v2/options response was not successful")
+            self._public_options_cache = options
+        normalized = symbol.upper().replace("-", "").replace("_", "")
+        quote = "usdt" if normalized.endswith("USDT") else "rls" if normalized.endswith("TMN") else None
+        if quote is None:
+            raise RuntimeError(f"Unsupported quote currency for minimum order: {symbol}")
+        min_orders = (options.get("nobitex") or {}).get("minOrders") or {}
+        raw_minimum = min_orders.get(quote)
+        try:
+            minimum = float(raw_minimum)
+        except (TypeError, ValueError):
+            raise RuntimeError(f"Nobitex minimum order is unknown for {quote}")
+        if quote == "rls":
+            minimum /= 10.0  # Nobitex API amounts are Rial; scanner uses Toman.
+        if minimum <= 0:
+            raise RuntimeError(f"Nobitex minimum order is invalid for {quote}")
+        return {"min_notional": minimum, "quote_asset": "USDT" if quote == "usdt" else "TOMAN"}
+
+    def get_withdrawal_networks(self, asset: str) -> list[dict]:
+        """Read current Nobitex withdrawal networks/fees from public /v2/options."""
+        options = getattr(self, "_public_options_cache", None)
+        if options is None:
+            # Populate and validate the same public metadata cache.
+            self.get_market_constraints("BTCUSDT")
+            options = self._public_options_cache
+        code = str(asset).strip().lower()
+        coins = options.get("coins") or []
+        coin = next((x for x in coins if isinstance(x, dict) and str(x.get("coin", "")).lower() == code), None)
+        if not isinstance(coin, dict):
+            return []
+        networks = coin.get("networkList", coin.get("network_list", {})) or {}
+        if not isinstance(networks, dict):
+            return []
+        result = []
+        for key, value in networks.items():
+            if not isinstance(value, dict):
+                continue
+            fee = value.get("withdrawFee", value.get("withdraw_fee"))
+            minimum = value.get("withdrawMin", value.get("withdraw_min"))
+            try:
+                fee = float(fee) if fee is not None else None
+                minimum = float(minimum) if minimum is not None else None
+            except (TypeError, ValueError):
+                fee = minimum = None
+            result.append({"network": str(value.get("network") or key),
+                           "withdraw_enabled": value.get("withdrawEnable", value.get("withdraw_enable")) is True,
+                           "deposit_enabled": value.get("depositEnable", value.get("deposit_enable")) is True,
+                           "withdraw_fee": fee, "withdraw_min": minimum})
+        return result
+
     def get_depth(self, symbol: str) -> dict:
         """GET /v1/depth?symbol=SYMBOL — official public endpoint, no auth."""
         # Official Wallex public order book: GET /v1/depth?symbol=BTCUSDT
