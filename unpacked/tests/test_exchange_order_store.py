@@ -3,7 +3,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from live.exchange_order_store import ExchangeOrderStore, reconcile_order_by_client_id
+from live.exchange_order_store import (ExchangeOrderStore, reconcile_order_by_client_id,\n                                       reconcile_unresolved_orders)
 
 
 class ExchangeOrderStoreTests(unittest.TestCase):
@@ -181,6 +181,63 @@ class ExchangeOrderStoreTests(unittest.TestCase):
     def test_integrity_check_detects_valid_empty_database(self):
         self.assertEqual(self.store.integrity_check(),
                          {"ok": True, "sqlite": "ok", "invalid_order_rows": 0})
+
+
+    def test_restart_recovery_sweep_reconciles_both_venues_and_persists(self):
+        self.intent("wallex-restart", "wallex")
+        self.intent("nobi-restart", "nobitex")
+
+        class FakeWallex:
+            def __init__(self): self.calls = []
+            def order_status(self, client_order_id):
+                self.calls.append(client_order_id)
+                return {"result": {"status": "FILLED", "origQty": "2",
+                                   "executedQty": "2", "executedPrice": "100"}}
+
+        class FakeNobitex:
+            def __init__(self): self.calls = []
+            def order_status(self, order_id=None, client_order_id=None):
+                self.calls.append((order_id, client_order_id))
+                return {"status": "ok", "order": {
+                    "status": "Done", "amount": "2", "matchedAmount": "2",
+                    "unmatchedAmount": "0", "averagePrice": "100"
+                }}
+
+        wallex, nobitex = FakeWallex(), FakeNobitex()
+        # Re-open the DB to simulate a fresh process after a crash/restart.
+        restarted = ExchangeOrderStore(self.path)
+        result = reconcile_unresolved_orders(restarted, wallex, nobitex)
+        self.assertEqual(result["checked"], 2)
+        self.assertEqual(result["unresolved_remaining"], 0)
+        self.assertTrue(result["integrity"]["ok"])
+        self.assertFalse(result["safe_to_submit"])
+        self.assertEqual(wallex.calls, ["wallex-restart"])
+        self.assertEqual(nobitex.calls, [(None, "nobi-restart")])
+        self.assertEqual(restarted.get_order(
+            exchange="wallex", client_order_id="wallex-restart")["state"], "filled")
+        self.assertEqual(restarted.get_order(
+            exchange="nobitex", client_order_id="nobi-restart")["state"], "filled")
+
+    def test_restart_recovery_sweep_quarantines_failed_lookup_without_retry(self):
+        self.intent("wallex-timeout", "wallex")
+
+        class OfflineWallex:
+            def order_status(self, client_order_id):
+                raise TimeoutError("offline")
+
+        class UnusedNobitex:
+            def order_status(self, order_id=None, client_order_id=None):
+                raise AssertionError("Nobitex must not be called")
+
+        restarted = ExchangeOrderStore(self.path)
+        result = reconcile_unresolved_orders(
+            restarted, OfflineWallex(), UnusedNobitex()
+        )
+        self.assertEqual(result["checked"], 1)
+        self.assertEqual(result["unresolved_remaining"], 1)
+        self.assertEqual(result["results"][0]["state"], "quarantined")
+        self.assertFalse(result["results"][0]["retry_allowed"])
+        self.assertFalse(result["safe_to_submit"])
 
 
 if __name__ == "__main__":
