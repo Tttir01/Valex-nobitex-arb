@@ -1,5 +1,5 @@
 name: Public market scan (Wallex + Nobitex)
-# Fresh public-endpoint retest; no private Nobitex credentials required.
+# Public order books only; Telegram sends informational paper-mode alerts.
 
 on:
   workflow_dispatch:
@@ -15,6 +15,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: public-market-scan
+  cancel-in-progress: false
+
 jobs:
   scan:
     runs-on: ubuntu-latest
@@ -23,15 +27,34 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Restore Telegram alert cooldown history
+        uses: actions/cache/restore@v4
+        with:
+          path: unpacked/data/telegram-alert-history.json
+          key: ${{ runner.os }}-telegram-alert-history-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            ${{ runner.os }}-telegram-alert-history-
+
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
 
-      - name: Scan public order books (paper only)
+      - name: Scan public order books and notify (paper only)
         working-directory: unpacked
         env:
           PYTHONPATH: .
           PAPER_MODE: "true"
           ENABLE_LIVE_TRADING: "false"
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          TELEGRAM_ALERT_STATE: data/telegram-alert-history.json
+          TELEGRAM_ALERT_COOLDOWN_SECONDS: "3600"
         run: python -m live.run_live --once --symbols BTCUSDT,ETHUSDT --amount 10
+
+      - name: Save Telegram alert cooldown history
+        if: always() && hashFiles('unpacked/data/telegram-alert-history.json') != ''
+        uses: actions/cache/save@v4
+        with:
+          path: unpacked/data/telegram-alert-history.json
+          key: ${{ runner.os }}-telegram-alert-history-${{ github.run_id }}-${{ github.run_attempt }}
