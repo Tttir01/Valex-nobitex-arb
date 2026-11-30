@@ -8,9 +8,9 @@ on:
       - "unpacked/live/paper_ledger.py"
       - "unpacked/live/cycle.py"
       - "unpacked/live/risk.py"
-      - "unpacked/tests/test_paper_ledger.py"
-      - "unpacked/tests/test_paper_execution.py"
-      - "unpacked/tests/test_paper_risk.py"
+      - "unpacked/live/exchanges.py"
+      - "unpacked/live/run_live.py"
+      - "unpacked/tests/test_*.py"
       - ".github/workflows/paper-lifecycle-tests.yml"
 
 permissions:
@@ -25,9 +25,9 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      - name: Run offline paper lifecycle tests
+      - name: Run offline paper and market discovery tests
         working-directory: unpacked
         env:
           PAPER_MODE: "true"
           ENABLE_LIVE_TRADING: "false"
-        run: python -m unittest discover -s tests -p "test_paper_*.py" -v
+        run: python -m unittest discover -s tests -p "test_*.py" -v
