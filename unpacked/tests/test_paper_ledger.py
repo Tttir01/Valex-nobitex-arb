@@ -1,0 +1,73 @@
+"""Offline tests for paper ledger; no network or exchange credentials required."""
+import tempfile
+import unittest
+from pathlib import Path
+
+from live.paper_ledger import PaperLedger
+
+
+class PaperLedgerTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.path = Path(self.tmp.name) / "paper-orders.json"
+        self.ledger = PaperLedger(self.path)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def order(self, client_id="client-1"):
+        return self.ledger.create_order(
+            client_order_id=client_id, symbol="BTCUSDT", exchange="wallex",
+            side="buy", quantity=2.0, limit_price=100.0)
+
+    def test_create_is_idempotent_and_persistent(self):
+        first = self.order()
+        second = self.order()
+        self.assertEqual(first.order_id, second.order_id)
+        restored = PaperLedger(self.path)
+        self.assertEqual(len(restored.list_orders()), 1)
+        self.assertTrue(restored.reconcile()["ok"])
+
+    def test_duplicate_client_id_with_changed_payload_is_rejected(self):
+        self.order()
+        with self.assertRaises(ValueError):
+            self.ledger.create_order(client_order_id="client-1", symbol="ETHUSDT",
+                exchange="wallex", side="buy", quantity=2, limit_price=100)
+
+    def test_partial_then_full_fill_and_weighted_average(self):
+        order = self.order()
+        partial = self.ledger.apply_fill(order.order_id, 0.5, 100)
+        self.assertEqual(partial.status, "partially_filled")
+        filled = self.ledger.apply_fill(order.order_id, 1.5, 102)
+        self.assertEqual(filled.status, "filled")
+        self.assertAlmostEqual(filled.average_fill_price, 101.5)
+        with self.assertRaises(ValueError):
+            self.ledger.apply_fill(order.order_id, 0.1, 100)
+        self.assertTrue(self.ledger.reconcile()["ok"])
+
+    def test_overfill_is_rejected(self):
+        order = self.order()
+        with self.assertRaises(ValueError):
+            self.ledger.apply_fill(order.order_id, 2.1, 100)
+
+    def test_partial_order_can_be_canceled_and_keeps_fills(self):
+        order = self.order()
+        self.ledger.apply_fill(order.order_id, 0.25, 99)
+        canceled = self.ledger.cancel_order(order.order_id)
+        self.assertEqual(canceled.status, "canceled")
+        self.assertEqual(canceled.filled_quantity, 0.25)
+        with self.assertRaises(ValueError):
+            self.ledger.cancel_order(order.order_id)
+        self.assertTrue(self.ledger.reconcile()["ok"])
+
+    def test_invalid_quantity_and_price_are_rejected(self):
+        with self.assertRaises(ValueError):
+            self.ledger.create_order(client_order_id="x", symbol="BTCUSDT",
+                exchange="wallex", side="buy", quantity=0, limit_price=100)
+        with self.assertRaises(ValueError):
+            self.ledger.create_order(client_order_id="y", symbol="BTCUSDT",
+                exchange="wallex", side="buy", quantity=1, limit_price=-1)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
