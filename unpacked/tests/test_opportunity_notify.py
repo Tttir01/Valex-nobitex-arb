@@ -32,7 +32,7 @@ class OpportunityNotifyTests(unittest.TestCase):
             }), patch("live.opportunity_notify.time.time", return_value=10000), patch(
                 "live.opportunity_notify.send_message"
             ) as send:
-                fresh_count = notify_opportunities(opportunities)
+                fresh_count = notify_opportunities(opportunities, usdt_toman_rate=100000.0)
 
             self.assertEqual(fresh_count, 0)
             message = send.call_args.args[0]
@@ -40,8 +40,10 @@ class OpportunityNotifyTests(unittest.TestCase):
                 self.assertIn(symbol, message)
             self.assertIn("در بازه جلوگیری از تکرار", message)
             self.assertIn("سود خالص تخمینی", message)
-            self.assertIn("0.055000 USDT", message)
-            self.assertIn("مجموع سود خالص تخمینی فرصت‌ها: 0.269000 USDT", message)
+            self.assertIn("0.055000 USDT ≈ 5,500 تومان", message)
+            self.assertIn("مجموع سود خالص تخمینی: 0.269000 USDT", message)
+            self.assertIn("مجموع سود تخمینی به تومان: 26,900 تومان", message)
+            self.assertIn("نرخ تبدیل زنده: هر تتر ≈ 100,000 تومان", message)
             self.assertIn("سود تحقق‌یافته نیست", message)
 
 
