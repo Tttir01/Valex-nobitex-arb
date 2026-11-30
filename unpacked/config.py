@@ -28,6 +28,7 @@ def _bool(name, default=False):
 WALLEX_API_KEY=os.getenv("WALLEX_API_KEY","")
 WALLEX_SECRET=os.getenv("WALLEX_SECRET","")
 NOBITEX_API_KEY=os.getenv("NOBITEX_API_KEY","")
+NOBITEX_API_PRIVATE_KEY=os.getenv("NOBITEX_API_PRIVATE_KEY","")
 WALLEX_BASE=os.getenv("WALLEX_BASE","https://api.wallex.ir")
 NOBITEX_BASE=os.getenv("NOBITEX_BASE","https://apiv2.nobitex.ir")
 WALLEX_DEPTH_PATH=os.getenv("WALLEX_DEPTH_PATH","/v1/depth")
