@@ -72,7 +72,7 @@ jobs:
           TRADE_AMOUNT_TOMAN: "350000"
           MAX_DAILY_LOSS_TOMAN: "100000"
           TELEGRAM_ALERT_COOLDOWN_SECONDS: "3600"
-        run: python -m live.run_live --once --all-common-markets --amount 1
+        run: python -m live.run_live --once --all-common-markets --amount 12
 
       - name: Save Telegram alert cooldown history
         if: always() && (hashFiles('unpacked/data/telegram-alert-history.json') != '' || hashFiles('unpacked/data/paper-orders.json') != '' || hashFiles('unpacked/data/risk-state.json') != '' || hashFiles('unpacked/data/fiat-paper-orders.json') != '' || hashFiles('unpacked/data/fiat-paper-risk.json') != '')
