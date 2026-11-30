@@ -9,6 +9,8 @@ import time
 from live.cycle import scan_opportunities, execute_opportunity, execute_fiat_paper_opportunity
 from live.exchanges import WallexClient, NobitexClient
 from live.risk import RiskManager
+from live.account import WallexAccount, NobitexAccount
+from live.balance_gate import check_opportunity_balance
 from config import (
     SCAN_INTERVAL, DEFAULT_SYMBOLS, TRADE_AMOUNT_USDT, TRADE_AMOUNT_TOMAN,
     MAX_DAILY_LOSS, MAX_CONCURRENT_ORDERS, COOLDOWN_SECONDS,
@@ -93,9 +95,34 @@ def main():
                 wallex, nobitex, symbols, args.amount,
                 quote_amount_toman=TRADE_AMOUNT_TOMAN,
             )
+            # Read-only account snapshots; failures disable paper execution this cycle.
+            account_ok = True
+            try:
+                wallex_balances = WallexAccount().balances()
+                nobitex_wallets = NobitexAccount().balances()
+                log.info("READ-ONLY BALANCES loaded for both exchanges")
+            except Exception as account_exc:
+                account_ok = False
+                wallex_balances, nobitex_wallets = {}, []
+                log.error("ACCOUNT BALANCE CHECK FAILED; opportunities are THEORETICAL ONLY: %s",
+                          type(account_exc).__name__)
             if not opportunities:
                 log.info("No qualifying opportunities across %d markets", len(symbols))
             for opportunity in opportunities[:5]:
+                amount = TRADE_AMOUNT_TOMAN if opportunity.quote_currency == "TOMAN" else args.amount
+                if not account_ok:
+                    log.warning("THEORETICAL ONLY %s: account API unavailable; no paper ledger entry",
+                                opportunity.symbol)
+                    continue
+                eligible, balance_reason = check_opportunity_balance(
+                    opportunity, wallex_balances, nobitex_wallets, amount
+                )
+                if not eligible:
+                    log.info("THEORETICAL ONLY %s buy=%s sell=%s: %s",
+                             opportunity.symbol, opportunity.buy_exchange,
+                             opportunity.sell_exchange, balance_reason)
+                    continue
+                log.info("BALANCE GATE PASSED %s: %s", opportunity.symbol, balance_reason)
                 if opportunity.quote_currency == "TOMAN":
                     result = execute_fiat_paper_opportunity(
                         opportunity, TRADE_AMOUNT_TOMAN, execution_id=execution_id
