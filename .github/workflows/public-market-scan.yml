@@ -1,0 +1,30 @@
+name: Public market scan (Wallex + Nobitex)
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "*/15 * * * *"
+
+permissions:
+  contents: read
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Scan public order books (paper only)
+        working-directory: unpacked
+        env:
+          PYTHONPATH: .
+          PAPER_MODE: "true"
+          ENABLE_LIVE_TRADING: "false"
+        run: python -m live.run_live --once --symbols BTCUSDT,ETHUSDT --amount 10
