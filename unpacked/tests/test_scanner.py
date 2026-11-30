@@ -3,7 +3,7 @@ import json
 import tempfile
 from pathlib import Path
 from unittest.mock import patch
-from live.cycle import (_top_of_book,_net_pct,ArbitrageOpportunity,execute_opportunity,execute_fiat_paper_opportunity,
+from live.cycle import (_top_of_book,_valid_orderbook,_net_pct,ArbitrageOpportunity,execute_opportunity,execute_fiat_paper_opportunity,
                         _level_price_qty,_buy_for_quote,_sell_base,
                         _nobitex_rial_book_to_toman,_book_levels)
 
@@ -14,6 +14,12 @@ class ScannerTests(unittest.TestCase):
         self.assertEqual(_top_of_book({"result":{"bids":[[99,1]],"asks":[[101,1]]}}),(99.0,101.0))
     def test_invalid_book(self):
         self.assertEqual(_top_of_book({}),(0.0,0.0))
+    def test_locked_or_crossed_books_are_rejected(self):
+        self.assertFalse(_valid_orderbook(0.0, 100.0))
+        self.assertFalse(_valid_orderbook(100.0, 100.0))
+        self.assertFalse(_valid_orderbook(101.0, 100.0))
+        self.assertTrue(_valid_orderbook(99.0, 100.0))
+
     def test_net_is_below_gross(self):
         self.assertLess(_net_pct(100,101),1.0)
 
