@@ -77,6 +77,32 @@ class ExchangeOrderAdapterTests(unittest.TestCase):
             "POST", "/market/orders/status", {"id": 12345}
         )
 
+    def test_wallex_order_status_is_available_to_recovery(self):
+        client = WallexClient()
+        response = {"success": True, "result": {"status": "FILLED", "origQty": "1", "executedQty": "1"}}
+        with patch.object(client, "_request", return_value=response) as request:
+            self.assertEqual(client.order_status("wallex-client-1"), response)
+        request.assert_called_once_with("GET", "/v1/account/orders/wallex-client-1")
+
+    def test_nobitex_order_status_accepts_exactly_one_known_identifier(self):
+        client = NobitexClient()
+        with patch.object(client, "_request", return_value={
+            "status": "ok", "order": {"id": 12345, "status": "Done"}
+        }) as request:
+            self.assertEqual(client.order_status(order_id=12345), {"id": 12345, "status": "Done"})
+        request.assert_called_once_with("POST", "/market/orders/status", {"id": 12345})
+        with patch.object(client, "_request", return_value={
+            "status": "ok", "order": {"id": 12345}
+        }) as request:
+            self.assertEqual(client.order_status(client_order_id="nobi-client-1"), {"id": 12345})
+        request.assert_called_once_with(
+            "POST", "/market/orders/status", {"clientOrderId": "nobi-client-1"}
+        )
+        with self.assertRaisesRegex(ValueError, "exactly one"):
+            client.order_status()
+        with self.assertRaisesRegex(ValueError, "exactly one"):
+            client.order_status(order_id=12345, client_order_id="nobi-client-1")
+
     def test_live_mutations_remain_locked_by_default(self):
         client = WallexClient()
         with patch("live.exchanges.ENABLE_LIVE_TRADING", False):
