@@ -84,5 +84,28 @@ class ExchangeOrderAdapterTests(unittest.TestCase):
             NobitexClient().place_order("buy", "BTCUSDT", 1, 1, "market")
 
 
+    def test_market_metadata_methods_are_attached_to_correct_exchange_clients(self):
+        self.assertTrue(hasattr(WallexClient, "get_market_constraints"))
+        self.assertFalse(hasattr(WallexClient, "get_withdrawal_networks"))
+        self.assertTrue(hasattr(NobitexClient, "get_market_constraints"))
+        self.assertTrue(hasattr(NobitexClient, "get_withdrawal_networks"))
+
+    def test_nobitex_minimum_order_converts_rial_to_toman(self):
+        client = NobitexClient()
+        client._public_options_cache = {
+            "status": "ok",
+            "nobitex": {"minOrders": {"rls": 3000000, "usdt": 11}},
+            "coins": [],
+        }
+        self.assertEqual(client.get_market_constraints("BTCTMN")["min_notional"], 300000)
+        self.assertEqual(client.get_market_constraints("BTCUSDT")["min_notional"], 11)
+
+    def test_nobitex_unknown_minimum_fails_closed(self):
+        client = NobitexClient()
+        client._public_options_cache = {"status": "ok", "nobitex": {"minOrders": {}}, "coins": []}
+        with self.assertRaisesRegex(RuntimeError, "minimum order is unknown"):
+            client.get_market_constraints("BTCTMN")
+
+
 if __name__ == "__main__":
     unittest.main()
