@@ -1,0 +1,222 @@
+"""
+Real order-placement clients for Wallex and Nobitex.
+
+All endpoints and signing details are driven by config so you can
+adjust a single line in .env without touching logic.
+
+IMPORTANT: Before going live, verify the exact private-endpoint paths
+and signature scheme with each exchange's API documentation or support.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import hmac
+import time
+from dataclasses import dataclass, field
+from typing import Optional
+from urllib.request import Request, urlopen
+from urllib.error import HTTPError
+from urllib.parse import urlencode
+
+from config import (
+    WALLEX_API_KEY,
+    WALLEX_SECRET,
+    WALLEX_BASE,
+    WALLEX_DEPTH_PATH,
+    NOBITEX_API_KEY,
+    NOBITEX_BASE,
+    NOBITEX_DEPTH_PATH,
+    HTTP_TIMEOUT,
+)
+
+
+# ── data types ──────────────────────────────────────────────────────────────
+
+@dataclass
+class OrderResult:
+    ok: bool
+    exchange: str
+    side: str
+    symbol: str
+    price: float
+    amount: float
+    order_id: Optional[str] = None
+    raw: dict = field(default_factory=dict)
+    error: str = ""
+
+
+# ── Wallex client ───────────────────────────────────────────────────────────
+
+class WallexClient:
+    """
+    Signing: X-Auth-Timestamp (ms), X-Auth-Signature = HMAC-SHA512(secret,
+    method + path + timestamp + body_sha512)
+    Headers: X-API-Key, X-Auth-Timestamp, X-Auth-Signature
+    """
+
+    def __init__(self) -> None:
+        self.base = WALLEX_BASE.rstrip("/")
+        self.api_key = WALLEX_API_KEY
+        self.secret = WALLEX_SECRET
+
+    def _sign(self, method: str, path: str, ts_ms: str, body_sha512: str) -> str:
+        msg = f"{method}{path}{ts_ms}{body_sha512}".encode()
+        return hmac.new(self.secret.encode(), msg, hashlib.sha512).hexdigest()
+
+    def _request(self, method: str, path: str, payload: dict | None = None) -> dict:
+        body = ""
+        if payload is not None:
+            import json
+            body = json.dumps(payload, separators=(",", ":"))
+        ts_ms = str(int(time.time() * 1000))
+        body_sha512 = hashlib.sha512(body.encode()).hexdigest()
+        sig = self._sign(method, path, ts_ms, body_sha512)
+
+        headers = {
+            "Content-Type": "application/json",
+            "X-API-Key": self.api_key,
+            "X-Auth-Timestamp": ts_ms,
+            "X-Auth-Signature": sig,
+        }
+        if body:
+            headers["Content-Length"] = str(len(body))
+
+        url = f"{self.base}{path}"
+        req = Request(url, data=body.encode() if body else None,
+                      headers=headers, method=method)
+        try:
+            with urlopen(req, timeout=HTTP_TIMEOUT) as resp:
+                import json
+                return json.loads(resp.read())
+        except HTTPError as e:
+            return {"ok": False, "error": f"HTTP {e.code}: {e.read().decode()[:300]}"}
+
+    # ── public helpers ─────────────────────────────────────────────────────
+
+    def get_depth(self, symbol: str) -> dict:
+        """GET /v2/depth/all/{symbol} — public, no auth."""
+        path = f"{WALLEX_DEPTH_PATH}/{symbol}"
+        url = f"{self.base}{path}"
+        req = Request(url)
+        with urlopen(req, timeout=HTTP_TIMEOUT) as resp:
+            import json
+            return json.loads(resp.read())
+
+    # ── private: place / cancel / status ──────────────────────────────────
+
+    def place_order(self, side: str, symbol: str, price: float,
+                    amount: float, order_type: str = "limit") -> OrderResult:
+        """
+        POST /v2/orders
+        body: {side, symbol, type, price, amount}
+        side: "buy" | "sell"
+        """
+        path = "/v2/orders"
+        payload = {
+            "side": side,
+            "symbol": symbol,
+            "type": order_type,
+            "price": price,
+            "amount": amount,
+        }
+        resp = self._request("POST", path, payload)
+        ok = resp.get("ok", False) if isinstance(resp, dict) else False
+        return OrderResult(
+            ok=ok, exchange="wallex", side=side, symbol=symbol,
+            price=price, amount=amount,
+            order_id=str(resp.get("id", "")) if ok else None,
+            raw=resp,
+            error=resp.get("message", "") if not ok else "",
+        )
+
+    def cancel_order(self, order_id: str) -> bool:
+        path = f"/v2/orders/{order_id}/cancel"
+        resp = self._request("POST", path, {})
+        return resp.get("ok", False) if isinstance(resp, dict) else False
+
+    def get_order(self, order_id: str) -> dict:
+        path = f"/v2/orders/{order_id}"
+        return self._request("GET", path)
+
+
+# ── Nobitex client ──────────────────────────────────────────────────────────
+
+class NobitexClient:
+    """
+    Auth: Authorization: Token <api_key>
+    Endpoints (v3): /v3/orderbook/all/{symbol} (public)
+                    /v3/orders (private, needs Token)
+    """
+
+    def __init__(self) -> None:
+        self.base = NOBITEX_BASE.rstrip("/")
+        self.api_key = NOBITEX_API_KEY
+
+    def _headers(self) -> dict:
+        h = {"Content-Type": "application/json"}
+        if self.api_key:
+            h["Authorization"] = f"Token {self.api_key}"
+        return h
+
+    def _request(self, method: str, path: str, payload: dict | None = None) -> dict:
+        import json
+        body = json.dumps(payload, separators=(",", ":")) if payload else ""
+        headers = self._headers()
+        if body:
+            headers["Content-Length"] = str(len(body))
+        url = f"{self.base}{path}"
+        req = Request(url, data=body.encode() if body else None,
+                      headers=headers, method=method)
+        try:
+            with urlopen(req, timeout=HTTP_TIMEOUT) as resp:
+                return json.loads(resp.read())
+        except HTTPError as e:
+            return {"ok": False, "error": f"HTTP {e.code}: {e.read().decode()[:300]}"}
+
+    # ── public ────────────────────────────────────────────────────────────
+
+    def get_depth(self, symbol: str) -> dict:
+        path = f"{NOBITEX_DEPTH_PATH}/{symbol}"
+        url = f"{self.base}{path}"
+        req = Request(url, headers={"Accept": "application/json"})
+        with urlopen(req, timeout=HTTP_TIMEOUT) as resp:
+            import json
+            return json.loads(resp.read())
+
+    # ── private ───────────────────────────────────────────────────────────
+
+    def place_order(self, side: str, symbol: str, price: float,
+                    amount: float, order_type: str = "limit") -> OrderResult:
+        """
+        POST /v3/orders
+        body: {type, symbol, side, price, volume}
+        side: "buy" | "sell"
+        volume: in base currency (e.g. BTC amount)
+        """
+        path = "/v3/orders"
+        payload = {
+            "type": order_type,
+            "symbol": symbol,
+            "side": side,
+            "price": price,
+            "volume": amount,
+        }
+        resp = self._request("POST", path, payload)
+        ok = resp.get("ok", False) if isinstance(resp, dict) else False
+        return OrderResult(
+            ok=ok, exchange="nobitex", side=side, symbol=symbol,
+            price=price, amount=amount,
+            order_id=str(resp.get("id", "")) if ok else None,
+            raw=resp,
+            error=resp.get("error", resp.get("message", "")) if not ok else "",
+        )
+
+    def cancel_order(self, order_id: str) -> bool:
+        path = f"/v3/orders/{order_id}/cancel"
+        resp = self._request("POST", path, {})
+        return resp.get("ok", False) if isinstance(resp, dict) else False
+
+    def get_order(self, order_id: str) -> dict:
+        path = f"/v3/orders/{order_id}"
+        return self._request("GET", path)
