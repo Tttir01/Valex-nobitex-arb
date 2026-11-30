@@ -1,7 +1,7 @@
 """Offline tests for conservative exchange-order recovery decisions."""
 import unittest
 
-from live.order_recovery import decide_order_recovery
+from live.order_recovery import decide_order_recovery, read_only_open_order_guard
 
 
 class OrderRecoveryDecisionTests(unittest.TestCase):
@@ -58,6 +58,39 @@ class OrderRecoveryDecisionTests(unittest.TestCase):
         }}, 1)
         self.assertEqual(result["decision"], "quarantine")
         self.assertEqual(result["reason"], "original_quantity_mismatch")
+
+
+    def test_open_order_guard_allows_only_when_both_lists_are_empty(self):
+        class Account:
+            def __init__(self, orders):
+                self.orders = orders
+            def open_orders(self):
+                return self.orders
+        result = read_only_open_order_guard(Account([]), Account([]))
+        self.assertTrue(result["safe_to_proceed"])
+        self.assertEqual(result["reason"], "no_open_orders")
+
+    def test_open_order_guard_blocks_when_either_exchange_has_open_order(self):
+        class Account:
+            def __init__(self, orders):
+                self.orders = orders
+            def open_orders(self):
+                return self.orders
+        result = read_only_open_order_guard(Account([{"id": 12}]), Account([]))
+        self.assertFalse(result["safe_to_proceed"])
+        self.assertEqual(result["reason"], "unresolved_open_orders_present")
+        self.assertEqual(result["wallex_open"], 1)
+
+    def test_open_order_guard_fails_closed_on_api_error(self):
+        class BrokenAccount:
+            def open_orders(self):
+                raise TimeoutError("offline")
+        class EmptyAccount:
+            def open_orders(self):
+                return []
+        result = read_only_open_order_guard(BrokenAccount(), EmptyAccount())
+        self.assertFalse(result["safe_to_proceed"])
+        self.assertTrue(result["reason"].startswith("open_orders_lookup_failed:"))
 
     def test_filled_status_with_incomplete_quantity_is_quarantined(self):
         result = decide_order_recovery("wallex", {"result": {
