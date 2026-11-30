@@ -66,6 +66,8 @@ jobs:
           RISK_STATE_PATH: data/risk-state.json
           FIAT_PAPER_LEDGER_PATH: data/fiat-paper-orders.json
           FIAT_PAPER_RISK_STATE_PATH: data/fiat-paper-risk.json
+          FEE_BUY: "0.0025"
+          FEE_SELL: "0.0025"
           TRADE_AMOUNT_USDT: "1"
           TRADE_AMOUNT_TOMAN: "100000"
           MAX_DAILY_LOSS_TOMAN: "100000"
