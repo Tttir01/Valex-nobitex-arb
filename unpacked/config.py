@@ -26,7 +26,6 @@ def _bool(name, default=False):
     return os.getenv(name, str(default)).strip().lower() in ("1","true","yes","on")
 
 WALLEX_API_KEY=os.getenv("WALLEX_API_KEY","")
-WALLEX_SECRET=os.getenv("WALLEX_SECRET","")
 NOBITEX_API_KEY=os.getenv("NOBITEX_API_KEY","")
 NOBITEX_API_PRIVATE_KEY=os.getenv("NOBITEX_API_PRIVATE_KEY","")
 WALLEX_BASE=os.getenv("WALLEX_BASE","https://api.wallex.ir")
