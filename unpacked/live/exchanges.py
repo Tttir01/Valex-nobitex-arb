@@ -257,6 +257,37 @@ class WallexClient:
             raise RuntimeError("Wallex bulk orderbook response contained no books")
         return books
 
+    def get_latest_trade_timestamp(self, symbol: str) -> float:
+        """Return the newest public trade timestamp for a symbol as Unix seconds."""
+        from datetime import datetime, timezone
+        query = urlencode({"symbol": symbol})
+        url = f"{self.base}/v1/trades?{query}"
+        req = Request(url, headers={"Accept": "application/json"})
+        with urlopen(req, timeout=HTTP_TIMEOUT) as resp:
+            import json
+            payload = json.loads(resp.read())
+        if not isinstance(payload, dict) or payload.get("success") is not True:
+            raise RuntimeError("Wallex recent-trades response was not successful")
+        result = payload.get("result") or {}
+        trades = result.get("latestTrades") if isinstance(result, dict) else None
+        if not isinstance(trades, list) or not trades:
+            raise RuntimeError(f"Wallex recent-trades list is empty for {symbol}")
+        stamps = []
+        for trade in trades:
+            raw = trade.get("timestamp") if isinstance(trade, dict) else None
+            if not isinstance(raw, str) or not raw.strip():
+                continue
+            try:
+                parsed = datetime.fromisoformat(raw.strip().replace("Z", "+00:00"))
+                if parsed.tzinfo is None:
+                    parsed = parsed.replace(tzinfo=timezone.utc)
+                stamps.append(parsed.timestamp())
+            except ValueError:
+                continue
+        if not stamps:
+            raise RuntimeError(f"Wallex recent-trades timestamps are invalid for {symbol}")
+        return max(stamps)
+
     # ── private: place / cancel / status ──────────────────────────────────
 
     def place_order(self, side: str, symbol: str, price: float,
