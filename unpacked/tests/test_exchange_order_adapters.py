@@ -58,8 +58,9 @@ class ExchangeOrderAdapterTests(unittest.TestCase):
 
     def test_nobitex_usdt_rate_falls_back_to_documented_bulk_orderbook_on_403(self):
         client = NobitexClient()
-        denied = HTTPError("https://apiv2.nobitex.ir/v3/orderbook/USDTIRT",
-                           403, "Forbidden", {}, None)
+        denied = RuntimeError(
+            "Nobitex public orderbook HTTP 403; response_headers={'Server': 'ArvanCloud'}"
+        )
         now_ms = int(time.time() * 1000)
         bulk = {
             "status": "ok",
