@@ -38,7 +38,6 @@ def _fresh_nobitex(book: dict, now: float) -> bool:
 
 
 def run(amount_toman: float) -> list:
-    now = time.time()
     reports = []
     scan_successes = 0
     scan_errors = []
@@ -58,8 +57,14 @@ def run(amount_toman: float) -> list:
                      name, amount_toman, available_toman, capital_toman)
             books = client.get_all_depths()
             scan_successes += 1
+            now = time.time()
             if name == "nobitex":
+                raw_count = len(books)
                 books = {s: b for s, b in books.items() if _fresh_nobitex(b, now)}
+                if not books:
+                    scan_errors.append(
+                        f"nobitex: no fresh order books passed timestamp validation (0/{raw_count})"
+                    )
             else:
                 # Wallex bulk books lack per-book timestamps. Validate every market
                 # against recent public trades; sampling only the first 40 symbols
@@ -101,17 +106,19 @@ def run(amount_toman: float) -> list:
     ]
     if not reports and scan_successes == 0:
         message.append("خطا: دریافت داده از هیچ‌یک از دو صرافی موفق نبود؛ نتیجه این اجرا معتبر نیست.")
+    elif not reports and scan_errors:
+        message.append("نتیجه ناقص است؛ به‌دلیل نبود دفتر سفارش تازه برای دست‌کم یک صرافی، نمی‌توان نبود فرصت را تأیید کرد.")
     elif not reports:
-        message.append("در داده‌های دریافت‌شده چرخه سه‌مرحله‌ای تومانیِ واجد شرایط پیدا نشد.")
+        message.append("در دفترهای سفارش تازه و معتبرِ بررسی‌شده، چرخه سه‌مرحله‌ای تومانیِ واجد شرایط پیدا نشد.")
     if scan_errors:
-        message.append("هشدار خطای دریافت داده: " + "؛ ".join(scan_errors))
-    else:
-        for i, item in enumerate(sorted(reports, key=lambda x: x.net_profit_pct, reverse=True)[:20], 1):
-            message.append(
-                f"{i}) {item.exchange.upper()} | {' → '.join(item.path)} | "
-                f"{' / '.join(item.markets)} | سود خالص تخمینی: "
-                f"{item.net_profit_toman:,.0f} تومان ({item.net_profit_pct:.3f}٪)"
-            )
+        message.append("هشدار اعتبار داده: " + "؛ ".join(scan_errors))
+    for i, item in enumerate(sorted(reports, key=lambda x: x.net_profit_pct, reverse=True)[:20], 1):
+        message.append(
+            f"{i}) {item.exchange.upper()} | {' → '.join(item.path)} | "
+            f"{' / '.join(item.markets)} | سود خالص تخمینی: "
+            f"{item.net_profit_toman:,.0f} تومان ({item.net_profit_pct:.3f}٪)"
+        )
+    if reports:
         message.append(
             "جمع سود اعلام نمی‌شود؛ چرخه‌ها ممکن است بازار یا دارایی مشترک داشته باشند "
             "و سودهایشان قابل جمع‌کردن نیست."
