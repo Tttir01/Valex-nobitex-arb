@@ -104,7 +104,7 @@ def run(amount_toman: float) -> list:
                             eligible[symbol] = books[symbol]
                 log.info(
                     "WALLEX FRESHNESS DIAGNOSTICS | checked=%d fresh=%d stale_over_300s=%d "
-                    "future_over_30s=%d trade_data_unavailable=%d",
+                    "future_over_30s=%d",
                     freshness_stats["checked"], freshness_stats["fresh"],
                     freshness_stats["stale"], freshness_stats["future"],
                 )
