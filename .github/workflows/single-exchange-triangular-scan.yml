@@ -41,7 +41,7 @@ jobs:
           PYTHONPATH: .
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-          TRADE_AMOUNT_TOMAN: ${{ github.event.inputs.amount_toman }}
+          TRADE_AMOUNT_TOMAN: ${{ github.event.inputs.amount_toman || '350000' }}
           MIN_PROFIT_PCT: "0.30"
           FEE_BUY: "0.0025"
           FEE_SELL: "0.0025"
