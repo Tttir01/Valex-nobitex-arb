@@ -296,6 +296,18 @@ def scan_opportunities(wallex:WallexClient,nobitex:NobitexClient,
                     continue
             wb,wa=_top_of_book(w_depth)
             nb,na=_top_of_book(n_depth)
+            # Compare Wallex depth with independent bid/ask references in /v1/markets.
+            # Diagnostic only: this never relaxes the scanner's safety filters.
+            stats_bid=wallex_rules.get("stats_bid")
+            stats_ask=wallex_rules.get("stats_ask")
+            if stats_bid and stats_ask and wb>0 and wa>0:
+                bid_gap=abs(wb-float(stats_bid))/float(stats_bid)*100.0
+                ask_gap=abs(wa-float(stats_ask))/float(stats_ask)*100.0
+                if max(bid_gap,ask_gap)>20.0:
+                    log.warning(
+                        "WALLEX BOOK/MARKET-STATS DIVERGENCE %s | depth_bid=%.10g stats_bid=%.10g bid_gap=%.2f%% | depth_ask=%.10g stats_ask=%.10g ask_gap=%.2f%%",
+                        symbol,wb,float(stats_bid),bid_gap,wa,float(stats_ask),ask_gap,
+                    )
         except Exception as exc:
             log.warning("orderbook fetch failed for %s: %s",symbol,exc)
             continue
