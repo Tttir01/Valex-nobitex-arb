@@ -39,6 +39,9 @@ jobs:
         working-directory: unpacked
         env:
           PYTHONPATH: .
+          WALLEX_API_KEY: ${{ secrets.WALLEX_API_KEY }}
+          NOBITEX_API_KEY: ${{ secrets.NOBITEX_API_KEY }}
+          NOBITEX_API_PRIVATE_KEY: ${{ secrets.NOBITEX_API_PRIVATE_KEY }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           TRADE_AMOUNT_TOMAN: ${{ github.event.inputs.amount_toman || '350000' }}
