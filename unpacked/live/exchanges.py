@@ -295,6 +295,71 @@ class WallexClient:
         return self.get_order(identifier)
 
 
+# ── Bitpin public rate fallback (read-only; not used for arbitrage markets) ──
+
+class BitpinPublicClient:
+    """Read-only USDT/IRT ticker used only when Nobitex conversion is unavailable.
+
+    Bitpin documents IRT as Toman. A market-data timestamp is mandatory; HTTP
+    response time is deliberately not treated as quote freshness.
+    """
+
+    BASE = "https://api.bitpin.ir"
+    MAX_AGE_SECONDS = 180
+
+    def get_usdt_toman_rate(self) -> float:
+        from datetime import datetime, timezone
+
+        url = f"{self.BASE}/v1/mkt/tickers/"
+        req = Request(url, headers={
+            "Accept": "application/json",
+            "User-Agent": "WallexNobitexArbitrageMonitor/1.0 (public-rate-fallback)",
+        })
+        with urlopen(req, timeout=HTTP_TIMEOUT) as resp:
+            import json
+            payload = json.loads(resp.read())
+
+        rows = payload.get("results", []) if isinstance(payload, dict) else []
+        item = next((row for row in rows if isinstance(row, dict)
+                     and str(row.get("code", "")).upper() == "USDT_IRT"), None)
+        if not isinstance(item, dict):
+            raise RuntimeError("Bitpin USDT_IRT ticker is unavailable")
+
+        raw_price = item.get("price") or item.get("last_price")
+        try:
+            price = float(raw_price)
+        except (TypeError, ValueError, OverflowError):
+            raise RuntimeError("Bitpin USDT_IRT ticker price is invalid")
+        # Guard against wrong quote units or malformed API payloads.
+        if not 1_000 <= price <= 10_000_000:
+            raise RuntimeError("Bitpin USDT_IRT price is outside the valid Toman range")
+
+        info = item.get("price_info") or {}
+        book_info = item.get("order_book_info") or {}
+        raw_stamp = (
+            info.get("created_at") if isinstance(info, dict) else None
+        ) or (
+            book_info.get("created_at") if isinstance(book_info, dict) else None
+        ) or (
+            book_info.get("time") if isinstance(book_info, dict) else None
+        ) or item.get("updated_at") or item.get("timestamp")
+
+        try:
+            if isinstance(raw_stamp, str) and not raw_stamp.replace(".", "", 1).isdigit():
+                stamp = datetime.fromisoformat(raw_stamp.replace("Z", "+00:00")).timestamp()
+            else:
+                stamp = float(raw_stamp)
+                if stamp > 10_000_000_000:
+                    stamp /= 1000.0
+            age = datetime.now(timezone.utc).timestamp() - stamp
+            if age < -30 or age > self.MAX_AGE_SECONDS:
+                raise RuntimeError("Bitpin USDT_IRT ticker is stale")
+        except (TypeError, ValueError, OverflowError):
+            raise RuntimeError("Bitpin USDT_IRT ticker has no valid market timestamp")
+
+        return price
+
+
 # ── Nobitex client ──────────────────────────────────────────────────────────
 
 class NobitexClient:
