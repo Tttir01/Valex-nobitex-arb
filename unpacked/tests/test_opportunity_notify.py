@@ -47,5 +47,28 @@ class OpportunityNotifyTests(unittest.TestCase):
             self.assertIn("سود تحقق‌یافته نیست", message)
 
 
+    def test_rejected_stale_candidate_is_reported_as_not_executable(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            state_path = Path(tmp) / "history.json"
+            diagnostic = [{
+                "symbol": "TESTTMN",
+                "reason": "آخرین معامله والکس بیش از ۵ دقیقه قبل بوده",
+                "age_seconds": 900,
+                "estimated_net_pct": 4.2,
+                "estimated_net_quote": 14700,
+                "quote_currency": "TOMAN",
+            }]
+            with patch.dict("os.environ", {
+                "TELEGRAM_BOT_TOKEN": "test-token",
+                "TELEGRAM_CHAT_ID": "test-chat",
+                "TELEGRAM_ALERT_STATE": str(state_path),
+            }), patch("live.opportunity_notify.send_message") as send:
+                notify_opportunities([], rejected_diagnostics=diagnostic)
+            message = send.call_args.args[0]
+            self.assertIn("موارد ردشده در کنترل ایمنی", message)
+            self.assertIn("TESTTMN", message)
+            self.assertIn("14,700 تومان", message)
+            self.assertIn("قابل معامله یا سود قطعی محسوب نمی‌شوند", message)
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
