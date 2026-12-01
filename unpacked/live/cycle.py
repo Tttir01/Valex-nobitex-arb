@@ -80,6 +80,24 @@ def _valid_orderbook(bid:float,ask:float)->bool:
     """Reject empty, locked, or crossed books; they are unsafe for arbitrage signals."""
     return bid>0 and ask>0 and bid<ask
 
+
+def _wallex_book_with_single_fallback(wallex:Any,symbol:str,bulk_book:dict)->tuple[dict,bool]:
+    """Refresh only empty one-sided bulk books through the single-market endpoint."""
+    bid,ask=_top_of_book(bulk_book)
+    if bid>0 and ask>0:
+        return bulk_book,False
+    try:
+        refreshed=wallex.get_depth(symbol)
+        fresh_bid,fresh_ask=_top_of_book(refreshed)
+        if fresh_bid>0 and fresh_ask>0:
+            log.info("WALLEX SINGLE-BOOK RECOVERY %s | bid=%.10g ask=%.10g",symbol,fresh_bid,fresh_ask)
+            return refreshed,True
+        log.warning("WALLEX SINGLE-BOOK RECOVERY EMPTY %s | bid=%s ask=%s",symbol,fresh_bid,fresh_ask)
+    except Exception as exc:
+        log.warning("WALLEX SINGLE-BOOK RECOVERY FAILED %s: %s: %s",
+                    symbol,type(exc).__name__,str(exc)[:180])
+    return bulk_book,False
+
 def _net_profit_quote(spent:float,proceeds:float)->float:
     """Conservative estimated net P/L in quote currency after both-side fees and slippage."""
     if spent<=0 or proceeds<=0:
@@ -195,6 +213,8 @@ def scan_opportunities(wallex:WallexClient,nobitex:NobitexClient,
                 n_depth=nobitex.get_depth(symbol)
             if is_toman:
                 n_depth=_nobitex_rial_book_to_toman(n_depth)
+            if wallex_books is not None:
+                w_depth,_=_wallex_book_with_single_fallback(wallex,symbol,w_depth)
             wb,wa=_top_of_book(w_depth)
             nb,na=_top_of_book(n_depth)
         except Exception as exc:
