@@ -14,13 +14,25 @@ log = logging.getLogger("live.single_exchange_scan")
 
 
 def _fresh_nobitex(book: dict, now: float) -> bool:
+    """Accept Nobitex Unix seconds/milliseconds or ISO-8601 timestamps."""
+    from datetime import datetime, timezone
+    raw = book.get("lastUpdate")
+    if raw is None:
+        return False
     try:
-        stamp = float(book.get("lastUpdate"))
+        stamp = float(raw)
         if stamp > 10_000_000_000:
             stamp /= 1000.0
-        return -30 <= now - stamp <= 180
-    except (TypeError, ValueError):
-        return False
+    except (TypeError, ValueError, OverflowError):
+        try:
+            value = str(raw).strip().replace("Z", "+00:00")
+            parsed = datetime.fromisoformat(value)
+            if parsed.tzinfo is None:
+                parsed = parsed.replace(tzinfo=timezone.utc)
+            stamp = parsed.timestamp()
+        except (TypeError, ValueError, OverflowError):
+            return False
+    return -30 <= now - stamp <= 180
 
 
 def run(amount_toman: float) -> list:
