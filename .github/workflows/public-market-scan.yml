@@ -11,7 +11,8 @@ on:
       - "unpacked/config.py"
       - ".github/workflows/public-market-scan.yml"
   schedule:
-    - cron: "*/5 * * * *"
+    # Offset scans away from the busiest minute 0 while keeping a 5-minute cadence.
+    - cron: "2,7,12,17,22,27,32,37,42,47,52,57 * * * *"
 
 permissions:
   contents: read
