@@ -1,8 +1,11 @@
-"""Fail-closed balance checks for paper-simulation eligibility."""
+"""Fail-closed balance checks and safe read-only balance diagnostics."""
 from __future__ import annotations
+import logging
 from decimal import Decimal, InvalidOperation
 
 from config import FEE_BUY
+
+log = logging.getLogger("live.balance")
 
 
 class BalanceDataError(ValueError):
@@ -78,6 +81,42 @@ def free_balance(exchange: str, balances, asset: str) -> Decimal:
     if exchange == "nobitex":
         return _free_nobitex(balances, key) / scale
     raise BalanceDataError("unknown exchange")
+
+
+def log_balance_snapshot(exchange: str, balances) -> int:
+    """Log currency, free, and locked amounts only; never log raw account payloads."""
+    rows = []
+    if exchange == "wallex" and isinstance(balances, dict):
+        rows = [(str(asset).upper(), row) for asset, row in balances.items()]
+    elif exchange == "nobitex" and isinstance(balances, list):
+        rows = [(str(row.get("currency", "")).upper(), row)
+                for row in balances if isinstance(row, dict)]
+    else:
+        log.warning("BALANCE DIAGNOSTIC %s: unsupported response shape", exchange)
+        return 0
+
+    emitted = 0
+    for asset, row in sorted(rows, key=lambda item: item[0]):
+        if not asset or not asset.isalnum() or not isinstance(row, dict):
+            continue
+        try:
+            free = free_balance(exchange, balances if exchange == "wallex" else [row], asset)
+            locked_raw = row.get("locked", row.get("blocked", "0"))
+            locked = _d(locked_raw)
+            total_raw = row.get("value", row.get("balance"))
+            total = _d(total_raw) if total_raw is not None else free + locked
+            # Nobitex TMN wallets are denominated in Rial in the API.
+            if exchange == "nobitex" and asset in ("RLS", "IRT", "TMN"):
+                locked /= Decimal("10")
+                total /= Decimal("10")
+            log.info("BALANCE SNAPSHOT | exchange=%s asset=%s free=%.12g locked=%.12g total=%.12g",
+                     exchange, asset, float(free), float(locked), float(total))
+            emitted += 1
+        except (BalanceDataError, TypeError, ValueError):
+            log.info("BALANCE SNAPSHOT | exchange=%s asset=%s status=unknown_schema",
+                     exchange, asset)
+    log.info("BALANCE SNAPSHOT SUMMARY | exchange=%s currencies=%d", exchange, emitted)
+    return emitted
 
 
 def check_opportunity_balance(opp, wallex_balances: dict, nobitex_wallets: list,
