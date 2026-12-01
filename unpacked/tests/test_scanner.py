@@ -5,12 +5,54 @@ import time
 from pathlib import Path
 from unittest.mock import patch
 from live import opportunity_notify
-from live.exchanges import BitpinPublicClient
+from live.exchanges import BitpinPublicClient, WallexClient, NobitexClient
 from live.cycle import (_top_of_book,_valid_orderbook,_net_pct,_net_profit_quote,ArbitrageOpportunity,execute_opportunity,execute_fiat_paper_opportunity,
                         _level_price_qty,_buy_for_quote,_sell_base,
                         _nobitex_rial_book_to_toman,_book_levels)
 
 class ScannerTests(unittest.TestCase):
+    def test_wallex_bulk_orderbooks_parse_documented_result_map(self):
+        payload = {"success": True, "result": {
+            "BTCUSDT": {"bids": [["10", "2"]], "asks": [["11", "3"]]},
+            "USDTTMN": {"bids": [["60000", "4"]], "asks": [["61000", "5"]]},
+        }}
+        class Response:
+            def __enter__(self): return self
+            def __exit__(self, *args): return False
+            def read(self): return json.dumps(payload).encode()
+        with patch("live.exchanges.urlopen", return_value=Response()) as mocked:
+            books = WallexClient().get_all_depths()
+        self.assertIn("BTCUSDT", books)
+        self.assertIn("USDTTMN", books)
+        self.assertTrue(mocked.call_args.args[0].full_url.endswith("/v2/depth/all"))
+
+    def test_nobitex_bulk_orderbooks_map_irt_to_tmn(self):
+        payload = {"status": "ok",
+            "BTCIRT": {"bids": [["1000000", "2"]], "asks": [["1010000", "3"]], "lastUpdate": 123},
+            "USDTIRT": {"bids": [["600000", "4"]], "asks": [["610000", "5"]], "lastUpdate": 123},
+            "BTCUSDT": {"bids": [["10", "2"]], "asks": [["11", "3"]], "lastUpdate": 123},
+        }
+        class Response:
+            def __enter__(self): return self
+            def __exit__(self, *args): return False
+            def read(self): return json.dumps(payload).encode()
+        with patch("live.exchanges.urlopen", return_value=Response()) as mocked:
+            books = NobitexClient().get_all_depths()
+        self.assertIn("BTCTMN", books)
+        self.assertIn("USDTTMN", books)
+        self.assertIn("BTCUSDT", books)
+        self.assertTrue(mocked.call_args.args[0].full_url.endswith("/v3/orderbook/all"))
+
+    def test_nobitex_bulk_orderbooks_reject_failed_payload(self):
+        payload = {"status": "failed", "message": "blocked"}
+        class Response:
+            def __enter__(self): return self
+            def __exit__(self, *args): return False
+            def read(self): return json.dumps(payload).encode()
+        with patch("live.exchanges.urlopen", return_value=Response()):
+            with self.assertRaisesRegex(RuntimeError, "not successful"):
+                NobitexClient().get_all_depths()
+
     def test_orderbook_list_levels(self):
         self.assertEqual(_top_of_book({"bids":[["100","2"]],"asks":[["102","3"]]}),(100.0,102.0))
     def test_orderbook_wrapped(self):
