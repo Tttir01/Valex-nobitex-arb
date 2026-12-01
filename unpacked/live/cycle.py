@@ -1,6 +1,7 @@
 """Cross-exchange opportunity scanner. Execution remains paper-only by default."""
 from __future__ import annotations
 import logging
+import time
 from dataclasses import dataclass
 from typing import Any
 from live.exchanges import WallexClient, NobitexClient
@@ -79,6 +80,34 @@ def _top_of_book(depth:dict)->tuple[float,float]:
 def _valid_orderbook(bid:float,ask:float)->bool:
     """Reject empty, locked, or crossed books; they are unsafe for arbitrage signals."""
     return bid>0 and ask>0 and bid<ask
+
+
+def _timestamp_epoch(value:Any)->float|None:
+    """Parse Unix seconds/milliseconds or an ISO-8601 timestamp."""
+    if value is None:
+        return None
+    try:
+        stamp=float(value)
+        if stamp>10_000_000_000:
+            stamp/=1000.0
+        return stamp
+    except (TypeError,ValueError):
+        pass
+    if isinstance(value,str):
+        from datetime import datetime, timezone
+        try:
+            parsed=datetime.fromisoformat(value.strip().replace("Z","+00:00"))
+            if parsed.tzinfo is None:
+                parsed=parsed.replace(tzinfo=timezone.utc)
+            return parsed.timestamp()
+        except ValueError:
+            return None
+    return None
+
+
+def _timestamp_age_seconds(value:Any,now:float|None=None)->float|None:
+    stamp=_timestamp_epoch(value)
+    return None if stamp is None else (time.time() if now is None else now)-stamp
 
 
 def _wallex_book_with_single_fallback(wallex:Any,symbol:str,bulk_book:dict)->tuple[dict,bool]:
@@ -182,6 +211,7 @@ def scan_opportunities(wallex:WallexClient,nobitex:NobitexClient,
             log.error("BULK ORDERBOOK FETCH FAILED; cycle aborted fail-closed: %s: %s",
                       type(exc).__name__, str(exc)[:240])
             return []
+    wallex_trade_age_cache:dict[str,float]={}
     for symbol in symbols:
         is_toman=symbol.upper().endswith("TMN")
         active_quote_amount=quote_amount_toman if is_toman else quote_amount
@@ -215,6 +245,11 @@ def scan_opportunities(wallex:WallexClient,nobitex:NobitexClient,
                 n_depth=_nobitex_rial_book_to_toman(n_depth)
             if wallex_books is not None:
                 w_depth,_=_wallex_book_with_single_fallback(wallex,symbol,w_depth)
+                nobitex_age=_timestamp_age_seconds(_unwrap_depth(n_depth).get("lastUpdate"))
+                if nobitex_age is None or nobitex_age < -30 or nobitex_age > 180:
+                    log.warning("STALE/UNTIMED NOBITEX BOOK %s; skipped fail-closed (age_seconds=%s)",
+                                symbol, "unknown" if nobitex_age is None else f"{nobitex_age:.1f}")
+                    continue
             wb,wa=_top_of_book(w_depth)
             nb,na=_top_of_book(n_depth)
         except Exception as exc:
@@ -273,6 +308,24 @@ def scan_opportunities(wallex:WallexClient,nobitex:NobitexClient,
                      (spent+proceeds)*max(0.0,SLIPPAGE_BPS)/10000.0,
                      spent*max(0.0,TRANSFER_COST),net,net_quote,MIN_PROFIT_PCT)
             if net>=MIN_PROFIT_PCT:
+                # Wallex order books have no per-book timestamp. Require a recent
+                # public trade as an activity/freshness proxy before emitting a signal.
+                get_trade_stamp=getattr(wallex,"get_latest_trade_timestamp",None)
+                if callable(get_trade_stamp):
+                    try:
+                        trade_stamp=wallex_trade_age_cache.get(symbol)
+                        if trade_stamp is None:
+                            trade_stamp=float(get_trade_stamp(symbol))
+                            wallex_trade_age_cache[symbol]=trade_stamp
+                        trade_age=time.time()-trade_stamp
+                        if trade_age < -30 or trade_age > 300:
+                            log.warning("STALE WALLEX TRADE ACTIVITY %s; opportunity suppressed (age_seconds=%.1f)",
+                                        symbol,trade_age)
+                            continue
+                    except Exception as freshness_exc:
+                        log.warning("WALLEX TRADE FRESHNESS UNAVAILABLE %s; opportunity suppressed: %s",
+                                    symbol,type(freshness_exc).__name__)
+                        continue
                 opportunities.append(ArbitrageOpportunity(
                     symbol=symbol,buy_exchange=buy_ex,sell_exchange=sell_ex,
                     buy_price=buy_avg,sell_price=sell_avg,estimated_net_profit_pct=net,
