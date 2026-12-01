@@ -6,25 +6,17 @@ from live.single_exchange import find_toman_triangles, _split_market
 class SingleExchangeTriangleTests(unittest.TestCase):
     def test_split_market_uses_longest_quote_suffix(self):
         self.assertEqual(_split_market("BTCUSDT"), ("BTC", "USDT"))
-        self.assertEqual(_split_market("BTC TMN".replace(" ", "")), ("BTC", "TMN"))
+        self.assertEqual(_split_market("BTCTMN"), ("BTC", "TMN"))
 
     def test_finds_profitable_three_market_toman_cycle(self):
-        # TMN -> USDT (buy USDT), USDT -> BTC (buy BTC),
-        # BTC -> TMN (sell BTC). Prices are intentionally profitable.
         books = {
-            "USDTTMN": {
-                "bids": [["99", "1000"]], "asks": [["100", "1000"]]
-            },
-            "BTCUSDT": {
-                "bids": [["10", "100"]], "asks": [["10", "100"]]
-            },
-            "BTCTMN": {
-                "bids": [["1100", "100"]], "asks": [["1110", "100"]]
-            },
+            "USDTTMN": {"bids": [["99", "1000"]], "asks": [["100", "1000"]]},
+            "BTCUSDT": {"bids": [["10", "100"]], "asks": [["10", "100"]]},
+            "BTCTMN": {"bids": [["1100", "100"]], "asks": [["1110", "100"]]},
         }
         found = find_toman_triangles(
             "wallex", books, 1000, fee_buy=0, fee_sell=0,
-            min_profit_pct=0.1
+            slippage_bps=0, min_profit_pct=0.1
         )
         self.assertTrue(found)
         self.assertEqual(found[0].path, ("TMN", "USDT", "BTC", "TMN"))
@@ -39,10 +31,10 @@ class SingleExchangeTriangleTests(unittest.TestCase):
         }
         self.assertEqual(find_toman_triangles(
             "wallex", books, 1000, fee_buy=0, fee_sell=0,
-            min_profit_pct=0.1
+            slippage_bps=0, min_profit_pct=0.1
         ), [])
 
-    def test_fees_can_remove_apparent_profit(self):
+    def test_fees_and_slippage_can_remove_apparent_profit(self):
         books = {
             "USDTTMN": {"bids": [["99", "1000"]], "asks": [["100", "1000"]]},
             "BTCUSDT": {"bids": [["10", "100"]], "asks": [["10", "100"]]},
@@ -50,7 +42,7 @@ class SingleExchangeTriangleTests(unittest.TestCase):
         }
         self.assertEqual(find_toman_triangles(
             "wallex", books, 1000, fee_buy=0.01, fee_sell=0.01,
-            min_profit_pct=0.1
+            slippage_bps=20, min_profit_pct=0.1
         ), [])
 
 
