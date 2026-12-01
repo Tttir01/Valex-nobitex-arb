@@ -100,7 +100,7 @@ def find_toman_triangles(exchange: str, books: dict[str, dict], start_toman: flo
             # Never build a triangle from an empty, crossed, locked, or implausibly
             # wide order book. A single bad leg can create a spectacular false edge.
             bid, ask = _top_of_book(book)
-            if not _valid_orderbook(bid, ask):
+            if not _valid_orderbook(bid, ask, max_spread_pct=2.0):
                 continue
             parsed[symbol] = pair
             normalized_books[symbol] = book
