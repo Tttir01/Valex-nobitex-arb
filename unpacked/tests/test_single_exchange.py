@@ -66,7 +66,7 @@ class SingleExchangeTriangleTests(unittest.TestCase):
     def test_rejects_triangle_with_implausibly_wide_leg(self):
         books = {
             "USDTTMN": {"bids": [["99", "1000"]], "asks": [["100", "1000"]]},
-            "BTCUSDT": {"bids": [["10", "100"]], "asks": [["13", "100"]]},
+            "BTCUSDT": {"bids": [["10", "100"]], "asks": [["10.3", "100"]]},
             "BTCTMN": {"bids": [["1100", "100"]], "asks": [["1110", "100"]]},
         }
         self.assertEqual(find_toman_triangles(
