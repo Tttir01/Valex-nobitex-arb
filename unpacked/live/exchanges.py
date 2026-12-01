@@ -577,6 +577,10 @@ class NobitexClient:
         if not isinstance(payload, dict) or payload.get("status") != "ok":
             raise RuntimeError("Nobitex bulk orderbook response was not successful")
         books = {}
+        # The bulk endpoint publishes one shared lastUpdate at the response
+        # root; individual market objects may omit it. Propagate that
+        # timestamp so the scanner can apply the same freshness gate per book.
+        bulk_last_update = payload.get("lastUpdate")
         for raw_symbol, book in payload.items():
             if raw_symbol in ("status", "lastUpdate", "lastTradePrice") or not isinstance(book, dict):
                 continue
@@ -584,7 +588,10 @@ class NobitexClient:
             if symbol.endswith("IRT"):
                 symbol = symbol[:-3] + "TMN"
             if symbol and isinstance(book.get("bids"), list) and isinstance(book.get("asks"), list):
-                books[symbol] = book
+                normalized_book = dict(book)
+                if normalized_book.get("lastUpdate") is None and bulk_last_update is not None:
+                    normalized_book["lastUpdate"] = bulk_last_update
+                books[symbol] = normalized_book
         if not books:
             raise RuntimeError("Nobitex bulk orderbook response contained no books")
         return books
