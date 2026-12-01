@@ -75,6 +75,24 @@ jobs:
           TELEGRAM_ALERT_COOLDOWN_SECONDS: "3600"
         run: python -m live.run_live --once --all-common-markets --amount 12
 
+      - name: Run read-only single-exchange triangular scan
+        working-directory: unpacked
+        env:
+          PYTHONPATH: .
+          PAPER_MODE: "true"
+          ENABLE_LIVE_TRADING: "false"
+          WALLEX_API_KEY: ${{ secrets.WALLEX_API_KEY }}
+          NOBITEX_API_KEY: ${{ secrets.NOBITEX_API_KEY }}
+          NOBITEX_API_PRIVATE_KEY: ${{ secrets.NOBITEX_API_PRIVATE_KEY }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          TRADE_AMOUNT_TOMAN: "350000"
+          MIN_PROFIT_PCT: "0.30"
+          FEE_BUY: "0.0025"
+          FEE_SELL: "0.0025"
+          SLIPPAGE_BPS: "10"
+        run: python -m live.single_exchange_scan --amount-toman "${TRADE_AMOUNT_TOMAN}"
+
       - name: Save Telegram alert cooldown history
         if: always() && (hashFiles('unpacked/data/telegram-alert-history.json') != '' || hashFiles('unpacked/data/paper-orders.json') != '' || hashFiles('unpacked/data/risk-state.json') != '' || hashFiles('unpacked/data/fiat-paper-orders.json') != '' || hashFiles('unpacked/data/fiat-paper-risk.json') != '')
         uses: actions/cache/save@v4
