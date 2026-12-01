@@ -7,6 +7,8 @@ import time
 
 from config import TRADE_AMOUNT_TOMAN, MIN_PROFIT_PCT
 from live.exchanges import WallexClient, NobitexClient
+from live.account import WallexAccount, NobitexAccount
+from live.balance_gate import free_balance
 from live.single_exchange import scan_exchange_triangles
 from live.telegram_notify import send_message
 
@@ -40,8 +42,20 @@ def run(amount_toman: float) -> list:
     reports = []
     scan_successes = 0
     scan_errors = []
-    for name, client in (("wallex", WallexClient()), ("nobitex", NobitexClient())):
+    for name, client, account in (
+        ("wallex", WallexClient(), WallexAccount()),
+        ("nobitex", NobitexClient(), NobitexAccount()),
+    ):
         try:
+            # A triangular cycle starts with Toman on this same exchange. Never
+            # size a signal above the authenticated, currently free Toman balance.
+            balances = account.balances()
+            available_toman = float(free_balance(name, balances, "TMN"))
+            capital_toman = min(float(amount_toman), available_toman)
+            if capital_toman <= 0:
+                raise RuntimeError("no free Toman balance")
+            log.info("TRIANGLE CAPITAL | venue=%s requested=%.0f free=%.0f used=%.0f TOMAN",
+                     name, amount_toman, available_toman, capital_toman)
             books = client.get_all_depths()
             scan_successes += 1
             if name == "nobitex":
@@ -66,7 +80,7 @@ def run(amount_toman: float) -> list:
                         if stamp is not None:
                             eligible[symbol] = books[symbol]
                 books = eligible
-            found = scan_exchange_triangles(name, books, amount_toman, MIN_PROFIT_PCT)
+            found = scan_exchange_triangles(name, books, capital_toman, MIN_PROFIT_PCT)
             log.info("SINGLE-EXCHANGE TRIANGLES | venue=%s fresh_books=%d qualified=%d",
                      name, len(books), len(found))
             for item in found[:15]:
@@ -81,7 +95,8 @@ def run(amount_toman: float) -> list:
 
     message = [
         "🔺 گزارش آربیتراژ تک‌صرافی والکس و نوبیتکس",
-        f"سرمایه مبنا: {amount_toman:,.0f} تومان | حداقل سود خالص: {MIN_PROFIT_PCT:.3f}٪",
+        f"سرمایه درخواستی: {amount_toman:,.0f} تومان | سرمایه هر صرافی حداکثر به موجودی آزاد تومانی محدود شده است.",
+        f"حداقل سود خالص: {MIN_PROFIT_PCT:.3f}٪",
         "حالت: فقط خواندن بازار و محاسبه؛ هیچ سفارشی ثبت نشده است.",
     ]
     if not reports and scan_successes == 0:
