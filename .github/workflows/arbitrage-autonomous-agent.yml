@@ -3,8 +3,6 @@ name: Arbitrage autonomous audit agent (read-only + paper)
 on:
   workflow_dispatch:
   schedule:
-    # GitHub scheduled workflows use UTC; run at 13, 28, 43 and 58 minutes
-    # to avoid the busiest top-of-hour scheduling window.
     - cron: "13,28,43,58 * * * *"
 
 permissions:
@@ -17,7 +15,7 @@ concurrency:
 jobs:
   audit-and-scan:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -42,7 +40,7 @@ jobs:
         run: |
           python -m unittest discover -s tests -p "test_*.py" -v 2>&1 | tee ../agent-tests.log
 
-      - name: Run authenticated read-only balance-gated market scan
+      - name: Run authenticated read-only cross-exchange scan
         working-directory: unpacked
         env:
           PYTHONPATH: .
@@ -76,15 +74,38 @@ jobs:
         run: |
           python -m live.run_live --once --all-common-markets --amount 12 2>&1 | tee ../agent-scan.log
 
+      - name: Run independent single-exchange triangular scan
+        working-directory: unpacked
+        env:
+          PYTHONPATH: .
+          PAPER_MODE: "true"
+          PUBLIC_SCAN_ONLY: "false"
+          ENABLE_LIVE_TRADING: "false"
+          HTTP_TIMEOUT: "10"
+          WALLEX_API_KEY: ${{ secrets.WALLEX_API_KEY }}
+          WALLEX_SECRET: ${{ secrets.WALLEX_SECRET }}
+          NOBITEX_API_KEY: ${{ secrets.NOBITEX_API_KEY }}
+          NOBITEX_API_PRIVATE_KEY: ${{ secrets.NOBITEX_API_PRIVATE_KEY }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          FEE_BUY: "0.0025"
+          FEE_SELL: "0.0025"
+          MIN_PROFIT_PCT: "2.25"
+          TRADE_AMOUNT_TOMAN: "350000"
+        run: |
+          python -m live.single_exchange_scan --amount-toman 350000 2>&1 | tee ../single-exchange-scan.log
+
       - name: Publish audit summary
         if: always()
         run: |
           {
             echo "## Arbitrage audit agent"
             echo "- Mode: authenticated read-only + paper simulation"
+            echo "- Single-exchange mode: triangular, Toman-start/Toman-finish"
             echo "- Live trading: hard disabled"
             echo "- Regression tests: see attached agent-tests.log"
-            echo "- Market scan: see attached agent-scan.log"
+            echo "- Cross-exchange scan: see attached agent-scan.log"
+            echo "- Single-exchange scan: see attached single-exchange-scan.log"
             echo "- No exchange order placement, cancellation, withdrawal, or transfer is performed."
           } >> "$GITHUB_STEP_SUMMARY"
 
@@ -96,6 +117,7 @@ jobs:
           path: |
             agent-tests.log
             agent-scan.log
+            single-exchange-scan.log
             unpacked/data/paper-orders.json
             unpacked/data/risk-state.json
             unpacked/data/fiat-paper-orders.json
