@@ -2,6 +2,14 @@ name: Arbitrage autonomous audit agent (read-only + paper)
 
 on:
   workflow_dispatch:
+  push:
+    paths:
+      - ".github/workflows/arbitrage-autonomous-agent.yml"
+      - "unpacked/live/single_exchange.py"
+      - "unpacked/live/single_exchange_scan.py"
+      - "unpacked/live/cycle.py"
+      - "unpacked/live/exchanges.py"
+      - "unpacked/config.py"
   schedule:
     - cron: "13,28,43,58 * * * *"
 
@@ -38,6 +46,7 @@ jobs:
           PAPER_MODE: "true"
           ENABLE_LIVE_TRADING: "false"
         run: |
+          set -o pipefail
           python -m unittest discover -s tests -p "test_*.py" -v 2>&1 | tee ../agent-tests.log
 
       - name: Run authenticated read-only cross-exchange scan
@@ -72,6 +81,7 @@ jobs:
           COOLDOWN_SECONDS: "30"
           TELEGRAM_ALERT_COOLDOWN_SECONDS: "3600"
         run: |
+          set -o pipefail
           python -m live.run_live --once --all-common-markets --amount 12 2>&1 | tee ../agent-scan.log
 
       - name: Run independent single-exchange triangular scan
@@ -91,8 +101,10 @@ jobs:
           FEE_BUY: "0.0025"
           FEE_SELL: "0.0025"
           MIN_PROFIT_PCT: "2.25"
+          SLIPPAGE_BPS: "20"
           TRADE_AMOUNT_TOMAN: "350000"
         run: |
+          set -o pipefail
           python -m live.single_exchange_scan --amount-toman 350000 2>&1 | tee ../single-exchange-scan.log
 
       - name: Publish audit summary
