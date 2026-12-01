@@ -46,15 +46,24 @@ def run(amount_toman: float) -> list:
             else:
                 # Wallex bulk books lack per-book timestamps. Check a bounded,
                 # Toman-first sample against recent public trades (max 40 calls).
+                # Validate a bounded Toman-first sample concurrently. Sequential
+                # 10-second HTTP timeouts across 40 symbols could stall the workflow
+                # for several minutes; bounded workers keep the scan predictable.
+                from concurrent.futures import ThreadPoolExecutor, as_completed
                 eligible = {}
                 symbols = sorted(books, key=lambda s: (not s.endswith("TMN"), s))[:40]
-                for symbol in symbols:
+                def check_symbol(symbol):
                     try:
                         stamp = client.get_latest_trade_timestamp(symbol)
-                        if -30 <= now - stamp <= 300:
-                            eligible[symbol] = books[symbol]
+                        return symbol, stamp if -30 <= now - stamp <= 300 else None
                     except Exception:
-                        continue
+                        return symbol, None
+                with ThreadPoolExecutor(max_workers=8) as pool:
+                    futures = [pool.submit(check_symbol, symbol) for symbol in symbols]
+                    for future in as_completed(futures):
+                        symbol, stamp = future.result()
+                        if stamp is not None:
+                            eligible[symbol] = books[symbol]
                 books = eligible
             found = scan_exchange_triangles(name, books, amount_toman, MIN_PROFIT_PCT)
             log.info("SINGLE-EXCHANGE TRIANGLES | venue=%s fresh_books=%d qualified=%d",
