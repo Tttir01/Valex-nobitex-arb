@@ -8,7 +8,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from live.cycle import _book_levels, _level_price_qty, _nobitex_rial_book_to_toman
+from live.cycle import (
+    _book_levels, _level_price_qty, _nobitex_rial_book_to_toman,
+    _top_of_book, _valid_orderbook,
+)
 from config import FEE_BUY, FEE_SELL, MIN_PROFIT_PCT, SLIPPAGE_BPS
 
 
@@ -94,6 +97,11 @@ def find_toman_triangles(exchange: str, books: dict[str, dict], start_toman: flo
         symbol = str(raw_symbol).upper().replace("-", "").replace("_", "")
         pair = _split_market(symbol)
         if pair and isinstance(book, dict):
+            # Never build a triangle from an empty, crossed, locked, or implausibly
+            # wide order book. A single bad leg can create a spectacular false edge.
+            bid, ask = _top_of_book(book)
+            if not _valid_orderbook(bid, ask):
+                continue
             parsed[symbol] = pair
             normalized_books[symbol] = book
             base, quote = pair
