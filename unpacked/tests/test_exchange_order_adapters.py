@@ -1,4 +1,6 @@
 import unittest
+import time
+from urllib.error import HTTPError
 from unittest.mock import patch
 
 from live.exchanges import WallexClient, NobitexClient, normalize_order_state
@@ -36,6 +38,24 @@ class ExchangeOrderAdapterTests(unittest.TestCase):
         client = NobitexClient()
         client.api_key = "test-token"
         self.assertEqual(client._headers()["Authorization"], "Token test-token")
+    
+    def test_nobitex_usdt_rate_falls_back_to_documented_bulk_orderbook_on_403(self):
+        client = NobitexClient()
+        denied = HTTPError("https://apiv2.nobitex.ir/v3/orderbook/USDTIRT",
+                           403, "Forbidden", {}, None)
+        now_ms = int(time.time() * 1000)
+        bulk = {
+            "status": "ok",
+            "USDTIRT": {
+                "status": "ok", "lastUpdate": now_ms,
+                "bids": [["600000", "10"]], "asks": [["602000", "12"]],
+            },
+        }
+        with patch.object(client, "get_depth", side_effect=[denied, bulk]) as depth:
+            self.assertEqual(client.get_usdt_toman_rate(), 60100.0)
+        self.assertEqual(depth.call_args_list[0].args, ("USDTIRT",))
+        self.assertEqual(depth.call_args_list[1].args, ("all",))
+
 
     def test_nobitex_fiat_symbol_aliases_map_to_rial_quote(self):
         self.assertEqual(NobitexClient._split_symbol("BTC-TMN"), ("btc", "rls"))
