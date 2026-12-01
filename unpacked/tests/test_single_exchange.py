@@ -1,6 +1,6 @@
 import unittest
 
-from live.single_exchange import find_toman_triangles, _split_market
+from live.single_exchange import find_toman_triangles, _split_market, _convert
 
 
 class SingleExchangeTriangleTests(unittest.TestCase):
@@ -84,6 +84,33 @@ class SingleExchangeTriangleTests(unittest.TestCase):
             "wallex", books, 1000, fee_buy=0.01, fee_sell=0.01,
             slippage_bps=20, min_profit_pct=0.1
         ), [])
+
+
+    def test_buy_conversion_consumes_multiple_ask_levels(self):
+        book = {
+            "asks": [["100", "5"], ["101", "10"]],
+            "bids": [["99", "20"]],
+        }
+        # 600 quote buys 5 at 100 and 0.990099 at 101.
+        result = _convert(600, "TMN", "USD", "USDTMN", book, 0, 0, 0)
+        self.assertAlmostEqual(result, 5 + 100 / 101)
+
+    def test_sell_conversion_consumes_multiple_bid_levels(self):
+        book = {
+            "asks": [["102", "20"]],
+            "bids": [["100", "2"], ["99", "5"]],
+        }
+        # Selling 4 units consumes 2 at 100 and 2 at 99.
+        result = _convert(4, "BTC", "USDT", "BTCUSDT", book, 0, 0, 0)
+        self.assertAlmostEqual(result, 398)
+
+    def test_multi_level_conversion_rejects_insufficient_total_depth(self):
+        book = {
+            "asks": [["100", "2"], ["101", "2"]],
+            "bids": [["99", "2"], ["98", "1"]],
+        }
+        self.assertIsNone(_convert(500, "TMN", "USD", "USDTMN", book, 0, 0, 0))
+        self.assertIsNone(_convert(4, "BTC", "USDT", "BTCUSDT", book, 0, 0, 0))
 
 
 if __name__ == "__main__":
