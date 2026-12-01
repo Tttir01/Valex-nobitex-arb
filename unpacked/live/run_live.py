@@ -260,25 +260,16 @@ def main():
                 from live.opportunity_notify import notify_opportunities
                 rate_source = "نوبیتکس"
                 try:
+                    # Only Wallex and Nobitex are permitted project data sources.
                     usdt_toman_rate = nobitex.get_usdt_toman_rate()
                     log.info("USDT/Toman conversion rate obtained from Nobitex public orderbook: %.2f Toman", usdt_toman_rate)
                 except Exception as rate_exc:
+                    usdt_toman_rate = None
                     http_status = getattr(rate_exc, "code", None)
                     log.warning(
-                        "Nobitex USDT/Toman rate unavailable; trying Bitpin public fallback: exception=%s http_status=%s",
+                        "Nobitex USDT/Toman rate unavailable; no third-exchange fallback is permitted: exception=%s http_status=%s",
                         type(rate_exc).__name__, http_status if http_status is not None else "n/a",
                     )
-                    try:
-                        from live.exchanges import BitpinPublicClient
-                        usdt_toman_rate = BitpinPublicClient().get_usdt_toman_rate()
-                        rate_source = "بیت‌پین (منبع جایگزین فقط‌خواندنی)"
-                        log.info("USDT/Toman conversion rate obtained from validated Bitpin public ticker: %.2f Toman", usdt_toman_rate)
-                    except Exception as fallback_exc:
-                        usdt_toman_rate = None
-                        log.warning(
-                            "USDT/Toman conversion rate unavailable from both sources: %s: %s",
-                            type(fallback_exc).__name__, str(fallback_exc)[:240],
-                        )
                 notify_opportunities(
                     opportunities, usdt_toman_rate=usdt_toman_rate, rate_source=rate_source
                 )
