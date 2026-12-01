@@ -30,7 +30,7 @@ def _load_state(path: Path) -> dict:
         return {}
 
 
-def notify_opportunities(opportunities: Iterable[ArbitrageOpportunity], usdt_toman_rate: float | None = None, rate_source: str = "نوبیتکس") -> int:
+def notify_opportunities(opportunities: Iterable[ArbitrageOpportunity], usdt_toman_rate: float | None = None, rate_source: str = "نوبیتکس", rejected_diagnostics: Iterable[dict] = ()) -> int:
     """Report every qualifying opportunity; cooldown suppresses alerts, not visibility."""
     token = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
     chat_id = os.getenv("TELEGRAM_CHAT_ID", "").strip()
@@ -108,6 +108,32 @@ def notify_opportunities(opportunities: Iterable[ArbitrageOpportunity], usdt_tom
             )
         if len(items) > len(shown):
             lines.append(f"… و {len(items) - len(shown)} فرصت دیگر؛ برای جلوگیری از طولانی‌شدن پیام نمایش داده نشد.")
+
+    if rejected:
+        lines.extend(["", "🧪 موارد ردشده در کنترل ایمنی (این‌ها فرصت تأییدشده نیستند):"])
+        ranked = sorted(
+            rejected,
+            key=lambda row: float(row.get("estimated_net_pct", float("-inf"))),
+            reverse=True,
+        )
+        for index, row in enumerate(ranked[:10], 1):
+            symbol = str(row.get("symbol", "نامشخص"))
+            reason = str(row.get("reason", "علت نامشخص"))
+            pct = row.get("estimated_net_pct")
+            quote = row.get("estimated_net_quote")
+            currency = str(row.get("quote_currency", ""))
+            detail = ""
+            if pct is not None and quote is not None:
+                detail = f" | برآورد قبل از رد: {float(pct):.3f}٪، {float(quote):,.0f} {currency}"
+                if currency == "USDT" and usdt_toman_rate and usdt_toman_rate > 0:
+                    detail += f" ≈ {float(quote) * usdt_toman_rate:,.0f} تومان"
+            age = row.get("age_seconds")
+            if age is not None:
+                detail += f" | عمر داده: {float(age):.0f} ثانیه"
+            lines.append(f"{index}) {symbol} — رد شد: {reason}{detail}")
+        if len(rejected) > 10:
+            lines.append(f"… {len(rejected) - 10} مورد ردشده دیگر ثبت شد.")
+        lines.append("⚠️ سودهای این بخش صرفاً محاسبه اولیه‌اند و به‌دلیل رد کنترل ایمنی، قابل معامله یا سود قطعی محسوب نمی‌شوند.")
 
     message = "\n".join(lines)
     if len(message) > 3900:
