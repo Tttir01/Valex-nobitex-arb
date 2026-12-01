@@ -8,7 +8,7 @@ from live import opportunity_notify
 from live.exchanges import BitpinPublicClient, WallexClient, NobitexClient
 from live.cycle import (_top_of_book,_valid_orderbook,_net_pct,_net_profit_quote,ArbitrageOpportunity,execute_opportunity,execute_fiat_paper_opportunity,
                         _level_price_qty,_buy_for_quote,_sell_base,
-                        _nobitex_rial_book_to_toman,_book_levels)
+                        _nobitex_rial_book_to_toman,_book_levels,_wallex_book_with_single_fallback)
 
 class ScannerTests(unittest.TestCase):
     def test_wallex_bulk_orderbooks_parse_documented_result_map(self):
@@ -59,6 +59,29 @@ class ScannerTests(unittest.TestCase):
         self.assertEqual(_top_of_book({"result":{"bids":[[99,1]],"asks":[[101,1]]}}),(99.0,101.0))
     def test_invalid_book(self):
         self.assertEqual(_top_of_book({}),(0.0,0.0))
+
+    def test_empty_wallex_bulk_book_recovers_from_single_market_endpoint(self):
+        class FakeWallex:
+            def __init__(self): self.calls=[]
+            def get_depth(self,symbol):
+                self.calls.append(symbol)
+                return {"success":True,"result":{
+                    "bid":[{"price":"99","quantity":2}],
+                    "ask":[{"price":"101","quantity":3}],
+                }}
+        client=FakeWallex()
+        recovered,used=_wallex_book_with_single_fallback(client,"ABCUSDT",{"bid":[],"ask":[]})
+        self.assertTrue(used)
+        self.assertEqual(client.calls,["ABCUSDT"])
+        self.assertEqual(_top_of_book(recovered),(99.0,101.0))
+
+    def test_valid_wallex_bulk_book_does_not_make_single_market_request(self):
+        class FakeWallex:
+            def get_depth(self,symbol): raise AssertionError("unexpected fallback")
+        book={"bid":[{"price":"99","quantity":2}],"ask":[{"price":"101","quantity":3}]}
+        recovered,used=_wallex_book_with_single_fallback(FakeWallex(),"ABCUSDT",book)
+        self.assertFalse(used)
+        self.assertIs(recovered,book)
     def test_locked_or_crossed_books_are_rejected(self):
         self.assertFalse(_valid_orderbook(0.0, 100.0))
         self.assertFalse(_valid_orderbook(100.0, 100.0))
