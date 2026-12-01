@@ -23,6 +23,7 @@ unpacked/live/risk (2).py
 unpacked/live/risk.py
 unpacked/live/run_live.py
 unpacked/live/single_exchange.py
+unpacked/live/single_exchange_scan.py
 unpacked/live/telegram_notify.py
 unpacked/make-new-repo.sh
 unpacked/project-config.ini
