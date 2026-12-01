@@ -1,9 +1,11 @@
 import unittest
 import json
 import tempfile
+import time
 from pathlib import Path
 from unittest.mock import patch
 from live import opportunity_notify
+from live.exchanges import BitpinPublicClient
 from live.cycle import (_top_of_book,_valid_orderbook,_net_pct,_net_profit_quote,ArbitrageOpportunity,execute_opportunity,execute_fiat_paper_opportunity,
                         _level_price_qty,_buy_for_quote,_sell_base,
                         _nobitex_rial_book_to_toman,_book_levels)
@@ -37,6 +39,41 @@ class ScannerTests(unittest.TestCase):
         self.assertEqual(_top_of_book(converted), (100000.0, 101000.0))
         self.assertEqual(_book_levels(converted, "bids"), [(100000.0, 2.5)])
         self.assertEqual(_book_levels(converted, "asks"), [(101000.0, 3.0)])
+
+    def test_bitpin_public_ticker_fallback_returns_fresh_toman_price(self):
+        payload = {"results": [{
+            "code": "USDT_IRT", "price": "68500",
+            "price_info": {"created_at": time.time() - 10},
+        }]}
+        class Response:
+            def __enter__(self): return self
+            def __exit__(self, *args): return False
+            def read(self): return json.dumps(payload).encode()
+        with patch("live.exchanges.urlopen", return_value=Response()):
+            self.assertEqual(BitpinPublicClient().get_usdt_toman_rate(), 68500.0)
+
+    def test_bitpin_public_ticker_fallback_rejects_missing_timestamp(self):
+        payload = {"results": [{"code": "USDT_IRT", "price": "68500"}]}
+        class Response:
+            def __enter__(self): return self
+            def __exit__(self, *args): return False
+            def read(self): return json.dumps(payload).encode()
+        with patch("live.exchanges.urlopen", return_value=Response()):
+            with self.assertRaisesRegex(RuntimeError, "timestamp"):
+                BitpinPublicClient().get_usdt_toman_rate()
+
+    def test_bitpin_public_ticker_fallback_rejects_stale_price(self):
+        payload = {"results": [{
+            "code": "USDT_IRT", "price": "68500",
+            "price_info": {"created_at": time.time() - 600},
+        }]}
+        class Response:
+            def __enter__(self): return self
+            def __exit__(self, *args): return False
+            def read(self): return json.dumps(payload).encode()
+        with patch("live.exchanges.urlopen", return_value=Response()):
+            with self.assertRaisesRegex(RuntimeError, "stale"):
+                BitpinPublicClient().get_usdt_toman_rate()
 
     def test_level_price_quantity_pair(self):
         self.assertEqual(_level_price_qty([100, 2]), (100.0, 2.0))
