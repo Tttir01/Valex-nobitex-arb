@@ -87,9 +87,20 @@ def run(amount_toman: float) -> list:
                             return symbol, "stale"
                         return symbol, "fresh"
                     except Exception as exc:
-                        # Keep diagnostics non-sensitive: expose exception class only,
-                        # never request URLs, headers, response bodies, or credentials.
-                        return symbol, "error:" + type(exc).__name__
+                        # Emit only a fixed, non-sensitive reason code. Never log
+                        # request URLs, headers, response bodies, or credentials.
+                        reason = type(exc).__name__
+                        if isinstance(exc, RuntimeError):
+                            detail = str(exc)
+                            if "response was not successful" in detail:
+                                reason = "response_not_successful"
+                            elif "list is empty" in detail:
+                                reason = "empty_trade_list"
+                            elif "timestamps are invalid" in detail:
+                                reason = "invalid_trade_timestamps"
+                            else:
+                                reason = "runtime_error_other"
+                        return symbol, "error:" + reason
                 with ThreadPoolExecutor(max_workers=16) as pool:
                     futures = [pool.submit(check_symbol, symbol) for symbol in symbols]
                     for future in as_completed(futures):
