@@ -13,7 +13,7 @@ from live.cycle import scan_opportunities, execute_opportunity, execute_fiat_pap
 from live.exchanges import WallexClient, NobitexClient
 from live.risk import RiskManager
 from live.account import WallexAccount, NobitexAccount
-from live.balance_gate import check_opportunity_balance
+from live.balance_gate import check_opportunity_balance, log_balance_snapshot
 from live.order_recovery import read_only_open_order_guard
 from config import (
     SCAN_INTERVAL, DEFAULT_SYMBOLS, TRADE_AMOUNT_USDT, TRADE_AMOUNT_TOMAN,
@@ -142,6 +142,7 @@ def main():
                 try:
                     wallex_balances = WallexAccount().balances()
                     log.info("WALLEX READ-ONLY BALANCES loaded")
+                    log_balance_snapshot("wallex", wallex_balances)
                 except Exception as account_exc:
                     account_ok = False
                     log.error("WALLEX BALANCE CHECK FAILED (read-only); paper execution disabled: %s",
@@ -149,6 +150,7 @@ def main():
                 try:
                     nobitex_wallets = NobitexAccount().balances()
                     log.info("NOBITEX READ-ONLY WALLETS loaded")
+                    log_balance_snapshot("nobitex", nobitex_wallets)
                 except Exception as account_exc:
                     account_ok = False
                     log.error("NOBITEX WALLET CHECK FAILED (read-only); paper execution disabled: %s",
