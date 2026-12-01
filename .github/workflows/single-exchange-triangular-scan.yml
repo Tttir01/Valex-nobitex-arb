@@ -7,6 +7,8 @@ on:
       - "unpacked/live/single_exchange_scan.py"
       - "unpacked/live/single_exchange.py"
       - ".github/workflows/single-exchange-triangular-scan.yml"
+  schedule:
+    - cron: "*/5 * * * *"
   workflow_dispatch:
     inputs:
       amount_toman:
