@@ -113,21 +113,25 @@ def _timestamp_age_seconds(value:Any,now:float|None=None)->float|None:
     return None if stamp is None else (time.time() if now is None else now)-stamp
 
 
-def _wallex_book_with_single_fallback(wallex:Any,symbol:str,bulk_book:dict)->tuple[dict,bool]:
-    """Refresh only empty one-sided bulk books through the single-market endpoint."""
+def _wallex_book_with_single_fallback(wallex:Any,symbol:str,bulk_book:dict,
+                                      force_refresh:bool=False)->tuple[dict,bool]:
+    """Refresh empty books, or suspicious books with an apparent cross-venue edge."""
     bid,ask=_top_of_book(bulk_book)
-    if bid>0 and ask>0:
+    if bid>0 and ask>0 and not force_refresh:
         return bulk_book,False
+    reason="suspicious spread" if force_refresh else "empty/one-sided"
     try:
         refreshed=wallex.get_depth(symbol)
         fresh_bid,fresh_ask=_top_of_book(refreshed)
         if fresh_bid>0 and fresh_ask>0:
-            log.info("WALLEX SINGLE-BOOK RECOVERY %s | bid=%.10g ask=%.10g",symbol,fresh_bid,fresh_ask)
+            log.info("WALLEX SINGLE-BOOK RECOVERY %s reason=%s | bid=%.10g ask=%.10g",
+                     symbol,reason,fresh_bid,fresh_ask)
             return refreshed,True
-        log.warning("WALLEX SINGLE-BOOK RECOVERY EMPTY %s | bid=%s ask=%s",symbol,fresh_bid,fresh_ask)
+        log.warning("WALLEX SINGLE-BOOK RECOVERY EMPTY %s reason=%s | bid=%s ask=%s",
+                    symbol,reason,fresh_bid,fresh_ask)
     except Exception as exc:
-        log.warning("WALLEX SINGLE-BOOK RECOVERY FAILED %s: %s: %s",
-                    symbol,type(exc).__name__,str(exc)[:180])
+        log.warning("WALLEX SINGLE-BOOK RECOVERY FAILED %s reason=%s: %s: %s",
+                    symbol,reason,type(exc).__name__,str(exc)[:180])
     return bulk_book,False
 
 def _net_profit_quote(spent:float,proceeds:float)->float:
@@ -247,7 +251,22 @@ def scan_opportunities(wallex:WallexClient,nobitex:NobitexClient,
             if is_toman:
                 n_depth=_nobitex_rial_book_to_toman(n_depth)
             if wallex_books is not None:
-                w_depth,_=_wallex_book_with_single_fallback(wallex,symbol,w_depth)
+                # A wide Wallex bulk spread is refreshed only when the opposite
+                # venue suggests a potentially profitable cross, avoiding dozens
+                # of unnecessary single-market requests on every scan.
+                raw_wb,raw_wa=_top_of_book(w_depth)
+                raw_nb,raw_na=_top_of_book(n_depth)
+                wallex_suspicious=not _valid_orderbook(raw_wb,raw_wa)
+                nobitex_valid=_valid_orderbook(raw_nb,raw_na)
+                apparent_edge=(
+                    (raw_nb/raw_wa-1.0)*100.0 if raw_wa>0 else float("-inf"),
+                    (raw_wb/raw_na-1.0)*100.0 if raw_na>0 else float("-inf"),
+                )
+                refresh_suspicious=(wallex_suspicious and nobitex_valid
+                                    and max(apparent_edge)>MIN_PROFIT_PCT)
+                w_depth,_=_wallex_book_with_single_fallback(
+                    wallex,symbol,w_depth,force_refresh=refresh_suspicious
+                )
                 nobitex_age=_timestamp_age_seconds(_unwrap_depth(n_depth).get("lastUpdate"))
                 if nobitex_age is None or nobitex_age < -30 or nobitex_age > 180:
                     log.warning("STALE/UNTIMED NOBITEX BOOK %s; skipped fail-closed (age_seconds=%s)",
