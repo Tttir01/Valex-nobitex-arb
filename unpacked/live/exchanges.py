@@ -440,10 +440,28 @@ class NobitexClient:
         api_symbol = normalized[:-3] + "IRT" if normalized.endswith("TMN") else normalized
         path = f"{NOBITEX_DEPTH_PATH}/{api_symbol}"
         url = f"{self.base}{path}"
-        req = Request(url, headers={"Accept": "application/json"})
-        with urlopen(req, timeout=HTTP_TIMEOUT) as resp:
-            import json
-            return json.loads(resp.read())
+        req = Request(url, headers={
+            "Accept": "application/json",
+            "User-Agent": "WallexNobitexArbitrageMonitor/1.0 (public-market-data; contact: repository-owner)",
+        })
+        try:
+            with urlopen(req, timeout=HTTP_TIMEOUT) as resp:
+                import json
+                return json.loads(resp.read())
+        except HTTPError as exc:
+            # Preserve only non-sensitive edge diagnostics; never log request headers/tokens.
+            try:
+                body = exc.read().decode("utf-8", errors="replace")[:500]
+            except Exception:
+                body = ""
+            headers = exc.headers or {}
+            safe_headers = {
+                key: headers.get(key)
+                for key in ("Server", "CF-Ray", "Content-Type", "Retry-After")
+                if headers.get(key) is not None
+            }
+            detail = f"Nobitex public orderbook HTTP {exc.code}; response_headers={safe_headers}; body={body!r}"
+            raise RuntimeError(detail) from exc
 
     def get_usdt_toman_rate(self) -> float:
         """Return a fresh USDT/IRT mid-price in toman; use documented bulk book as fallback."""
