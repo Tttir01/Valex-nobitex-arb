@@ -363,8 +363,8 @@ def scan_opportunities(wallex:WallexClient,nobitex:NobitexClient,
                             wallex_trade_age_cache[symbol]=trade_stamp
                         trade_age=time.time()-trade_stamp
                         if trade_age < -30 or trade_age > 300:
-                            log.warning("STALE WALLEX TRADE ACTIVITY %s; opportunity suppressed (age_seconds=%.1f)",
-                                        symbol,trade_age)
+                            log.warning("STALE WALLEX TRADE ACTIVITY %s; opportunity suppressed (age_seconds=%.1f estimated_net=%.4f%% net_quote=%.8g %s)",
+                                        symbol,trade_age,net,net_quote,quote_currency)
                             continue
                     except Exception as freshness_exc:
                         log.warning("WALLEX TRADE FRESHNESS UNAVAILABLE %s; opportunity suppressed: %s",
