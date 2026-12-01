@@ -7,9 +7,6 @@ on:
       - "unpacked/live/single_exchange_scan.py"
       - "unpacked/live/single_exchange.py"
       - ".github/workflows/single-exchange-triangular-scan.yml"
-  schedule:
-    # Run five-minute scans away from minute 0 to reduce GitHub schedule congestion.
-    - cron: "4,9,14,19,24,29,34,39,44,49,54,59 * * * *"
   workflow_dispatch:
     inputs:
       amount_toman:
