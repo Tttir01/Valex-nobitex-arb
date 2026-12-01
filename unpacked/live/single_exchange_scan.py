@@ -32,10 +32,10 @@ def run(amount_toman: float) -> list:
             if name == "nobitex":
                 books = {s: b for s, b in books.items() if _fresh_nobitex(b, now)}
             else:
-                # Wallex bulk books lack per-book timestamps: require a recent
-                # public trade for every market used in the candidate graph.
+                # Wallex bulk books lack per-book timestamps. Check a bounded,
+                # Toman-first sample against recent public trades (max 40 calls).
                 eligible = {}
-                symbols = sorted(books)[:160]
+                symbols = sorted(books, key=lambda s: (not s.endswith("TMN"), s))[:40]
                 for symbol in symbols:
                     try:
                         stamp = client.get_latest_trade_timestamp(symbol)
