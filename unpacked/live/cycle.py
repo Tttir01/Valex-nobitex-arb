@@ -396,7 +396,7 @@ def execute_fiat_paper_opportunity(opp:ArbitrageOpportunity,amount_toman:float,e
     sell_proceeds=sell.filled_quantity*sell.average_fill_price
     gross=sell_proceeds-buy_cost
     fees=buy_cost*FEE_BUY+sell_proceeds*FEE_SELL
-    slippage_cost=buy_cost*max(0.0,SLIPPAGE_BPS)/10000.0
+    slippage_cost=(buy_cost+sell_proceeds)*max(0.0,SLIPPAGE_BPS)/10000.0
     transfer_cost=buy_cost*max(0.0,TRANSFER_COST)
     net=gross-fees-slippage_cost-transfer_cost
     recorded_ids=set(risk_state.get("recorded_execution_ids",[]))
