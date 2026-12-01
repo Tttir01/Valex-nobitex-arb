@@ -67,65 +67,20 @@ def run(amount_toman: float) -> list:
                         f"nobitex: no fresh order books passed timestamp validation (0/{raw_count})"
                     )
             else:
-                # Wallex bulk books lack per-book timestamps. Validate every market
-                # against recent public trades; sampling only the first 40 symbols
-                # silently excluded most markets from otherwise valid triangles.
-                from concurrent.futures import ThreadPoolExecutor, as_completed
-                eligible = {}
-                symbols = sorted(books)
-                freshness_stats = {
-                    "checked": 0, "fresh": 0, "stale": 0, "future": 0,
-                }
-                freshness_errors = {}
-                def check_symbol(symbol):
-                    try:
-                        stamp = float(client.get_latest_trade_timestamp(symbol))
-                        age = now - stamp
-                        if age < -30:
-                            return symbol, "future"
-                        if age > 300:
-                            return symbol, "stale"
-                        return symbol, "fresh"
-                    except Exception as exc:
-                        # Emit only a fixed, non-sensitive reason code. Never log
-                        # request URLs, headers, response bodies, or credentials.
-                        reason = type(exc).__name__
-                        if isinstance(exc, RuntimeError):
-                            detail = str(exc)
-                            if "response was not successful" in detail:
-                                reason = "response_not_successful"
-                            elif "list is empty" in detail:
-                                reason = "empty_trade_list"
-                            elif "timestamps are invalid" in detail:
-                                reason = "invalid_trade_timestamps"
-                            else:
-                                reason = "runtime_error_other"
-                        return symbol, "error:" + reason
-                with ThreadPoolExecutor(max_workers=16) as pool:
-                    futures = [pool.submit(check_symbol, symbol) for symbol in symbols]
-                    for future in as_completed(futures):
-                        symbol, status = future.result()
-                        freshness_stats["checked"] += 1
-                        if status.startswith("error:"):
-                            error_type = status.split(":", 1)[1]
-                            freshness_errors[error_type] = freshness_errors.get(error_type, 0) + 1
-                        else:
-                            freshness_stats[status] += 1
-                        if status == "fresh":
-                            eligible[symbol] = books[symbol]
+                # Official Wallex /v2/depth/all response contains no per-book
+                # timestamp. The separate /v1/trades endpoint may legitimately
+                # return an empty list for quiet markets; that is not proof that
+                # the order book itself is stale. Record when this bulk snapshot
+                # was received, then let the triangle engine reject invalid,
+                # crossed, empty, wide-spread, or insufficient-depth books.
                 log.info(
-                    "WALLEX FRESHNESS DIAGNOSTICS | checked=%d fresh=%d stale_over_300s=%d "
-                    "future_over_30s=%d",
-                    freshness_stats["checked"], freshness_stats["fresh"],
-                    freshness_stats["stale"], freshness_stats["future"],
+                    "WALLEX BULK SNAPSHOT | received_at=%.3f books=%d "
+                    "exchange_timestamp=not_provided",
+                    now, len(books),
                 )
-                log.info("WALLEX FRESHNESS ERROR TYPES | %s",
-                         ", ".join(f"{kind}={count}" for kind, count in sorted(freshness_errors.items()))
-                         or "none")
-                books = eligible
             fresh_counts[name] = len(books)
             found = scan_exchange_triangles(name, books, capital_toman, MIN_PROFIT_PCT)
-            log.info("SINGLE-EXCHANGE TRIANGLES | venue=%s fresh_books=%d qualified=%d",
+            log.info("SINGLE-EXCHANGE TRIANGLES | venue=%s accepted_books=%d qualified=%d",
                      name, len(books), len(found))
             for item in found[:15]:
                 log.info("TRIANGLE | venue=%s path=%s markets=%s start=%.0f final=%.0f net=%.0f TOMAN pct=%.4f",
@@ -145,13 +100,13 @@ def run(amount_toman: float) -> list:
     ]
     for venue in ("wallex", "nobitex"):
         if venue in fresh_counts:
-            message.append(f"دفتر سفارش تازه {venue.upper()}: {fresh_counts[venue]} بازار")
+            message.append(f"دفتر سفارش بررسی‌شده {venue.upper()}: {fresh_counts[venue]} بازار")
     if not reports and scan_successes == 0:
         message.append("خطا: دریافت داده از هیچ‌یک از دو صرافی موفق نبود؛ نتیجه این اجرا معتبر نیست.")
     elif not reports and scan_errors:
         message.append("نتیجه ناقص است؛ به‌دلیل نبود دفتر سفارش تازه برای دست‌کم یک صرافی، نمی‌توان نبود فرصت را تأیید کرد.")
     elif not reports:
-        message.append("در دفترهای سفارش تازه و معتبرِ بررسی‌شده، چرخه سه‌مرحله‌ای تومانیِ واجد شرایط پیدا نشد.")
+        message.append("در دفترهای سفارش دریافت‌شده و معتبرِ بررسی‌شده، چرخه سه‌مرحله‌ای تومانیِ واجد شرایط پیدا نشد.")
     if scan_errors:
         message.append("هشدار اعتبار داده: " + "؛ ".join(scan_errors))
     for i, item in enumerate(sorted(reports, key=lambda x: x.net_profit_pct, reverse=True)[:20], 1):
