@@ -100,7 +100,8 @@ def log_balance_snapshot(exchange: str, balances) -> int:
         if not asset or not asset.isalnum() or not isinstance(row, dict):
             continue
         try:
-            free = free_balance(exchange, balances if exchange == "wallex" else [row], asset)
+            normalized_asset = "TMN" if exchange == "nobitex" and asset in ("RLS", "IRT", "TMN") else asset
+            free = free_balance(exchange, balances if exchange == "wallex" else [row], normalized_asset)
             locked_raw = row.get("locked", row.get("blocked", "0"))
             locked = _d(locked_raw)
             total_raw = row.get("value", row.get("balance"))
