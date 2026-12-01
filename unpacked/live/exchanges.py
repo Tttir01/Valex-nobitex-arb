@@ -446,10 +446,22 @@ class NobitexClient:
             return json.loads(resp.read())
 
     def get_usdt_toman_rate(self) -> float:
-        """Return a live USDT/IRT mid-price converted from rial to toman."""
+        """Return a fresh USDT/IRT mid-price in toman; use documented bulk book as fallback."""
         from datetime import datetime, timezone
-        book = self.get_depth("USDTIRT")
-        if not isinstance(book, dict) or book.get("status") != "ok":
+        from urllib.error import HTTPError
+
+        try:
+            payload = self.get_depth("USDTIRT")
+            book = payload
+        except HTTPError as exc:
+            if exc.code not in (403, 404, 405):
+                raise
+            # Nobitex documents /v3/orderbook/all; some egress routes reject
+            # individual market paths while allowing the bulk public endpoint.
+            payload = self.get_depth("all")
+            book = payload.get("USDTIRT") if isinstance(payload, dict) else None
+
+        if not isinstance(book, dict) or book.get("status", "ok") != "ok":
             raise RuntimeError("Nobitex USDTIRT order book is unavailable")
         updated = book.get("lastUpdate")
         try:
