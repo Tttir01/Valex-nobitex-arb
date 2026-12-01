@@ -39,6 +39,7 @@ def notify_opportunities(opportunities: Iterable[ArbitrageOpportunity], usdt_tom
         return 0
 
     items = list(opportunities)
+    rejected = list(rejected_diagnostics)
     now = int(time.time())
     cooldown = max(60, int(os.getenv("TELEGRAM_ALERT_COOLDOWN_SECONDS", "3600")))
     path = _state_path()
