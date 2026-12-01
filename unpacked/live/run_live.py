@@ -41,7 +41,7 @@ def _initialize_paper_artifacts(risk: RiskManager) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
         if not path.exists():
             path.write_text(
-                json.dumps({"mode": "paper", "orders": []}, ensure_ascii=False, sort_keys=True) + "\\n",
+                json.dumps({"mode": "paper", "orders": []}, ensure_ascii=False, sort_keys=True) + "\n",
                 encoding="utf-8",
             )
 
@@ -57,7 +57,7 @@ def _initialize_paper_artifacts(risk: RiskManager) -> None:
                 "mode": "fiat-paper-risk", "day": today,
                 "daily_pnl_toman": 0.0, "trade_count": 0, "last_trade_ts": 0.0,
                 "recorded_execution_ids": [],
-            }, ensure_ascii=False, sort_keys=True) + "\\n",
+            }, ensure_ascii=False, sort_keys=True) + "\n",
             encoding="utf-8",
         )
 
