@@ -1,6 +1,12 @@
 name: Single-exchange triangular scan
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - "unpacked/live/single_exchange_scan.py"
+      - "unpacked/live/single_exchange.py"
+      - ".github/workflows/single-exchange-triangular-scan.yml"
   workflow_dispatch:
     inputs:
       amount_toman:
