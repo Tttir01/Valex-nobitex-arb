@@ -224,7 +224,11 @@ def main():
                     usdt_toman_rate = nobitex.get_usdt_toman_rate()
                 except Exception as rate_exc:
                     usdt_toman_rate = None
-                    log.warning("USDT/Toman conversion rate unavailable: %s", type(rate_exc).__name__)
+                    http_status = getattr(rate_exc, "code", None)
+                    log.warning(
+                        "USDT/Toman conversion rate unavailable: exception=%s http_status=%s",
+                        type(rate_exc).__name__, http_status if http_status is not None else "n/a",
+                    )
                 notify_opportunities(opportunities, usdt_toman_rate=usdt_toman_rate)
             except Exception as exc:
                 log.warning("Opportunity notifier unavailable; scan continues: %s", type(exc).__name__)
