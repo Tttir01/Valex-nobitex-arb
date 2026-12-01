@@ -8,7 +8,7 @@ from live import opportunity_notify
 from live.exchanges import BitpinPublicClient, WallexClient, NobitexClient
 from live.cycle import (_top_of_book,_valid_orderbook,_net_pct,_net_profit_quote,ArbitrageOpportunity,execute_opportunity,execute_fiat_paper_opportunity,
                         _level_price_qty,_buy_for_quote,_sell_base,
-                        _nobitex_rial_book_to_toman,_book_levels,_wallex_book_with_single_fallback,_timestamp_epoch,_timestamp_age_seconds)
+                        _nobitex_rial_book_to_toman,_book_levels,_wallex_book_with_single_fallback,_timestamp_epoch,_timestamp_age_seconds,_book_diagnostic)
 
 class ScannerTests(unittest.TestCase):
     def test_timestamp_parser_accepts_milliseconds_and_iso8601(self):
@@ -75,6 +75,15 @@ class ScannerTests(unittest.TestCase):
         with patch("live.exchanges.urlopen", return_value=Response()):
             with self.assertRaisesRegex(RuntimeError, "not successful"):
                 NobitexClient().get_all_depths()
+
+    def test_book_diagnostic_captures_shape_and_first_levels(self):
+        book={"lastUpdate":123,"bids":[["10","2"],["9","3"],["8","4"],["7","5"]],
+              "asks":[["11","1"]]}
+        diagnostic=_book_diagnostic(book)
+        self.assertEqual(diagnostic["lastUpdate"],123)
+        self.assertEqual(diagnostic["bids"],["['10', '2']","['9', '3']","['8', '4']"])
+        self.assertEqual(diagnostic["asks"],["['11', '1']"])
+        self.assertIn("bids",diagnostic["keys"])
 
     def test_orderbook_list_levels(self):
         self.assertEqual(_top_of_book({"bids":[["100","2"]],"asks":[["102","3"]]}),(100.0,102.0))
