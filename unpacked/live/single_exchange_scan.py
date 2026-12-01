@@ -44,21 +44,19 @@ def run(amount_toman: float) -> list:
             if name == "nobitex":
                 books = {s: b for s, b in books.items() if _fresh_nobitex(b, now)}
             else:
-                # Wallex bulk books lack per-book timestamps. Check a bounded,
-                # Toman-first sample against recent public trades (max 40 calls).
-                # Validate a bounded Toman-first sample concurrently. Sequential
-                # 10-second HTTP timeouts across 40 symbols could stall the workflow
-                # for several minutes; bounded workers keep the scan predictable.
+                # Wallex bulk books lack per-book timestamps. Validate every market
+                # against recent public trades; sampling only the first 40 symbols
+                # silently excluded most markets from otherwise valid triangles.
                 from concurrent.futures import ThreadPoolExecutor, as_completed
                 eligible = {}
-                symbols = sorted(books, key=lambda s: (not s.endswith("TMN"), s))[:40]
+                symbols = sorted(books)
                 def check_symbol(symbol):
                     try:
                         stamp = client.get_latest_trade_timestamp(symbol)
                         return symbol, stamp if -30 <= now - stamp <= 300 else None
                     except Exception:
                         return symbol, None
-                with ThreadPoolExecutor(max_workers=8) as pool:
+                with ThreadPoolExecutor(max_workers=16) as pool:
                     futures = [pool.submit(check_symbol, symbol) for symbol in symbols]
                     for future in as_completed(futures):
                         symbol, stamp = future.result()
@@ -92,10 +90,10 @@ def run(amount_toman: float) -> list:
                 f"{item.net_profit_toman:,.0f} تومان ({item.net_profit_pct:.3f}٪)"
             )
         message.append(
-            f"مجموع سود تخمینی فرصت‌های نمایش‌داده‌شده: "
-            f"{sum(x.net_profit_toman for x in reports):,.0f} تومان"
+            "جمع سود اعلام نمی‌شود؛ چرخه‌ها ممکن است بازار یا دارایی مشترک داشته باشند "
+            "و سودهایشان قابل جمع‌کردن نیست."
         )
-        message.append("توجه: فرصت‌ها ممکن است هم‌پوشان باشند و سود تحقق‌یافته نیست.")
+        message.append("تمام ارقام صرفاً برآورد نظری‌اند؛ موجودی حساب و امکان اجرای سه سفارش تأیید نشده است.")
     try:
         send_message("\n".join(message))
         log.info("SINGLE-EXCHANGE TELEGRAM REPORT SENT")
