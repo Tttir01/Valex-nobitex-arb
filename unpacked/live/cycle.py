@@ -222,7 +222,7 @@ def _sell_base(bids:list[tuple[float,float]],base_amount:float)->float|None:
 
 def scan_opportunities(wallex:WallexClient,nobitex:NobitexClient,
                        symbols:list[str],quote_amount:float=10.0,
-                       quote_amount_toman:float=10_000_000.0)->list[ArbitrageOpportunity]:
+                       quote_amount_toman:float=10_000_000.0,diagnostics:list[dict]|None=None)->list[ArbitrageOpportunity]:
     opportunities=[]
     if quote_amount<=0 or quote_amount_toman<=0:
         raise ValueError("quote amounts must be positive")
