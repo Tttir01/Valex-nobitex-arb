@@ -1,5 +1,6 @@
 import unittest
 import time
+import io
 from urllib.error import HTTPError
 from unittest.mock import patch
 
@@ -39,6 +40,22 @@ class ExchangeOrderAdapterTests(unittest.TestCase):
         client.api_key = "test-token"
         self.assertEqual(client._headers()["Authorization"], "Token test-token")
     
+    def test_nobitex_public_orderbook_sets_user_agent_and_reports_safe_http_details(self):
+        client = NobitexClient()
+        error = HTTPError(
+            "https://apiv2.nobitex.ir/v3/orderbook/USDTIRT",
+            400, "Bad Request",
+            {"Server": "cloudflare", "CF-Ray": "ray-test", "Content-Type": "application/json"},
+            io.BytesIO(b'{"error":"invalid market"}'),
+        )
+        with patch("live.exchanges.urlopen", side_effect=error) as request:
+            with self.assertRaisesRegex(RuntimeError, "HTTP 400") as raised:
+                client.get_depth("USDTIRT")
+        req = request.call_args.args[0]
+        self.assertIn("WallexNobitexArbitrageMonitor/1.0", req.get_header("User-agent"))
+        self.assertIn("ray-test", str(raised.exception))
+        self.assertIn("invalid market", str(raised.exception))
+
     def test_nobitex_usdt_rate_falls_back_to_documented_bulk_orderbook_on_403(self):
         client = NobitexClient()
         denied = HTTPError("https://apiv2.nobitex.ir/v3/orderbook/USDTIRT",
