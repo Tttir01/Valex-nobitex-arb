@@ -128,9 +128,10 @@ def main():
         scan_cycle += 1
         execution_id = f"{execution_namespace}-{scan_cycle}"
         try:
+            scan_diagnostics: list[dict] = []
             opportunities = scan_opportunities(
                 wallex, nobitex, symbols, args.amount,
-                quote_amount_toman=TRADE_AMOUNT_TOMAN,
+                quote_amount_toman=TRADE_AMOUNT_TOMAN, diagnostics=scan_diagnostics,
             )
             # Public market scanning must never require private account credentials.
             account_ok = False if PUBLIC_SCAN_ONLY else True
@@ -271,7 +272,8 @@ def main():
                         type(rate_exc).__name__, http_status if http_status is not None else "n/a",
                     )
                 notify_opportunities(
-                    opportunities, usdt_toman_rate=usdt_toman_rate, rate_source=rate_source
+                    opportunities, usdt_toman_rate=usdt_toman_rate, rate_source=rate_source,
+                    rejected_diagnostics=scan_diagnostics,
                 )
             except Exception as exc:
                 log.warning("Opportunity notifier unavailable; scan continues: %s", type(exc).__name__)
