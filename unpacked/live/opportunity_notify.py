@@ -30,7 +30,7 @@ def _load_state(path: Path) -> dict:
         return {}
 
 
-def notify_opportunities(opportunities: Iterable[ArbitrageOpportunity], usdt_toman_rate: float | None = None) -> int:
+def notify_opportunities(opportunities: Iterable[ArbitrageOpportunity], usdt_toman_rate: float | None = None, rate_source: str = "نوبیتکس") -> int:
     """Report every qualifying opportunity; cooldown suppresses alerts, not visibility."""
     token = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
     chat_id = os.getenv("TELEGRAM_CHAT_ID", "").strip()
@@ -83,7 +83,7 @@ def notify_opportunities(opportunities: Iterable[ArbitrageOpportunity], usdt_tom
         lines.extend([
             f"🔔 هشدارهای تازه: {len(fresh)} | فرصت‌های داخل بازه تکرار: {len(items) - len(fresh)}",
             f"💰 مجموع سود خالص تخمینی: {usdt_profit:.6f} USDT",
-            (f"💱 نرخ تبدیل زنده: هر تتر ≈ {usdt_toman_rate:,.0f} تومان (میانگین بهترین خرید و فروش نوبیتکس)" if usdt_toman_rate and usdt_toman_rate > 0 else "⚠️ نرخ زنده USDT/IRT در دسترس نیست؛ مبلغ تومانی سود تتری محاسبه نشد."),
+            (f"💱 نرخ تبدیل زنده: هر تتر ≈ {usdt_toman_rate:,.0f} تومان (منبع: {rate_source})" if usdt_toman_rate and usdt_toman_rate > 0 else "⚠️ نرخ زنده USDT/IRT در دسترس نیست؛ مبلغ تومانی سود تتری محاسبه نشد."),
             (f"💵 مجموع سود تخمینی به تومان: {usdt_profit * usdt_toman_rate:,.0f} تومان" if usdt_toman_rate and usdt_toman_rate > 0 else ""),
             f"💴 مجموع سود فرصت‌های بازار ریالی: {toman_profit:,.0f} تومان",
             "ℹ️ این سود تحقق‌یافته نیست؛ مجموع‌ها تخمینی‌اند و فرصت‌ها ممکن است هم‌پوشان باشند.",
