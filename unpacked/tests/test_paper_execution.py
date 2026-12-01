@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from live.cycle import ArbitrageOpportunity, execute_opportunity
+from live.cycle import ArbitrageOpportunity, execute_opportunity, execute_fiat_paper_opportunity
 from live.paper_ledger import PaperLedger
 
 
@@ -80,6 +80,25 @@ class PaperExecutionIntegrationTests(unittest.TestCase):
             ledger = PaperLedger(path)
             self.assertEqual(len(ledger.list_orders()), 4)
             self.assertTrue(ledger.reconcile()["ok"])
+
+    def test_toman_paper_slippage_matches_two_leg_scanner_model(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            ledger_path = Path(tmp) / "fiat-ledger.json"
+            risk_path = Path(tmp) / "fiat-risk.json"
+            opp = ArbitrageOpportunity("BTC TMN".replace(" ", ""), "wallex", "nobitex",
+                                       100.0, 101.0, 0.0, quote_currency="TOMAN")
+            with patch.dict("os.environ", {
+                "FIAT_PAPER_LEDGER_PATH": str(ledger_path),
+                "FIAT_PAPER_RISK_STATE_PATH": str(risk_path),
+            }):
+                result = execute_fiat_paper_opportunity(opp, amount_toman=2000.0,
+                                                        execution_id="fiat-scan-1")
+            self.assertTrue(result["executed"])
+            self.assertAlmostEqual(result["gross_pnl_toman"], 20.0, places=8)
+            self.assertAlmostEqual(result["fees_toman"], 10.05, places=8)
+            self.assertAlmostEqual(result["slippage_cost_toman"], 4.02, places=8)
+            self.assertAlmostEqual(result["transfer_cost_toman"], 0.0, places=8)
+            self.assertAlmostEqual(result["paper_pnl_toman"], 5.93, places=8)
 
     def test_live_request_is_blocked_without_ledger_write(self):
         with tempfile.TemporaryDirectory() as tmp:
