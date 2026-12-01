@@ -106,6 +106,25 @@ class ScannerTests(unittest.TestCase):
         self.assertFalse(used)
         self.assertIs(recovered,book)
 
+    def test_invalid_wide_wallex_bulk_book_is_refreshed_before_rejection(self):
+        class FakeWallex:
+            def __init__(self): self.calls=[]
+            def get_depth(self,symbol):
+                self.calls.append(symbol)
+                return {"success":True,"result":{
+                    "bid":[{"price":"99","quantity":2}],
+                    "ask":[{"price":"101","quantity":3}],
+                }}
+        client=FakeWallex()
+        invalid={"bid":[{"price":"50","quantity":2}],
+                 "ask":[{"price":"150","quantity":3}]}
+        recovered,used=_wallex_book_with_single_fallback(
+            client,"ABCUSDT",invalid,force_refresh=False
+        )
+        self.assertTrue(used)
+        self.assertEqual(client.calls,["ABCUSDT"])
+        self.assertEqual(_top_of_book(recovered),(99.0,101.0))
+
     def test_suspicious_wallex_bulk_book_can_be_refreshed_on_cross_venue_signal(self):
         class FakeWallex:
             def __init__(self): self.calls=[]
