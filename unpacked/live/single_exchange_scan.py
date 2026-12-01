@@ -42,6 +42,7 @@ def run(amount_toman: float) -> list:
     scan_successes = 0
     scan_errors = []
     fresh_counts = {}
+    near_misses = {}
     for name, client, account in (
         ("wallex", WallexClient(), WallexAccount()),
         ("nobitex", NobitexClient(), NobitexAccount()),
@@ -82,6 +83,21 @@ def run(amount_toman: float) -> list:
             found = scan_exchange_triangles(name, books, capital_toman, MIN_PROFIT_PCT)
             log.info("SINGLE-EXCHANGE TRIANGLES | venue=%s accepted_books=%d qualified=%d",
                      name, len(books), len(found))
+            if not found:
+                # Diagnostic-only pass: surface the best executable three-leg
+                # cycles even below the configured profit threshold. These are
+                # never promoted to opportunities or execution instructions.
+                candidates = scan_exchange_triangles(
+                    name, books, capital_toman, min_profit_pct=-100.0
+                )
+                near_misses[name] = candidates[:3]
+                for item in near_misses[name]:
+                    log.info(
+                        "TRIANGLE NEAR-MISS | venue=%s path=%s markets=%s "
+                        "net=%.0f TOMAN pct=%.4f threshold=%.4f",
+                        name, " -> ".join(item.path), " / ".join(item.markets),
+                        item.net_profit_toman, item.net_profit_pct, MIN_PROFIT_PCT,
+                    )
             for item in found[:15]:
                 log.info("TRIANGLE | venue=%s path=%s markets=%s start=%.0f final=%.0f net=%.0f TOMAN pct=%.4f",
                          name, " -> ".join(item.path), " / ".join(item.markets),
@@ -109,6 +125,15 @@ def run(amount_toman: float) -> list:
         message.append("در دفترهای سفارش دریافت‌شده و معتبرِ بررسی‌شده، چرخه سه‌مرحله‌ای تومانیِ واجد شرایط پیدا نشد.")
     if scan_errors:
         message.append("هشدار اعتبار داده: " + "؛ ".join(scan_errors))
+    if not reports and near_misses:
+        message.append("🔎 بهترین چرخه‌های محاسبه‌شده زیر آستانه سود (صرفاً تشخیصی؛ غیرقابل معامله):")
+        for venue in ("wallex", "nobitex"):
+            for item in near_misses.get(venue, []):
+                message.append(
+                    f"- {venue.upper()} | {' → '.join(item.path)} | "
+                    f"{' / '.join(item.markets)} | سود/زیان خالص تخمینی: "
+                    f"{item.net_profit_toman:,.0f} تومان ({item.net_profit_pct:.3f}٪)"
+                )
     for i, item in enumerate(sorted(reports, key=lambda x: x.net_profit_pct, reverse=True)[:20], 1):
         message.append(
             f"{i}) {item.exchange.upper()} | {' → '.join(item.path)} | "
