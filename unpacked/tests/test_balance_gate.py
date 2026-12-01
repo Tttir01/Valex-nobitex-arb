@@ -28,4 +28,28 @@ class BalanceGateTests(unittest.TestCase):
         ok,_=check_opportunity_balance(o,{},[],1)
         self.assertFalse(ok)
 
+    def test_readonly_balance_snapshot_logs_free_and_locked_without_raw_payload(self):
+        from live.balance_gate import log_balance_snapshot
+        with self.assertLogs("live.balance", level="INFO") as captured:
+            count = log_balance_snapshot("wallex", {
+                "USDT": {"value": "12.5", "locked": "2.5", "availableBalance": "10"}
+            })
+        self.assertEqual(count, 1)
+        output = "\n".join(captured.output)
+        self.assertIn("asset=USDT", output)
+        self.assertIn("free=10", output)
+        self.assertIn("locked=2.5", output)
+        self.assertNotIn("availableBalance", output)
+
+    def test_readonly_nobitex_rial_snapshot_converts_to_toman(self):
+        from live.balance_gate import log_balance_snapshot
+        with self.assertLogs("live.balance", level="INFO") as captured:
+            count = log_balance_snapshot("nobitex", [
+                {"currency": "rls", "balance": "12000000", "blocked": "2000000"}
+            ])
+        self.assertEqual(count, 1)
+        output = "\n".join(captured.output)
+        self.assertIn("free=1e+06", output)
+        self.assertIn("locked=200000", output)
+
 if __name__=="__main__": unittest.main()
