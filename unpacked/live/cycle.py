@@ -150,6 +150,20 @@ def scan_opportunities(wallex:WallexClient,nobitex:NobitexClient,
     opportunities=[]
     if quote_amount<=0 or quote_amount_toman<=0:
         raise ValueError("quote amounts must be positive")
+    # Prefer the documented all-market endpoints. If either bulk feed fails,
+    # abort this cycle rather than mixing books sampled at widely different times.
+    wallex_bulk = callable(getattr(wallex, "get_all_depths", None))
+    nobitex_bulk = callable(getattr(nobitex, "get_all_depths", None))
+    wallex_books = nobitex_books = None
+    if wallex_bulk and nobitex_bulk:
+        try:
+            wallex_books = wallex.get_all_depths()
+            nobitex_books = nobitex.get_all_depths()
+            log.info("BULK ORDERBOOKS | Wallex=%d Nobitex=%d", len(wallex_books), len(nobitex_books))
+        except Exception as exc:
+            log.error("BULK ORDERBOOK FETCH FAILED; cycle aborted fail-closed: %s: %s",
+                      type(exc).__name__, str(exc)[:240])
+            return []
     for symbol in symbols:
         is_toman=symbol.upper().endswith("TMN")
         active_quote_amount=quote_amount_toman if is_toman else quote_amount
@@ -170,8 +184,15 @@ def scan_opportunities(wallex:WallexClient,nobitex:NobitexClient,
             log.warning("MINIMUM ORDER UNKNOWN %s: %s; skipped fail-closed", symbol, type(exc).__name__)
             continue
         try:
-            w_depth=wallex.get_depth(symbol)
-            n_depth=nobitex.get_depth(symbol)
+            if wallex_books is not None and nobitex_books is not None:
+                w_depth = wallex_books.get(symbol)
+                n_depth = nobitex_books.get(symbol)
+                if not isinstance(w_depth, dict) or not isinstance(n_depth, dict):
+                    raise RuntimeError("bulk orderbook missing for one or both exchanges")
+            else:
+                # Compatibility path for older test doubles and external clients.
+                w_depth=wallex.get_depth(symbol)
+                n_depth=nobitex.get_depth(symbol)
             if is_toman:
                 n_depth=_nobitex_rial_book_to_toman(n_depth)
             wb,wa=_top_of_book(w_depth)
