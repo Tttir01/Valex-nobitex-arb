@@ -74,9 +74,9 @@ def run(amount_toman: float) -> list:
                 eligible = {}
                 symbols = sorted(books)
                 freshness_stats = {
-                    "checked": 0, "fresh": 0, "stale": 0,
-                    "future": 0, "trade_data_unavailable": 0,
+                    "checked": 0, "fresh": 0, "stale": 0, "future": 0,
                 }
+                freshness_errors = {}
                 def check_symbol(symbol):
                     try:
                         stamp = float(client.get_latest_trade_timestamp(symbol))
@@ -86,14 +86,20 @@ def run(amount_toman: float) -> list:
                         if age > 300:
                             return symbol, "stale"
                         return symbol, "fresh"
-                    except Exception:
-                        return symbol, "trade_data_unavailable"
+                    except Exception as exc:
+                        # Keep diagnostics non-sensitive: expose exception class only,
+                        # never request URLs, headers, response bodies, or credentials.
+                        return symbol, "error:" + type(exc).__name__
                 with ThreadPoolExecutor(max_workers=16) as pool:
                     futures = [pool.submit(check_symbol, symbol) for symbol in symbols]
                     for future in as_completed(futures):
                         symbol, status = future.result()
                         freshness_stats["checked"] += 1
-                        freshness_stats[status] += 1
+                        if status.startswith("error:"):
+                            error_type = status.split(":", 1)[1]
+                            freshness_errors[error_type] = freshness_errors.get(error_type, 0) + 1
+                        else:
+                            freshness_stats[status] += 1
                         if status == "fresh":
                             eligible[symbol] = books[symbol]
                 log.info(
@@ -101,8 +107,10 @@ def run(amount_toman: float) -> list:
                     "future_over_30s=%d trade_data_unavailable=%d",
                     freshness_stats["checked"], freshness_stats["fresh"],
                     freshness_stats["stale"], freshness_stats["future"],
-                    freshness_stats["trade_data_unavailable"],
                 )
+                log.info("WALLEX FRESHNESS ERROR TYPES | %s",
+                         ", ".join(f"{kind}={count}" for kind, count in sorted(freshness_errors.items()))
+                         or "none")
                 books = eligible
             fresh_counts[name] = len(books)
             found = scan_exchange_triangles(name, books, capital_toman, MIN_PROFIT_PCT)
