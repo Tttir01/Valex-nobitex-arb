@@ -48,6 +48,36 @@ def _levels(book: dict, side: str) -> list[tuple[float, float]]:
     return [(p, q) for p, q in (_level_price_qty(x) for x in raw) if p > 0 and q > 0]
 
 
+def _buy_base_with_quote(asks: list[tuple[float, float]], quote_amount: float) -> float | None:
+    """Buy across ask levels; return acquired base before fee/slippage."""
+    remaining = quote_amount
+    acquired = 0.0
+    for price, available in asks:
+        take = min(available, remaining / price)
+        if take <= 0:
+            continue
+        acquired += take
+        remaining -= take * price
+        if remaining <= max(1e-10, quote_amount * 1e-10):
+            return acquired
+    return None
+
+
+def _sell_base_for_quote(bids: list[tuple[float, float]], base_amount: float) -> float | None:
+    """Sell across bid levels; return quote proceeds before fee/slippage."""
+    remaining = base_amount
+    proceeds = 0.0
+    for price, available in bids:
+        take = min(available, remaining)
+        if take <= 0:
+            continue
+        proceeds += take * price
+        remaining -= take
+        if remaining <= max(1e-12, base_amount * 1e-10):
+            return proceeds
+    return None
+
+
 def _convert(amount: float, source: str, target: str, market: str, book: dict,
              fee_buy: float, fee_sell: float, slippage_bps: float) -> float | None:
     pair = _split_market(market)
@@ -59,23 +89,19 @@ def _convert(amount: float, source: str, target: str, market: str, book: dict,
     buy_fee = min(1.0, max(0.0, fee_buy))
     sell_fee = min(1.0, max(0.0, fee_sell))
 
-    # Quote -> base: buy base at the best ask, constrained by displayed quote depth.
+    # Quote -> base: consume all required quote across asks, not only level one.
     if source == quote and target == base:
-        if not asks:
+        acquired = _buy_base_with_quote(asks, amount)
+        if acquired is None:
             return None
-        price, qty = min(asks, key=lambda x: x[0])
-        if amount > price * qty * (1.0 + 1e-12):
-            return None
-        return (amount / price) * (1.0 - buy_fee) * (1.0 - slip)
+        return acquired * (1.0 - buy_fee) * (1.0 - slip)
 
-    # Base -> quote: sell base at the best bid, constrained by displayed base depth.
+    # Base -> quote: consume all required base across bids.
     if source == base and target == quote:
-        if not bids:
+        proceeds = _sell_base_for_quote(bids, amount)
+        if proceeds is None:
             return None
-        price, qty = max(bids, key=lambda x: x[0])
-        if amount > qty * (1.0 + 1e-12):
-            return None
-        return amount * price * (1.0 - sell_fee) * (1.0 - slip)
+        return proceeds * (1.0 - sell_fee) * (1.0 - slip)
     return None
 
 
