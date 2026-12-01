@@ -111,6 +111,11 @@ class ScannerTests(unittest.TestCase):
         self.assertFalse(_valid_orderbook(101.0, 100.0))
         self.assertTrue(_valid_orderbook(99.0, 100.0))
 
+    def test_implausibly_wide_books_are_rejected(self):
+        self.assertFalse(_valid_orderbook(1.09, 1640.0))
+        self.assertFalse(_valid_orderbook(330.05, 450.0))
+        self.assertTrue(_valid_orderbook(100.0, 119.9))
+
     def test_net_is_below_gross(self):
         self.assertLess(_net_pct(100,101),1.0)
 
