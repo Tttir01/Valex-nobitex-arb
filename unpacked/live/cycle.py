@@ -483,7 +483,9 @@ def execute_opportunity(opp:ArbitrageOpportunity,live:bool=False,
     sell_proceeds=sell.filled_quantity*sell.average_fill_price
     gross_pnl=sell_proceeds-buy_cost
     fees=buy_cost*FEE_BUY+sell_proceeds*FEE_SELL
-    net_pnl=gross_pnl-fees
+    slippage_cost=(buy_cost+sell_proceeds)*max(0.0,SLIPPAGE_BPS)/10000.0
+    transfer_cost=buy_cost*max(0.0,TRANSFER_COST)
+    net_pnl=gross_pnl-fees-slippage_cost-transfer_cost
     if not duplicate_pair:
         # Risk PnL is denominated in the quote asset (USDT for current symbols).
         risk.on_trade_opened()
@@ -492,7 +494,9 @@ def execute_opportunity(opp:ArbitrageOpportunity,live:bool=False,
             "symbol":opp.symbol,"buy_order_id":buy.order_id,"sell_order_id":sell.order_id,
             "quantity":quantity,"buy_price":buy.average_fill_price,
             "sell_price":sell.average_fill_price,
-            "gross_pnl_quote":gross_pnl,"fees_quote":fees,"paper_pnl_quote":net_pnl,
+            "gross_pnl_quote":gross_pnl,"fees_quote":fees,
+            "slippage_cost_quote":slippage_cost,"transfer_cost_quote":transfer_cost,
+            "paper_pnl_quote":net_pnl,
             "risk_daily_pnl_quote":risk.state.daily_pnl,
             "risk_trade_count":risk.state.trade_count,
             "estimated_net_profit_pct":opp.estimated_net_profit_pct,
