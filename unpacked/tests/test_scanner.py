@@ -34,6 +34,21 @@ class ScannerTests(unittest.TestCase):
         self.assertEqual(stamp,1796115660.0)
         self.assertTrue(mocked.call_args.args[0].full_url.endswith("/v1/trades?symbol=BTCUSDT"))
 
+    def test_wallex_market_constraints_expose_independent_stats_prices(self):
+        payload={"success":True,"result":{"symbols":{"XPLUSDT":{
+            "minNotional":"10","minQty":"1","quoteAsset":"USDT",
+            "stats":{"bidPrice":"0.0468","askPrice":"0.0473","lastPrice":"0.0470"}
+        }}}}
+        class Response:
+            def __enter__(self): return self
+            def __exit__(self,*args): return False
+            def read(self): return json.dumps(payload).encode()
+        with patch("live.exchanges.urlopen",return_value=Response()):
+            rules=WallexClient().get_market_constraints("XPLUSDT")
+        self.assertEqual(rules["stats_bid"],0.0468)
+        self.assertEqual(rules["stats_ask"],0.0473)
+        self.assertEqual(rules["stats_last"],0.0470)
+
     def test_wallex_bulk_orderbooks_parse_documented_result_map(self):
         payload = {"success": True, "result": {
             "BTCUSDT": {"bids": [["10", "2"]], "asks": [["11", "3"]]},
