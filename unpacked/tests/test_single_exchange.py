@@ -7,6 +7,7 @@ class SingleExchangeTriangleTests(unittest.TestCase):
     def test_split_market_uses_longest_quote_suffix(self):
         self.assertEqual(_split_market("BTCUSDT"), ("BTC", "USDT"))
         self.assertEqual(_split_market("BTCTMN"), ("BTC", "TMN"))
+        self.assertEqual(_split_market("BTCIRT"), ("BTC", "TMN"))
 
     def test_finds_profitable_three_market_toman_cycle(self):
         books = {
@@ -22,6 +23,20 @@ class SingleExchangeTriangleTests(unittest.TestCase):
         self.assertEqual(found[0].path, ("TMN", "USDT", "BTC", "TMN"))
         self.assertAlmostEqual(found[0].final_toman, 1100.0)
         self.assertAlmostEqual(found[0].net_profit_toman, 100.0)
+
+    def test_finds_reverse_direction_for_second_and_third_legs(self):
+        books = {
+            "BTCTMN": {"bids": [["900", "2"]], "asks": [["1000", "2"]]},
+            "BTCUSDT": {"bids": [["2", "2"]], "asks": [["2.1", "2"]]},
+            "USDTTMN": {"bids": [["600", "10"]], "asks": [["610", "10"]]},
+        }
+        found = find_toman_triangles(
+            "wallex", books, 1000, fee_buy=0, fee_sell=0,
+            slippage_bps=0, min_profit_pct=0.1
+        )
+        self.assertTrue(found)
+        self.assertEqual(found[0].path, ("TMN", "BTC", "USDT", "TMN"))
+        self.assertAlmostEqual(found[0].final_toman, 1200.0)
 
     def test_rejects_cycle_when_top_level_quantity_is_insufficient(self):
         books = {
