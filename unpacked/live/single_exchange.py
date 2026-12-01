@@ -1,11 +1,12 @@
-"""Single-exchange triangular arbitrage discovery (read-only, top-of-book conservative).
+"""Read-only single-exchange triangular arbitrage discovery.
 
-Only cycles that start and finish in TMN are emitted. No orders are placed.
+The scanner enumerates only connected three-market cycles that start and end
+in Toman. It uses executable top-of-book quantities conservatively; no orders
+are ever submitted from this module.
 """
 from __future__ import annotations
 
 from dataclasses import dataclass
-from itertools import permutations
 
 from live.cycle import _book_levels, _level_price_qty, _nobitex_rial_book_to_toman
 from config import FEE_BUY, FEE_SELL, MIN_PROFIT_PCT, SLIPPAGE_BPS
@@ -22,14 +23,20 @@ class Triangle:
     net_profit_pct: float
 
 
-_QUOTES = ("USDT", "TMN", "BTC", "ETH", "USDC", "BNB", "TRX", "XRP", "ADA", "DOGE", "TON", "SOL")
+_QUOTES = ("USDT", "TMN", "USDC", "BTC", "ETH", "BNB", "TRX", "XRP",
+           "ADA", "DOGE", "TON", "SOL", "DOT", "LTC", "BCH", "ETC",
+           "AVAX", "MATIC", "SHIB", "DAI", "IRT", "RLS")
 
 
 def _split_market(symbol: str) -> tuple[str, str] | None:
     value = str(symbol).upper().replace("-", "").replace("_", "")
     for quote in sorted(_QUOTES, key=len, reverse=True):
         if value.endswith(quote) and len(value) > len(quote):
-            return value[:-len(quote)], quote
+            base = value[:-len(quote)]
+            # Nobitex fiat aliases are normalized to TMN by its client.
+            if quote in ("IRT", "RLS"):
+                quote = "TMN"
+            return base, quote
     return None
 
 
@@ -41,27 +48,31 @@ def _levels(book: dict, side: str) -> list[tuple[float, float]]:
 def _convert(amount: float, source: str, target: str, market: str, book: dict,
              fee_buy: float, fee_sell: float, slippage_bps: float) -> float | None:
     pair = _split_market(market)
-    if pair is None:
+    if pair is None or amount <= 0 or not isinstance(book, dict):
         return None
     base, quote = pair
     bids, asks = _levels(book, "bids"), _levels(book, "asks")
-    slip = max(0.0, slippage_bps) / 10000.0
-    # Quote -> base: buy base against asks; use only the best ask quantity.
+    slip = min(1.0, max(0.0, slippage_bps) / 10000.0)
+    buy_fee = min(1.0, max(0.0, fee_buy))
+    sell_fee = min(1.0, max(0.0, fee_sell))
+
+    # Quote -> base: buy base at the best ask, constrained by displayed quote depth.
     if source == quote and target == base:
         if not asks:
             return None
         price, qty = min(asks, key=lambda x: x[0])
         if amount > price * qty * (1.0 + 1e-12):
             return None
-        return (amount / price) * (1.0 - max(0.0, fee_buy)) * (1.0 - slip)
-    # Base -> quote: sell base into bids; use only the best bid quantity.
+        return (amount / price) * (1.0 - buy_fee) * (1.0 - slip)
+
+    # Base -> quote: sell base at the best bid, constrained by displayed base depth.
     if source == base and target == quote:
         if not bids:
             return None
         price, qty = max(bids, key=lambda x: x[0])
         if amount > qty * (1.0 + 1e-12):
             return None
-        return amount * price * (1.0 - max(0.0, fee_sell)) * (1.0 - slip)
+        return amount * price * (1.0 - sell_fee) * (1.0 - slip)
     return None
 
 
@@ -70,50 +81,84 @@ def find_toman_triangles(exchange: str, books: dict[str, dict], start_toman: flo
                          slippage_bps: float = SLIPPAGE_BPS,
                          min_profit_pct: float = MIN_PROFIT_PCT,
                          max_results: int = 50) -> list[Triangle]:
-    """Enumerate 3-market cycles starting/ending in Toman with top-level depth limits."""
+    """Find connected 3-market cycles in O(V * degree²), not O(markets³)."""
     if start_toman <= 0:
         raise ValueError("start_toman must be positive")
-    parsed = {symbol: _split_market(symbol) for symbol in books}
-    markets = [s for s, pair in parsed.items() if pair and isinstance(books.get(s), dict)]
-    results: list[Triangle] = []
-    for first, second, third in permutations(markets, 3):
-        p1, p2, p3 = parsed[first], parsed[second], parsed[third]
-        if not p1 or not p2 or not p3 or p1[1] != "TMN":
+    if max_results <= 0:
+        return []
+
+    parsed: dict[str, tuple[str, str]] = {}
+    adjacency: dict[str, list[str]] = {}
+    for raw_symbol, book in books.items():
+        symbol = str(raw_symbol).upper().replace("-", "").replace("_", "")
+        pair = _split_market(symbol)
+        if pair and isinstance(book, dict):
+            parsed[symbol] = pair
+            base, quote = pair
+            adjacency.setdefault(base, []).append(symbol)
+            adjacency.setdefault(quote, []).append(symbol)
+
+    results: dict[tuple[tuple[str, ...], tuple[str, ...]], Triangle] = {}
+    # First leg is deliberately a Toman-quoted market: start with Toman and buy base.
+    for first in adjacency.get("TMN", []):
+        base1, quote1 = parsed[first]
+        if quote1 != "TMN" or base1 == "TMN":
             continue
-        asset1 = p1[0]
-        if asset1 == "TMN":
+        mid1 = _convert(start_toman, "TMN", base1, first, books[first],
+                        fee_buy, fee_sell, slippage_bps)
+        if mid1 is None:
             continue
-        mid = _convert(start_toman, "TMN", asset1, first, books[first],
-                       fee_buy, fee_sell, slippage_bps)
-        if mid is None:
-            continue
-        for asset2 in (p2[0], p2[1]):
-            if asset2 in ("TMN", asset1):
+
+        # Second market must connect base1 to a distinct intermediate asset.
+        for second in adjacency.get(base1, []):
+            if second == first:
                 continue
-            mid2 = _convert(mid, asset1, asset2, second, books[second],
+            base2, quote2 = parsed[second]
+            asset2 = quote2 if base2 == base1 else base2 if quote2 == base1 else None
+            if not asset2 or asset2 in ("TMN", base1):
+                continue
+            mid2 = _convert(mid1, base1, asset2, second, books[second],
                             fee_buy, fee_sell, slippage_bps)
             if mid2 is None:
                 continue
-            final = _convert(mid2, asset2, "TMN", third, books[third],
-                             fee_buy, fee_sell, slippage_bps)
-            if final is None:
-                continue
-            pct = (final / start_toman - 1.0) * 100.0
-            if pct >= min_profit_pct:
-                results.append(Triangle(exchange, ("TMN", asset1, asset2, "TMN"),
-                                         (first, second, third), start_toman, final,
-                                         final - start_toman, pct))
-    unique = {(item.path, item.markets): item for item in results}
-    return sorted(unique.values(), key=lambda x: x.net_profit_pct, reverse=True)[:max_results]
+
+            # Third market must connect the intermediate asset back to Toman.
+            for third in adjacency.get(asset2, []):
+                if third in (first, second):
+                    continue
+                pair3 = parsed[third]
+                if "TMN" not in pair3 or asset2 not in pair3:
+                    continue
+                final = _convert(mid2, asset2, "TMN", third, books[third],
+                                 fee_buy, fee_sell, slippage_bps)
+                if final is None:
+                    continue
+                pct = (final / start_toman - 1.0) * 100.0
+                if pct < min_profit_pct:
+                    continue
+                item = Triangle(
+                    exchange=exchange,
+                    path=("TMN", base1, asset2, "TMN"),
+                    markets=(first, second, third),
+                    start_toman=start_toman,
+                    final_toman=final,
+                    net_profit_toman=final - start_toman,
+                    net_profit_pct=pct,
+                )
+                results[(item.path, item.markets)] = item
+
+    return sorted(results.values(),
+                  key=lambda item: item.net_profit_pct, reverse=True)[:max_results]
 
 
 def scan_exchange_triangles(exchange: str, books: dict[str, dict], start_toman: float,
                             min_profit_pct: float = MIN_PROFIT_PCT) -> list[Triangle]:
-    """Normalize Nobitex Rial-denominated books, then scan one venue independently."""
+    """Normalize Nobitex Rial-denominated Toman books, then scan one venue."""
     normalized = books
     if exchange.lower() == "nobitex":
         normalized = {
-            symbol: (_nobitex_rial_book_to_toman(book) if symbol.upper().endswith("TMN") else book)
+            symbol: (_nobitex_rial_book_to_toman(book)
+                     if str(symbol).upper().endswith("TMN") else book)
             for symbol, book in books.items()
         }
     return find_toman_triangles(exchange, normalized, start_toman,
