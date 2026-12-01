@@ -38,9 +38,12 @@ def _fresh_nobitex(book: dict, now: float) -> bool:
 def run(amount_toman: float) -> list:
     now = time.time()
     reports = []
+    scan_successes = 0
+    scan_errors = []
     for name, client in (("wallex", WallexClient()), ("nobitex", NobitexClient())):
         try:
             books = client.get_all_depths()
+            scan_successes += 1
             if name == "nobitex":
                 books = {s: b for s, b in books.items() if _fresh_nobitex(b, now)}
             else:
@@ -73,6 +76,7 @@ def run(amount_toman: float) -> list:
                          item.net_profit_pct)
             reports.extend(found[:15])
         except Exception as exc:
+            scan_errors.append(f"{name}: {type(exc).__name__}")
             log.exception("SINGLE-EXCHANGE SCAN FAILED | venue=%s error=%s", name, type(exc).__name__)
 
     message = [
@@ -80,8 +84,12 @@ def run(amount_toman: float) -> list:
         f"سرمایه مبنا: {amount_toman:,.0f} تومان | حداقل سود خالص: {MIN_PROFIT_PCT:.3f}٪",
         "حالت: فقط خواندن بازار و محاسبه؛ هیچ سفارشی ثبت نشده است.",
     ]
-    if not reports:
-        message.append("در این اسکن چرخه سه‌مرحله‌ای تومانیِ واجد شرایط پیدا نشد.")
+    if not reports and scan_successes == 0:
+        message.append("خطا: دریافت داده از هیچ‌یک از دو صرافی موفق نبود؛ نتیجه این اجرا معتبر نیست.")
+    elif not reports:
+        message.append("در داده‌های دریافت‌شده چرخه سه‌مرحله‌ای تومانیِ واجد شرایط پیدا نشد.")
+    if scan_errors:
+        message.append("هشدار خطای دریافت داده: " + "؛ ".join(scan_errors))
     else:
         for i, item in enumerate(sorted(reports, key=lambda x: x.net_profit_pct, reverse=True)[:20], 1):
             message.append(
