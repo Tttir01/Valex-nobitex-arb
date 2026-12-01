@@ -77,9 +77,12 @@ def _top_of_book(depth:dict)->tuple[float,float]:
     return bid,ask
 
 
-def _valid_orderbook(bid:float,ask:float)->bool:
-    """Reject empty, locked, or crossed books; they are unsafe for arbitrage signals."""
-    return bid>0 and ask>0 and bid<ask
+def _valid_orderbook(bid:float,ask:float,max_spread_pct:float=20.0)->bool:
+    """Reject empty, locked, crossed, and implausibly wide books before depth analysis."""
+    if bid<=0 or ask<=0 or bid>=ask or max_spread_pct<=0:
+        return False
+    spread_pct=(ask-bid)/bid*100.0
+    return spread_pct<=max_spread_pct
 
 
 def _timestamp_epoch(value:Any)->float|None:
