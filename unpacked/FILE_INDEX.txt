@@ -22,6 +22,7 @@ unpacked/live/paper_ledger.py
 unpacked/live/risk (2).py
 unpacked/live/risk.py
 unpacked/live/run_live.py
+unpacked/live/single_exchange.py
 unpacked/live/telegram_notify.py
 unpacked/make-new-repo.sh
 unpacked/project-config.ini
@@ -40,3 +41,4 @@ unpacked/tests/test_paper_execution.py
 unpacked/tests/test_paper_ledger.py
 unpacked/tests/test_paper_risk.py
 unpacked/tests/test_scanner.py
+unpacked/tests/test_single_exchange.py
