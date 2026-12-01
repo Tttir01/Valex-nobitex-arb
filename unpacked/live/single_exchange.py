@@ -88,12 +88,14 @@ def find_toman_triangles(exchange: str, books: dict[str, dict], start_toman: flo
         return []
 
     parsed: dict[str, tuple[str, str]] = {}
+    normalized_books: dict[str, dict] = {}
     adjacency: dict[str, list[str]] = {}
     for raw_symbol, book in books.items():
         symbol = str(raw_symbol).upper().replace("-", "").replace("_", "")
         pair = _split_market(symbol)
         if pair and isinstance(book, dict):
             parsed[symbol] = pair
+            normalized_books[symbol] = book
             base, quote = pair
             adjacency.setdefault(base, []).append(symbol)
             adjacency.setdefault(quote, []).append(symbol)
@@ -104,7 +106,7 @@ def find_toman_triangles(exchange: str, books: dict[str, dict], start_toman: flo
         base1, quote1 = parsed[first]
         if quote1 != "TMN" or base1 == "TMN":
             continue
-        mid1 = _convert(start_toman, "TMN", base1, first, books[first],
+        mid1 = _convert(start_toman, "TMN", base1, first, normalized_books[first],
                         fee_buy, fee_sell, slippage_bps)
         if mid1 is None:
             continue
@@ -117,7 +119,7 @@ def find_toman_triangles(exchange: str, books: dict[str, dict], start_toman: flo
             asset2 = quote2 if base2 == base1 else base2 if quote2 == base1 else None
             if not asset2 or asset2 in ("TMN", base1):
                 continue
-            mid2 = _convert(mid1, base1, asset2, second, books[second],
+            mid2 = _convert(mid1, base1, asset2, second, normalized_books[second],
                             fee_buy, fee_sell, slippage_bps)
             if mid2 is None:
                 continue
@@ -129,7 +131,7 @@ def find_toman_triangles(exchange: str, books: dict[str, dict], start_toman: flo
                 pair3 = parsed[third]
                 if "TMN" not in pair3 or asset2 not in pair3:
                     continue
-                final = _convert(mid2, asset2, "TMN", third, books[third],
+                final = _convert(mid2, asset2, "TMN", third, normalized_books[third],
                                  fee_buy, fee_sell, slippage_bps)
                 if final is None:
                     continue
