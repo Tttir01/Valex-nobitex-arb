@@ -77,6 +77,24 @@ def _top_of_book(depth:dict)->tuple[float,float]:
     return bid,ask
 
 
+def _book_diagnostic(depth:Any,limit:int=3)->dict:
+    """Compact, public-data-only snapshot for diagnosing malformed order books."""
+    book=_unwrap_depth(depth)
+    def sample(side:str)->list:
+        raw=book.get(side) or book.get(side[:-1]) or []
+        if isinstance(raw,dict):
+            raw=[raw]
+        if not isinstance(raw,list):
+            return [str(raw)[:120]]
+        return [str(level)[:160] for level in raw[:limit]]
+    return {
+        "keys":sorted(str(k) for k in book.keys())[:30],
+        "lastUpdate":book.get("lastUpdate"),
+        "bids":sample("bids"),
+        "asks":sample("asks"),
+    }
+
+
 def _valid_orderbook(bid:float,ask:float,max_spread_pct:float=20.0)->bool:
     """Reject empty, locked, crossed, and implausibly wide books before depth analysis."""
     if bid<=0 or ask<=0 or bid>=ask or max_spread_pct<=0:
@@ -128,8 +146,11 @@ def _wallex_book_with_single_fallback(wallex:Any,symbol:str,bulk_book:dict,
             log.info("WALLEX SINGLE-BOOK RECOVERY %s reason=%s | bid=%.10g ask=%.10g",
                      symbol,reason,fresh_bid,fresh_ask)
             return refreshed,True
-        log.warning("WALLEX SINGLE-BOOK RECOVERY INVALID %s reason=%s | bid=%s ask=%s valid=%s",
-                    symbol,reason,fresh_bid,fresh_ask,_valid_orderbook(fresh_bid,fresh_ask))
+        log.warning(
+            "WALLEX SINGLE-BOOK RECOVERY INVALID %s reason=%s | bid=%s ask=%s valid=%s | bulk=%s | single=%s",
+            symbol,reason,fresh_bid,fresh_ask,_valid_orderbook(fresh_bid,fresh_ask),
+            _book_diagnostic(bulk_book),_book_diagnostic(refreshed),
+        )
     except Exception as exc:
         log.warning("WALLEX SINGLE-BOOK RECOVERY FAILED %s reason=%s: %s: %s",
                     symbol,reason,type(exc).__name__,str(exc)[:180])
