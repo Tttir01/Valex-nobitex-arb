@@ -236,6 +236,27 @@ class WallexClient:
             import json
             return json.loads(resp.read())
 
+    def get_all_depths(self) -> dict[str, dict]:
+        """Fetch all public Wallex order books in one request (GET /v2/depth/all)."""
+        import json
+        url = f"{self.base}/v2/depth/all"
+        req = Request(url, headers={"Accept": "application/json"})
+        with urlopen(req, timeout=HTTP_TIMEOUT) as resp:
+            payload = json.loads(resp.read())
+        if not isinstance(payload, dict) or payload.get("success") is not True:
+            raise RuntimeError("Wallex bulk orderbook response was not successful")
+        result = payload.get("result")
+        if not isinstance(result, dict):
+            raise RuntimeError("Wallex bulk orderbook response has no result map")
+        books = {}
+        for raw_symbol, book in result.items():
+            symbol = str(raw_symbol).upper().replace("-", "").replace("_", "")
+            if symbol and isinstance(book, dict):
+                books[symbol] = book
+        if not books:
+            raise RuntimeError("Wallex bulk orderbook response contained no books")
+        return books
+
     # ── private: place / cancel / status ──────────────────────────────────
 
     def place_order(self, side: str, symbol: str, price: float,
@@ -497,6 +518,35 @@ class NobitexClient:
                            "deposit_enabled": value.get("depositEnable", value.get("deposit_enable")) is True,
                            "withdraw_fee": fee, "withdraw_min": minimum})
         return result
+
+    def get_all_depths(self) -> dict[str, dict]:
+        """Fetch all public Nobitex order books in one request (GET /v3/orderbook/all).
+
+        Nobitex uses IRT tickers and Rial prices for fiat books. Keys are mapped
+        to the scanner's shared TMN labels; price conversion remains in cycle.py.
+        """
+        import json
+        url = f"{self.base}/v3/orderbook/all"
+        req = Request(url, headers={
+            "Accept": "application/json",
+            "User-Agent": "WallexNobitexArbitrageMonitor/1.0 (public-market-data; contact: repository-owner)",
+        })
+        with urlopen(req, timeout=HTTP_TIMEOUT) as resp:
+            payload = json.loads(resp.read())
+        if not isinstance(payload, dict) or payload.get("status") != "ok":
+            raise RuntimeError("Nobitex bulk orderbook response was not successful")
+        books = {}
+        for raw_symbol, book in payload.items():
+            if raw_symbol in ("status", "lastUpdate", "lastTradePrice") or not isinstance(book, dict):
+                continue
+            symbol = str(raw_symbol).upper().replace("-", "").replace("_", "")
+            if symbol.endswith("IRT"):
+                symbol = symbol[:-3] + "TMN"
+            if symbol and isinstance(book.get("bids"), list) and isinstance(book.get("asks"), list):
+                books[symbol] = book
+        if not books:
+            raise RuntimeError("Nobitex bulk orderbook response contained no books")
+        return books
 
     def get_depth(self, symbol: str) -> dict:
         # Official Nobitex public order book: GET /v3/orderbook/SYMBOL.
