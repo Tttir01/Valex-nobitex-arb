@@ -117,18 +117,19 @@ def _wallex_book_with_single_fallback(wallex:Any,symbol:str,bulk_book:dict,
                                       force_refresh:bool=False)->tuple[dict,bool]:
     """Refresh empty books, or suspicious books with an apparent cross-venue edge."""
     bid,ask=_top_of_book(bulk_book)
-    if bid>0 and ask>0 and not force_refresh:
+    if _valid_orderbook(bid,ask) and not force_refresh:
         return bulk_book,False
-    reason="suspicious spread" if force_refresh else "empty/one-sided"
+    reason=("suspicious spread" if force_refresh else
+            "invalid/wide spread" if bid>0 and ask>0 else "empty/one-sided")
     try:
         refreshed=wallex.get_depth(symbol)
         fresh_bid,fresh_ask=_top_of_book(refreshed)
-        if fresh_bid>0 and fresh_ask>0:
+        if _valid_orderbook(fresh_bid,fresh_ask):
             log.info("WALLEX SINGLE-BOOK RECOVERY %s reason=%s | bid=%.10g ask=%.10g",
                      symbol,reason,fresh_bid,fresh_ask)
             return refreshed,True
-        log.warning("WALLEX SINGLE-BOOK RECOVERY EMPTY %s reason=%s | bid=%s ask=%s",
-                    symbol,reason,fresh_bid,fresh_ask)
+        log.warning("WALLEX SINGLE-BOOK RECOVERY INVALID %s reason=%s | bid=%s ask=%s valid=%s",
+                    symbol,reason,fresh_bid,fresh_ask,_valid_orderbook(fresh_bid,fresh_ask))
     except Exception as exc:
         log.warning("WALLEX SINGLE-BOOK RECOVERY FAILED %s reason=%s: %s: %s",
                     symbol,reason,type(exc).__name__,str(exc)[:180])
