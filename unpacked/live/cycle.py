@@ -300,6 +300,9 @@ def scan_opportunities(wallex:WallexClient,nobitex:NobitexClient,
             log.warning("orderbook fetch failed for %s: %s",symbol,exc)
             continue
         if not _valid_orderbook(wb,wa) or not _valid_orderbook(nb,na):
+            if diagnostics is not None:
+                diagnostics.append({"symbol":symbol,"reason":"دفتر سفارش نامعتبر یا دارای اختلاف قیمت غیرعادی",
+                    "quote_currency":quote_currency})
             log.warning(
                 "INVALID ORDERBOOK %s; skipped fail-closed "
                 "(Wallex bid=%s ask=%s valid=%s; Nobitex bid=%s ask=%s valid=%s)",
@@ -315,6 +318,9 @@ def scan_opportunities(wallex:WallexClient,nobitex:NobitexClient,
         n_asks=_book_levels(n_depth,"asks") or _book_levels(n_depth,"ask")
         n_bids=_book_levels(n_depth,"bids") or _book_levels(n_depth,"bid")
         if not all((w_asks,w_bids,n_asks,n_bids)):
+            if diagnostics is not None:
+                diagnostics.append({"symbol":symbol,"reason":"عمق سفارش یا حجم قابل اتکا در پاسخ بازار موجود نیست",
+                    "quote_currency":quote_currency})
             log.warning("DEPTH %s unavailable: quantity fields missing; top-of-book only, not eligible for opportunity signal",symbol)
             continue
 
@@ -363,10 +369,18 @@ def scan_opportunities(wallex:WallexClient,nobitex:NobitexClient,
                             wallex_trade_age_cache[symbol]=trade_stamp
                         trade_age=time.time()-trade_stamp
                         if trade_age < -30 or trade_age > 300:
+                            if diagnostics is not None:
+                                diagnostics.append({"symbol":symbol,"reason":"فعالیت معاملاتی والکس قدیمی است",
+                                    "estimated_net_pct":net,"estimated_net_quote":net_quote,
+                                    "quote_currency":quote_currency,"age_seconds":trade_age})
                             log.warning("STALE WALLEX TRADE ACTIVITY %s; opportunity suppressed (age_seconds=%.1f estimated_net=%.4f%% net_quote=%.8g %s)",
                                         symbol,trade_age,net,net_quote,quote_currency)
                             continue
                     except Exception as freshness_exc:
+                        if diagnostics is not None:
+                            diagnostics.append({"symbol":symbol,"reason":"زمان آخرین معامله والکس قابل تأیید نیست",
+                                "estimated_net_pct":net,"estimated_net_quote":net_quote,
+                                "quote_currency":quote_currency})
                         log.warning("WALLEX TRADE FRESHNESS UNAVAILABLE %s; opportunity suppressed: %s",
                                     symbol,type(freshness_exc).__name__)
                         continue
