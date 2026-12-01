@@ -1,0 +1,44 @@
+name: Single-exchange triangular scan
+
+on:
+  workflow_dispatch:
+    inputs:
+      amount_toman:
+        description: "Starting capital in Toman"
+        required: true
+        default: "350000"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: single-exchange-triangular-scan
+  cancel-in-progress: false
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install runtime dependencies
+        working-directory: unpacked
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+      - name: Run read-only Wallex and Nobitex triangular scan
+        working-directory: unpacked
+        env:
+          PYTHONPATH: .
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          TRADE_AMOUNT_TOMAN: ${{ github.event.inputs.amount_toman }}
+          MIN_PROFIT_PCT: "0.30"
+          FEE_BUY: "0.0025"
+          FEE_SELL: "0.0025"
+          SLIPPAGE_BPS: "10"
+        run: |
+          python -m live.single_exchange_scan --amount-toman "${TRADE_AMOUNT_TOMAN}"
