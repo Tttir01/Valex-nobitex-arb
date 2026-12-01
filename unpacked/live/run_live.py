@@ -1,10 +1,13 @@
 """Safe dynamic scanner entry point. Real trading is deliberately blocked."""
 from __future__ import annotations
 import argparse
+import json
 import logging
 import os
 import signal
 import time
+from datetime import datetime, timezone
+from pathlib import Path
 
 from live.cycle import scan_opportunities, execute_opportunity, execute_fiat_paper_opportunity
 from live.exchanges import WallexClient, NobitexClient
@@ -25,6 +28,38 @@ logging.basicConfig(
 )
 log = logging.getLogger("live.run")
 _running = True
+
+
+def _initialize_paper_artifacts(risk: RiskManager) -> None:
+    """Create valid empty paper artifacts so every diagnostic run is downloadable."""
+    ledger_paths = (
+        os.getenv("PAPER_LEDGER_PATH", "data/paper-orders.json"),
+        os.getenv("FIAT_PAPER_LEDGER_PATH", "data/fiat-paper-orders.json"),
+    )
+    for raw_path in ledger_paths:
+        path = Path(raw_path)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        if not path.exists():
+            path.write_text(
+                json.dumps({"mode": "paper", "orders": []}, ensure_ascii=False, sort_keys=True) + "\\n",
+                encoding="utf-8",
+            )
+
+    # Persist the initialized USD/USDT risk state even when no paper fill occurs.
+    risk._save()
+
+    fiat_risk_path = Path(os.getenv("FIAT_PAPER_RISK_STATE_PATH", "data/fiat-paper-risk.json"))
+    fiat_risk_path.parent.mkdir(parents=True, exist_ok=True)
+    if not fiat_risk_path.exists():
+        today = datetime.now(timezone.utc).date().isoformat()
+        fiat_risk_path.write_text(
+            json.dumps({
+                "mode": "fiat-paper-risk", "day": today,
+                "daily_pnl_toman": 0.0, "trade_count": 0, "last_trade_ts": 0.0,
+                "recorded_execution_ids": [],
+            }, ensure_ascii=False, sort_keys=True) + "\\n",
+            encoding="utf-8",
+        )
 
 
 def _sig_handler(sig, frame):
@@ -70,6 +105,7 @@ def main():
         raise SystemExit(2)
 
     risk = RiskManager(MAX_DAILY_LOSS, MAX_CONCURRENT_ORDERS, COOLDOWN_SECONDS, STOP_ON_LOSS)
+    _initialize_paper_artifacts(risk)
     wallex, nobitex = WallexClient(), NobitexClient()
     if args.symbols.strip():
         symbols = sorted(set(s.strip().upper() for s in args.symbols.split(",") if s.strip()))
