@@ -9,6 +9,19 @@ class SingleExchangeTriangleTests(unittest.TestCase):
         self.assertEqual(_split_market("BTCTMN"), ("BTC", "TMN"))
         self.assertEqual(_split_market("BTCIRT"), ("BTC", "TMN"))
 
+    def test_normalizes_lowercase_market_keys_before_book_lookup(self):
+        books = {
+            "usdttmn": {"bids": [["99", "1000"]], "asks": [["100", "1000"]]},
+            "btcusdt": {"bids": [["10", "100"]], "asks": [["10", "100"]]},
+            "btctmn": {"bids": [["1100", "100"]], "asks": [["1110", "100"]]},
+        }
+        found = find_toman_triangles(
+            "wallex", books, 1000, fee_buy=0, fee_sell=0,
+            slippage_bps=0, min_profit_pct=0.1
+        )
+        self.assertTrue(found)
+        self.assertEqual(found[0].markets, ("USDTTMN", "BTCUSDT", "BTCTMN"))
+
     def test_finds_profitable_three_market_toman_cycle(self):
         books = {
             "USDTTMN": {"bids": [["99", "1000"]], "asks": [["100", "1000"]]},
