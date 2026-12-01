@@ -35,7 +35,7 @@ class SingleExchangeTriangleTests(unittest.TestCase):
         self.assertTrue(found)
         self.assertEqual(found[0].path, ("TMN", "USDT", "BTC", "TMN"))
         self.assertAlmostEqual(found[0].final_toman, 1089.1089108910892)
-        self.assertAlmostEqual(found[0].net_profit_toman, 100.0)
+        self.assertAlmostEqual(found[0].net_profit_toman, 89.1089108910892)
 
     def test_finds_reverse_direction_for_second_and_third_legs(self):
         books = {
