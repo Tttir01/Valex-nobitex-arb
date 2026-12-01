@@ -8,9 +8,32 @@ from live import opportunity_notify
 from live.exchanges import BitpinPublicClient, WallexClient, NobitexClient
 from live.cycle import (_top_of_book,_valid_orderbook,_net_pct,_net_profit_quote,ArbitrageOpportunity,execute_opportunity,execute_fiat_paper_opportunity,
                         _level_price_qty,_buy_for_quote,_sell_base,
-                        _nobitex_rial_book_to_toman,_book_levels,_wallex_book_with_single_fallback)
+                        _nobitex_rial_book_to_toman,_book_levels,_wallex_book_with_single_fallback,_timestamp_epoch,_timestamp_age_seconds)
 
 class ScannerTests(unittest.TestCase):
+    def test_timestamp_parser_accepts_milliseconds_and_iso8601(self):
+        self.assertEqual(_timestamp_epoch(1700000000000),1700000000.0)
+        self.assertEqual(_timestamp_epoch("2026-12-01T09:00:00Z"),1796115600.0)
+        self.assertIsNone(_timestamp_epoch("not-a-timestamp"))
+
+    def test_timestamp_age_detects_old_and_future_values(self):
+        self.assertEqual(_timestamp_age_seconds(1700000000,now=1700000180),180.0)
+        self.assertEqual(_timestamp_age_seconds(1700000300,now=1700000000),-300.0)
+
+    def test_wallex_recent_trade_timestamp_parsing(self):
+        payload={"success":True,"result":{"latestTrades":[
+            {"timestamp":"2026-12-01T09:00:00Z"},
+            {"timestamp":"2026-12-01T09:01:00Z"},
+        ]}}
+        class Response:
+            def __enter__(self): return self
+            def __exit__(self,*args): return False
+            def read(self): return json.dumps(payload).encode()
+        with patch("live.exchanges.urlopen",return_value=Response()) as mocked:
+            stamp=WallexClient().get_latest_trade_timestamp("BTCUSDT")
+        self.assertEqual(stamp,1796115660.0)
+        self.assertTrue(mocked.call_args.args[0].full_url.endswith("/v1/trades?symbol=BTCUSDT"))
+
     def test_wallex_bulk_orderbooks_parse_documented_result_map(self):
         payload = {"success": True, "result": {
             "BTCUSDT": {"bids": [["10", "2"]], "asks": [["11", "3"]]},
