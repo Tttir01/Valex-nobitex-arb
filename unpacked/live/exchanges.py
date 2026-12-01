@@ -304,13 +304,13 @@ class BitpinPublicClient:
     response time is deliberately not treated as quote freshness.
     """
 
-    BASE = "https://api.bitpin.ir"
+    BASE = "https://api.bitpin.org"
     MAX_AGE_SECONDS = 180
 
     def get_usdt_toman_rate(self) -> float:
         from datetime import datetime, timezone
 
-        url = f"{self.BASE}/v1/mkt/tickers/"
+        url = f"{self.BASE}/api/v1/mkt/tickers/"
         req = Request(url, headers={
             "Accept": "application/json",
             "User-Agent": "WallexNobitexArbitrageMonitor/1.0 (public-rate-fallback)",
