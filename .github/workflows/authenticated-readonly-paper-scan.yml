@@ -1,0 +1,74 @@
+name: Authenticated read-only paper scan (Wallex + Nobitex)
+# Manual diagnostic only. Reads balances/open orders, then may write to the local paper ledger.
+# No exchange order placement, cancellation, withdrawal, or transfer is possible.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: authenticated-readonly-paper-scan
+  cancel-in-progress: false
+
+jobs:
+  paper-scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          if [ -f unpacked/requirements.txt ]; then pip install -r unpacked/requirements.txt; fi
+
+      - name: Run authenticated read-only balance-gated paper scan
+        working-directory: unpacked
+        env:
+          PYTHONPATH: .
+          PAPER_MODE: "true"
+          PUBLIC_SCAN_ONLY: "false"
+          ENABLE_LIVE_TRADING: "false"
+          HTTP_TIMEOUT: "10"
+          WALLEX_API_KEY: ${{ secrets.WALLEX_API_KEY }}
+          WALLEX_SECRET: ${{ secrets.WALLEX_SECRET }}
+          NOBITEX_API_KEY: ${{ secrets.NOBITEX_API_KEY }}
+          NOBITEX_API_PRIVATE_KEY: ${{ secrets.NOBITEX_API_PRIVATE_KEY }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          TELEGRAM_ALERT_STATE: data/telegram-alert-history.json
+          PAPER_LEDGER_PATH: data/paper-orders.json
+          RISK_STATE_PATH: data/risk-state.json
+          FIAT_PAPER_LEDGER_PATH: data/fiat-paper-orders.json
+          FIAT_PAPER_RISK_STATE_PATH: data/fiat-paper-risk.json
+          FEE_BUY: "0.0025"
+          FEE_SELL: "0.0025"
+          SLIPPAGE_BPS: "10"
+          TRADE_AMOUNT_USDT: "12"
+          TRADE_AMOUNT_TOMAN: "350000"
+          MAX_DAILY_LOSS: "5"
+          MAX_DAILY_LOSS_TOMAN: "100000"
+          MAX_CONCURRENT_ORDERS: "1"
+          COOLDOWN_SECONDS: "30"
+          TELEGRAM_ALERT_COOLDOWN_SECONDS: "3600"
+        run: python -m live.run_live --once --all-common-markets --amount 12
+
+      - name: Upload paper-only diagnostic ledger
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: readonly-paper-scan-${{ github.run_id }}
+          path: |
+            unpacked/data/paper-orders.json
+            unpacked/data/risk-state.json
+            unpacked/data/fiat-paper-orders.json
+            unpacked/data/fiat-paper-risk.json
+          if-no-files-found: ignore
+          retention-days: 7
