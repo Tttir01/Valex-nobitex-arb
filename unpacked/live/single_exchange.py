@@ -6,10 +6,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from itertools import permutations
-from typing import Any
 
-from live.cycle import _book_levels, _level_price_qty, _nobitex_rial_book_to_toman, _unwrap_depth
-from config import FEE_BUY, FEE_SELL, MIN_PROFIT_PCT
+from live.cycle import _book_levels, _level_price_qty, _nobitex_rial_book_to_toman
+from config import FEE_BUY, FEE_SELL, MIN_PROFIT_PCT, SLIPPAGE_BPS
 
 
 @dataclass(frozen=True)
@@ -36,49 +35,42 @@ def _split_market(symbol: str) -> tuple[str, str] | None:
 
 def _levels(book: dict, side: str) -> list[tuple[float, float]]:
     raw = _book_levels(book, side) or _book_levels(book, side[:-1])
-    result = []
-    for item in raw:
-        price, qty = _level_price_qty(item)
-        if price > 0 and qty > 0:
-            result.append((price, qty))
-    return result
+    return [(p, q) for p, q in (_level_price_qty(x) for x in raw) if p > 0 and q > 0]
 
 
-def _convert(amount: float, source: str, target: str, market: str,
-             book: dict, fee_buy: float, fee_sell: float) -> float | None:
+def _convert(amount: float, source: str, target: str, market: str, book: dict,
+             fee_buy: float, fee_sell: float, slippage_bps: float) -> float | None:
     pair = _split_market(market)
     if pair is None:
         return None
     base, quote = pair
     bids, asks = _levels(book, "bids"), _levels(book, "asks")
-    # Quote -> base: buy base against asks. Use only top level; never extrapolate.
+    slip = max(0.0, slippage_bps) / 10000.0
+    # Quote -> base: buy base against asks; use only the best ask quantity.
     if source == quote and target == base:
         if not asks:
             return None
         price, qty = min(asks, key=lambda x: x[0])
-        spend = min(amount, price * qty)
-        if spend <= 0:
+        if amount > price * qty * (1.0 + 1e-12):
             return None
-        return (spend / price) * (1.0 - fee_buy) if spend >= amount * 0.999999 else None
-    # Base -> quote: sell base into bids.
+        return (amount / price) * (1.0 - max(0.0, fee_buy)) * (1.0 - slip)
+    # Base -> quote: sell base into bids; use only the best bid quantity.
     if source == base and target == quote:
         if not bids:
             return None
         price, qty = max(bids, key=lambda x: x[0])
         if amount > qty * (1.0 + 1e-12):
             return None
-        return amount * price * (1.0 - fee_sell)
+        return amount * price * (1.0 - max(0.0, fee_sell)) * (1.0 - slip)
     return None
 
 
 def find_toman_triangles(exchange: str, books: dict[str, dict], start_toman: float,
                          fee_buy: float = FEE_BUY, fee_sell: float = FEE_SELL,
+                         slippage_bps: float = SLIPPAGE_BPS,
                          min_profit_pct: float = MIN_PROFIT_PCT,
                          max_results: int = 50) -> list[Triangle]:
-    """Enumerate 3-market, 3-distinct-asset cycles beginning/ending in Toman.
-
-    Uses executable top-level quantities only and charges a fee on every leg.
-    """
+    """Enumerate 3-market cycles starting/ending in Toman with top-level depth limits."""
     if start_toman <= 0:
         raise ValueError("start_toman must be positive")
     parsed = {symbol: _split_market(symbol) for symbol in books}
@@ -86,24 +78,24 @@ def find_toman_triangles(exchange: str, books: dict[str, dict], start_toman: flo
     results: list[Triangle] = []
     for first, second, third in permutations(markets, 3):
         p1, p2, p3 = parsed[first], parsed[second], parsed[third]
-        assert p1 and p2 and p3
-        # First leg must convert TMN into a different asset.
-        if p1[1] != "TMN":
+        if not p1 or not p2 or not p3 or p1[1] != "TMN":
             continue
         asset1 = p1[0]
-        if asset1 in ("TMN",):
+        if asset1 == "TMN":
             continue
-        # Second leg must take asset1 to asset2.
+        mid = _convert(start_toman, "TMN", asset1, first, books[first],
+                       fee_buy, fee_sell, slippage_bps)
+        if mid is None:
+            continue
         for asset2 in (p2[0], p2[1]):
             if asset2 in ("TMN", asset1):
                 continue
-            mid = _convert(start_toman, "TMN", asset1, first, books[first], fee_buy, fee_sell)
-            if mid is None:
-                continue
-            mid2 = _convert(mid, asset1, asset2, second, books[second], fee_buy, fee_sell)
+            mid2 = _convert(mid, asset1, asset2, second, books[second],
+                            fee_buy, fee_sell, slippage_bps)
             if mid2 is None:
                 continue
-            final = _convert(mid2, asset2, "TMN", third, books[third], fee_buy, fee_sell)
+            final = _convert(mid2, asset2, "TMN", third, books[third],
+                             fee_buy, fee_sell, slippage_bps)
             if final is None:
                 continue
             pct = (final / start_toman - 1.0) * 100.0
@@ -111,11 +103,7 @@ def find_toman_triangles(exchange: str, books: dict[str, dict], start_toman: flo
                 results.append(Triangle(exchange, ("TMN", asset1, asset2, "TMN"),
                                          (first, second, third), start_toman, final,
                                          final - start_toman, pct))
-    # Deduplicate cycles independent of traversal's duplicate second-asset choice.
-    unique = {}
-    for item in results:
-        key = (item.path, item.markets)
-        unique[key] = item
+    unique = {(item.path, item.markets): item for item in results}
     return sorted(unique.values(), key=lambda x: x.net_profit_pct, reverse=True)[:max_results]
 
 
