@@ -8,6 +8,7 @@ on:
       - "unpacked/live/single_exchange.py"
       - "unpacked/live/single_exchange_scan.py"
       - "unpacked/live/cycle.py"
+      - "unpacked/tests/test_*.py"
       - "unpacked/live/exchanges.py"
       - "unpacked/config.py"
   schedule:
