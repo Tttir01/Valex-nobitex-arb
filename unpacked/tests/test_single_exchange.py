@@ -39,8 +39,8 @@ class SingleExchangeTriangleTests(unittest.TestCase):
 
     def test_finds_reverse_direction_for_second_and_third_legs(self):
         books = {
-            "BTCTMN": {"bids": [["900", "2"]], "asks": [["1000", "2"]]},
-            "BTCUSDT": {"bids": [["2", "2"]], "asks": [["2.1", "2"]]},
+            "BTCTMN": {"bids": [["1020", "2"]], "asks": [["1030", "2"]]},
+            "BTCUSDT": {"bids": [["2", "2"]], "asks": [["2.01", "2"]]},
             "USDTTMN": {"bids": [["600", "10"]], "asks": [["610", "10"]]},
         }
         found = find_toman_triangles(
@@ -49,7 +49,7 @@ class SingleExchangeTriangleTests(unittest.TestCase):
         )
         self.assertTrue(found)
         self.assertEqual(found[0].path, ("TMN", "BTC", "USDT", "TMN"))
-        self.assertAlmostEqual(found[0].final_toman, 1200.0)
+        self.assertAlmostEqual(found[0].final_toman, 1000 / 1030 * 2 * 600)
 
     def test_rejects_cycle_when_top_level_quantity_is_insufficient(self):
         books = {
