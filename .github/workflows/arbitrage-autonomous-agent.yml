@@ -3,8 +3,9 @@ name: Arbitrage autonomous audit agent (read-only + paper)
 on:
   workflow_dispatch:
   schedule:
-    # GitHub scheduled workflows use UTC; every 30 minutes.
-    - cron: "7,37 * * * *"
+    # GitHub scheduled workflows use UTC; run at 13, 28, 43 and 58 minutes
+    # to avoid the busiest top-of-hour scheduling window.
+    - cron: "13,28,43,58 * * * *"
 
 permissions:
   contents: read
