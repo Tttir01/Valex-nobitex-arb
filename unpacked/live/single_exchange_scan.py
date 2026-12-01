@@ -41,6 +41,7 @@ def run(amount_toman: float) -> list:
     reports = []
     scan_successes = 0
     scan_errors = []
+    fresh_counts = {}
     for name, client, account in (
         ("wallex", WallexClient(), WallexAccount()),
         ("nobitex", NobitexClient(), NobitexAccount()),
@@ -85,6 +86,7 @@ def run(amount_toman: float) -> list:
                         if stamp is not None:
                             eligible[symbol] = books[symbol]
                 books = eligible
+            fresh_counts[name] = len(books)
             found = scan_exchange_triangles(name, books, capital_toman, MIN_PROFIT_PCT)
             log.info("SINGLE-EXCHANGE TRIANGLES | venue=%s fresh_books=%d qualified=%d",
                      name, len(books), len(found))
@@ -104,6 +106,9 @@ def run(amount_toman: float) -> list:
         f"حداقل سود خالص: {MIN_PROFIT_PCT:.3f}٪",
         "حالت: فقط خواندن بازار و محاسبه؛ هیچ سفارشی ثبت نشده است.",
     ]
+    for venue in ("wallex", "nobitex"):
+        if venue in fresh_counts:
+            message.append(f"دفتر سفارش تازه {venue.upper()}: {fresh_counts[venue]} بازار")
     if not reports and scan_successes == 0:
         message.append("خطا: دریافت داده از هیچ‌یک از دو صرافی موفق نبود؛ نتیجه این اجرا معتبر نیست.")
     elif not reports and scan_errors:
