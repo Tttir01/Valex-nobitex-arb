@@ -125,7 +125,7 @@ def notify_opportunities(opportunities: Iterable[ArbitrageOpportunity], usdt_tom
             currency = str(row.get("quote_currency", ""))
             detail = ""
             if pct is not None and quote is not None:
-                detail = f" | برآورد قبل از رد: {float(pct):.3f}٪، {float(quote):,.0f} {currency}"
+                detail = f" | برآورد قبل از رد: {float(pct):.3f}٪، {float(quote):,.0f} " + ("تومان" if currency == "TOMAN" else currency)
                 if currency == "USDT" and usdt_toman_rate and usdt_toman_rate > 0:
                     detail += f" ≈ {float(quote) * usdt_toman_rate:,.0f} تومان"
             age = row.get("age_seconds")
