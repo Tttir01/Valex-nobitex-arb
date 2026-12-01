@@ -220,16 +220,29 @@ def main():
             )
             try:
                 from live.opportunity_notify import notify_opportunities
+                rate_source = "نوبیتکس"
                 try:
                     usdt_toman_rate = nobitex.get_usdt_toman_rate()
                 except Exception as rate_exc:
-                    usdt_toman_rate = None
                     http_status = getattr(rate_exc, "code", None)
                     log.warning(
-                        "USDT/Toman conversion rate unavailable: exception=%s http_status=%s",
+                        "Nobitex USDT/Toman rate unavailable; trying Bitpin public fallback: exception=%s http_status=%s",
                         type(rate_exc).__name__, http_status if http_status is not None else "n/a",
                     )
-                notify_opportunities(opportunities, usdt_toman_rate=usdt_toman_rate)
+                    try:
+                        from live.exchanges import BitpinPublicClient
+                        usdt_toman_rate = BitpinPublicClient().get_usdt_toman_rate()
+                        rate_source = "بیت‌پین (منبع جایگزین فقط‌خواندنی)"
+                        log.info("USDT/Toman conversion rate obtained from validated Bitpin public ticker")
+                    except Exception as fallback_exc:
+                        usdt_toman_rate = None
+                        log.warning(
+                            "USDT/Toman conversion rate unavailable from both sources: %s",
+                            type(fallback_exc).__name__,
+                        )
+                notify_opportunities(
+                    opportunities, usdt_toman_rate=usdt_toman_rate, rate_source=rate_source
+                )
             except Exception as exc:
                 log.warning("Opportunity notifier unavailable; scan continues: %s", type(exc).__name__)
         except Exception:
