@@ -146,11 +146,16 @@ def run(amount_toman: float) -> list:
             "و سودهایشان قابل جمع‌کردن نیست."
         )
         message.append("تمام ارقام صرفاً برآورد نظری‌اند؛ موجودی حساب و امکان اجرای سه سفارش تأیید نشده است.")
-    try:
-        send_message("\n".join(message))
-        log.info("SINGLE-EXCHANGE TELEGRAM REPORT SENT")
-    except Exception as exc:
-        log.warning("SINGLE-EXCHANGE TELEGRAM REPORT FAILED: %s", type(exc).__name__)
+    # Avoid sending an empty/no-error heartbeat every five minutes.
+    # Notify Telegram only for qualified opportunities or actionable scan errors.
+    if reports or scan_errors:
+        try:
+            send_message("\n".join(message))
+            log.info("SINGLE-EXCHANGE TELEGRAM REPORT SENT")
+        except Exception as exc:
+            log.warning("SINGLE-EXCHANGE TELEGRAM REPORT FAILED: %s", type(exc).__name__)
+    else:
+        log.info("SINGLE-EXCHANGE TELEGRAM REPORT SKIPPED | reason=no_opportunity_no_errors")
     return reports
 
 
