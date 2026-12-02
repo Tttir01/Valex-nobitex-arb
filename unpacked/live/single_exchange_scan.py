@@ -62,6 +62,12 @@ def run(amount_toman: float) -> list:
             now = time.time()
             if name == "nobitex":
                 raw_count = len(books)
+                samples = []
+                for symbol, book in list(books.items())[:5]:
+                    raw_stamp = book.get("lastUpdate") if isinstance(book, dict) else None
+                    samples.append(f"{symbol}:{type(raw_stamp).__name__}:{str(raw_stamp)[:48]}:fresh={_fresh_nobitex(book, now)}")
+                log.info("NOBITEX FRESHNESS DIAGNOSTIC | now=%.3f raw_books=%d samples=%s",
+                         now, raw_count, " ; ".join(samples))
                 books = {s: b for s, b in books.items() if _fresh_nobitex(b, now)}
                 if not books:
                     scan_errors.append(
