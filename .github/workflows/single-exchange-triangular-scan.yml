@@ -45,9 +45,9 @@ jobs:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           TRADE_AMOUNT_TOMAN: ${{ github.event.inputs.amount_toman || '350000' }}
-          MIN_PROFIT_PCT: "0.30"
+          MIN_PROFIT_PCT: "2.25"
           FEE_BUY: "0.0025"
           FEE_SELL: "0.0025"
-          SLIPPAGE_BPS: "10"
+          SLIPPAGE_BPS: "20"
         run: |
           python -m live.single_exchange_scan --amount-toman "${TRADE_AMOUNT_TOMAN}"
