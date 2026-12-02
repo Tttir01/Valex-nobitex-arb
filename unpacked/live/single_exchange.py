@@ -81,7 +81,7 @@ def _sell_base_for_quote(bids: list[tuple[float, float]], base_amount: float) ->
 def _normalize_asset(asset: str) -> str:
     """Normalize common exchange currency aliases before matching market legs."""
     value = str(asset).upper().strip()
-    return {"USD": "USDT", "IRT": "TMN", "RLS": "TMN"}.get(value, value)
+    return {"IRT": "TMN", "RLS": "TMN"}.get(value, value)
 
 
 def _convert(amount: float, source: str, target: str, market: str, book: dict,
