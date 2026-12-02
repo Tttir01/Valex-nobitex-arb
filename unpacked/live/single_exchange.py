@@ -78,8 +78,15 @@ def _sell_base_for_quote(bids: list[tuple[float, float]], base_amount: float) ->
     return None
 
 
+def _normalize_asset(asset: str) -> str:
+    """Normalize common exchange currency aliases before matching market legs."""
+    value = str(asset).upper().strip()
+    return {"USD": "USDT", "IRT": "TMN", "RLS": "TMN"}.get(value, value)
+
+
 def _convert(amount: float, source: str, target: str, market: str, book: dict,
              fee_buy: float, fee_sell: float, slippage_bps: float) -> float | None:
+    source, target = _normalize_asset(source), _normalize_asset(target)
     pair = _split_market(market)
     if pair is None or amount <= 0 or not isinstance(book, dict):
         return None
