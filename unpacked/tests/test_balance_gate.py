@@ -49,6 +49,7 @@ class BalanceGateTests(unittest.TestCase):
             ])
         self.assertEqual(count, 1)
         output = "\n".join(captured.output)
+        self.assertIn("unit=TMN raw_unit=RLS", output)
         self.assertIn("free=1000000", output)
         self.assertIn("locked=200000", output)
 
