@@ -44,9 +44,9 @@ class PaperExecutionIntegrationTests(unittest.TestCase):
             self.assertTrue(first["paper"])
             self.assertAlmostEqual(first["gross_pnl_quote"], 0.2, places=8)
             self.assertAlmostEqual(first["fees_quote"], 0.1005, places=8)
-            self.assertAlmostEqual(first["slippage_cost_quote"], 0.0402, places=8)
+            self.assertAlmostEqual(first["slippage_cost_quote"], 0.0804, places=8)
             self.assertAlmostEqual(first["transfer_cost_quote"], 0.0, places=8)
-            self.assertAlmostEqual(first["paper_pnl_quote"], 0.0593, places=8)
+            self.assertAlmostEqual(first["paper_pnl_quote"], 0.0191, places=8)
             self.assertFalse(first["duplicate"])
             self.assertTrue(second["duplicate"])
             self.assertEqual(risk.opened_count, 1)
@@ -96,9 +96,9 @@ class PaperExecutionIntegrationTests(unittest.TestCase):
             self.assertTrue(result["executed"])
             self.assertAlmostEqual(result["gross_pnl_toman"], 20.0, places=8)
             self.assertAlmostEqual(result["fees_toman"], 10.05, places=8)
-            self.assertAlmostEqual(result["slippage_cost_toman"], 4.02, places=8)
+            self.assertAlmostEqual(result["slippage_cost_toman"], 8.04, places=8)
             self.assertAlmostEqual(result["transfer_cost_toman"], 0.0, places=8)
-            self.assertAlmostEqual(result["paper_pnl_toman"], 5.93, places=8)
+            self.assertAlmostEqual(result["paper_pnl_toman"], 1.91, places=8)
 
     def test_live_request_is_blocked_without_ledger_write(self):
         with tempfile.TemporaryDirectory() as tmp:
