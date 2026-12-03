@@ -182,9 +182,9 @@ class ScannerTests(unittest.TestCase):
         self.assertLess(_net_pct(100,101),1.0)
 
     def test_net_quote_deducts_both_fees_and_slippage_on_both_legs(self):
-        # Defaults: 0.25% fee per side and 10 bps slippage per side.
+        # Defaults: 0.25% fee per side and 20 bps slippage per side.
         net = _net_profit_quote(100.0, 102.0)
-        expected = 2.0 - 0.25 - 0.255 - 0.202
+        expected = 2.0 - 0.25 - 0.255 - 0.404
         self.assertAlmostEqual(net, expected)
         self.assertAlmostEqual(_net_pct(100.0, 102.0), expected)
 
@@ -262,8 +262,8 @@ class ScannerTests(unittest.TestCase):
         self.assertTrue(first["executed"])
         self.assertEqual(first["gross_pnl_toman"],100000.0)
         self.assertGreater(first["fees_toman"],0)
-        self.assertEqual(first["slippage_cost_toman"],20100.0)
-        self.assertAlmostEqual(first["paper_pnl_toman"],29650.0)
+        self.assertEqual(first["slippage_cost_toman"],40200.0)
+        self.assertAlmostEqual(first["paper_pnl_toman"],9550.0)
         self.assertTrue(first["reconciliation"]["ok"])
         self.assertTrue(second["duplicate"])
         self.assertEqual(first["paper_pnl_toman"],second["paper_pnl_toman"])
