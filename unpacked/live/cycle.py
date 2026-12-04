@@ -370,6 +370,12 @@ def scan_opportunities(wallex:WallexClient,nobitex:NobitexClient,
                      (spent+proceeds)*max(0.0,SLIPPAGE_BPS)/10000.0,
                      spent*max(0.0,TRANSFER_COST),net,net_quote,MIN_PROFIT_PCT)
             if net>=MIN_PROFIT_PCT:
+                log.info(
+                    "MINIMUM ORDER PASSED %s | requested=%.4f %s "
+                    "Wallex_min=%.8g Nobitex_min=%.8g effective_min=%.8g",
+                    symbol, spent, quote_currency, minimums[0], minimums[1],
+                    required_minimum,
+                )
                 # Wallex order books have no per-book timestamp. Require a recent
                 # public trade as an activity/freshness proxy before emitting a signal.
                 get_trade_stamp=getattr(wallex,"get_latest_trade_timestamp",None)
