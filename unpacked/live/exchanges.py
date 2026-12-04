@@ -504,11 +504,27 @@ class NobitexClient:
         """Read public Nobitex /v2/options min-order limits (no API key)."""
         options = getattr(self, "_public_options_cache", None)
         if options is None:
+            # Public market metadata is shared by every symbol. Retry transient
+            # network timeouts before failing closed for the current scan cycle.
             url = f"{self.base}/v2/options"
             req = Request(url, headers={"Accept": "application/json"})
-            with urlopen(req, timeout=HTTP_TIMEOUT) as resp:
-                import json
-                options = json.loads(resp.read())
+            last_error = None
+            for attempt in range(3):
+                try:
+                    with urlopen(req, timeout=HTTP_TIMEOUT) as resp:
+                        import json
+                        options = json.loads(resp.read())
+                    last_error = None
+                    break
+                except (TimeoutError, OSError) as exc:
+                    last_error = exc
+                    if attempt < 2:
+                        time.sleep(0.5 * (attempt + 1))
+            if last_error is not None:
+                raise RuntimeError(
+                    f"Nobitex /v2/options unavailable after 3 attempts: "
+                    f"{type(last_error).__name__}"
+                ) from last_error
             if not isinstance(options, dict) or options.get("status") != "ok":
                 raise RuntimeError("Nobitex /v2/options response was not successful")
             self._public_options_cache = options
