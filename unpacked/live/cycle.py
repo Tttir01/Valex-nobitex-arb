@@ -259,6 +259,7 @@ def scan_opportunities(wallex:WallexClient,nobitex:NobitexClient,
                       type(exc).__name__, str(exc)[:240])
             return []
     wallex_trade_age_cache:dict[str,float]={}
+    wallex_live_depth_cache:dict[str,dict|None]={}
     for symbol in symbols:
         is_toman=symbol.upper().endswith("TMN")
         active_quote_amount=quote_amount_toman if is_toman else quote_amount
@@ -400,32 +401,93 @@ def scan_opportunities(wallex:WallexClient,nobitex:NobitexClient,
                     symbol, spent, quote_currency, minimums[0], minimums[1],
                     required_minimum,
                 )
-                # Wallex order books have no per-book timestamp. Require a recent
-                # public trade as an activity/freshness proxy before emitting a signal.
-                get_trade_stamp=getattr(wallex,"get_latest_trade_timestamp",None)
-                if callable(get_trade_stamp):
+                # REST depth has no server timestamp. Confirm candidate prices against
+                # a two-sided live Socket.IO snapshot before emitting any opportunity.
+                get_live_depth=getattr(wallex,"get_live_depth",None)
+                if callable(get_live_depth):
                     try:
-                        trade_stamp=wallex_trade_age_cache.get(symbol)
-                        if trade_stamp is None:
-                            trade_stamp=float(get_trade_stamp(symbol))
-                            wallex_trade_age_cache[symbol]=trade_stamp
-                        trade_age=time.time()-trade_stamp
-                        if trade_age < -30 or trade_age > 300:
-                            if diagnostics is not None:
-                                diagnostics.append({"symbol":symbol,"reason":"فعالیت معاملاتی والکس قدیمی است",
-                                    "estimated_net_pct":net,"estimated_net_quote":net_quote,
-                                    "quote_currency":quote_currency,"age_seconds":trade_age})
-                            log.warning("STALE WALLEX TRADE ACTIVITY %s; opportunity suppressed (age_seconds=%.1f estimated_net=%.4f%% net_quote=%.8g %s)",
-                                        symbol,trade_age,net,net_quote,quote_currency)
+                        if symbol not in wallex_live_depth_cache:
+                            wallex_live_depth_cache[symbol]=get_live_depth(symbol)
+                        live_depth=wallex_live_depth_cache[symbol]
+                        if not isinstance(live_depth,dict):
+                            raise RuntimeError("live depth snapshot unavailable")
+                        live_bid,live_ask=_top_of_book(live_depth)
+                        if not _valid_orderbook(live_bid,live_ask):
+                            raise RuntimeError("live depth snapshot is invalid")
+                        if not _wallex_stats_consistent(
+                            live_bid,live_ask,stats_bid,stats_ask
+                        ):
+                            raise RuntimeError("live depth disagrees with Wallex market stats")
+                        live_asks=_book_levels(live_depth,"asks")
+                        live_bids=_book_levels(live_depth,"bids")
+                        if not live_asks or not live_bids:
+                            raise RuntimeError("live depth snapshot has no usable quantities")
+                        confirmed_asks=live_asks if buy_ex=="wallex" else n_asks
+                        confirmed_bids=live_bids if sell_ex=="wallex" else n_bids
+                        confirmed_buy=_buy_for_quote(confirmed_asks,active_quote_amount)
+                        if confirmed_buy is None:
+                            raise RuntimeError("live depth has insufficient buy-side liquidity")
+                        confirmed_base,confirmed_spent=confirmed_buy
+                        if minimum_base_qty > 0 and confirmed_base + max(
+                            1e-12,minimum_base_qty*1e-9
+                        ) < minimum_base_qty:
+                            raise RuntimeError("live depth is below minimum base quantity")
+                        confirmed_proceeds=_sell_base(confirmed_bids,confirmed_base)
+                        if confirmed_proceeds is None:
+                            raise RuntimeError("live depth has insufficient sell-side liquidity")
+                        confirmed_buy_avg=confirmed_spent/confirmed_base
+                        confirmed_sell_avg=confirmed_proceeds/confirmed_base
+                        confirmed_net_quote=_net_profit_quote(
+                            confirmed_spent,confirmed_proceeds
+                        )
+                        confirmed_net=confirmed_net_quote/confirmed_spent*100.0
+                        if confirmed_net < MIN_PROFIT_PCT:
+                            log.info(
+                                "LIVE WALLEX DEPTH REJECTED %s buy=%s sell=%s "
+                                "confirmed_net=%.4f%% required=%.4f%%",
+                                symbol,buy_ex,sell_ex,confirmed_net,MIN_PROFIT_PCT
+                            )
                             continue
+                        buy_avg,sell_avg=confirmed_buy_avg,confirmed_sell_avg
+                        net_quote,net=confirmed_net_quote,confirmed_net
                     except Exception as freshness_exc:
                         if diagnostics is not None:
-                            diagnostics.append({"symbol":symbol,"reason":"زمان آخرین معامله والکس قابل تأیید نیست",
+                            diagnostics.append({"symbol":symbol,
+                                "reason":"دفتر زنده والکس قابل تأیید نیست",
                                 "estimated_net_pct":net,"estimated_net_quote":net_quote,
                                 "quote_currency":quote_currency})
-                        log.warning("WALLEX TRADE FRESHNESS UNAVAILABLE %s; opportunity suppressed: %s",
-                                    symbol,type(freshness_exc).__name__)
+                        log.warning(
+                            "WALLEX LIVE DEPTH UNAVAILABLE %s; opportunity suppressed: %s",
+                            symbol,type(freshness_exc).__name__
+                        )
                         continue
+                else:
+                    # Compatibility fallback for older adapters: require recent
+                    # public trade activity when no live-depth method is available.
+                    get_trade_stamp=getattr(wallex,"get_latest_trade_timestamp",None)
+                    if callable(get_trade_stamp):
+                        try:
+                            trade_stamp=wallex_trade_age_cache.get(symbol)
+                            if trade_stamp is None:
+                                trade_stamp=float(get_trade_stamp(symbol))
+                                wallex_trade_age_cache[symbol]=trade_stamp
+                            trade_age=time.time()-trade_stamp
+                            if trade_age < -30 or trade_age > 300:
+                                if diagnostics is not None:
+                                    diagnostics.append({"symbol":symbol,"reason":"فعالیت معاملاتی والکس قدیمی است",
+                                        "estimated_net_pct":net,"estimated_net_quote":net_quote,
+                                        "quote_currency":quote_currency,"age_seconds":trade_age})
+                                log.warning("STALE WALLEX TRADE ACTIVITY %s; opportunity suppressed (age_seconds=%.1f estimated_net=%.4f%% net_quote=%.8g %s)",
+                                            symbol,trade_age,net,net_quote,quote_currency)
+                                continue
+                        except Exception as freshness_exc:
+                            if diagnostics is not None:
+                                diagnostics.append({"symbol":symbol,"reason":"زمان آخرین معامله والکس قابل تأیید نیست",
+                                    "estimated_net_pct":net,"estimated_net_quote":net_quote,
+                                    "quote_currency":quote_currency})
+                            log.warning("WALLEX TRADE FRESHNESS UNAVAILABLE %s; opportunity suppressed: %s",
+                                        symbol,type(freshness_exc).__name__)
+                            continue
                 opportunities.append(ArbitrageOpportunity(
                     symbol=symbol,buy_exchange=buy_ex,sell_exchange=sell_ex,
                     buy_price=buy_avg,sell_price=sell_avg,estimated_net_profit_pct=net,
