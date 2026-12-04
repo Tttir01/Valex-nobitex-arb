@@ -68,14 +68,14 @@ jobs:
           FEE_BUY: "0.0025"
           FEE_SELL: "0.0025"
           SLIPPAGE_BPS: "20"
-          MIN_PROFIT_PCT: "2.25"
+          MIN_PROFIT_PCT: "2.0"                # 🔴 تغییر از 2.25 به 2.0
           TRANSFER_COST: "0.003"
           TRADE_AMOUNT_USDT: "12"
           TRADE_AMOUNT_TOMAN: "350000"
           MAX_DAILY_LOSS: "5"
-          MAX_DAILY_LOSS_TOMAN: "100000"
+          MAX_DAILY_LOSS_TOMAN: "50000"        # 🔴 کاهش از 100000 به 50000
           MAX_CONCURRENT_ORDERS: "1"
-          COOLDOWN_SECONDS: "30"
+          COOLDOWN_SECONDS: "60"               # 🔴 افزایش از 30 به 60
           TELEGRAM_ALERT_COOLDOWN_SECONDS: "3600"
         run: |
           set -o pipefail
@@ -96,7 +96,7 @@ jobs:
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           FEE_BUY: "0.0025"
           FEE_SELL: "0.0025"
-          MIN_PROFIT_PCT: "2.25"
+          MIN_PROFIT_PCT: "2.0"                # 🔴 تغییر از 2.25 به 2.0
           SLIPPAGE_BPS: "20"
           TRADE_AMOUNT_TOMAN: "350000"
         run: |
@@ -109,6 +109,9 @@ jobs:
           {
             echo "## Arbitrage LIVE trading agent"
             echo "- Mode: **LIVE TRADING (REAL ORDERS)**"
+            echo "- Min Profit Threshold: **2.0%** (was 2.25%)"
+            echo "- Max Daily Loss (Toman): **50,000** (was 100,000)"
+            echo "- Cooldown: **60s** (was 30s)"
             echo "- Single-exchange mode: triangular, Toman-start/Toman-finish"
             echo "- Live trading: **ENABLED**"
             echo "- ⚠️ Real orders may have been placed on Wallex/Nobitex."
