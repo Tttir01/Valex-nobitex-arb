@@ -456,9 +456,12 @@ def scan_opportunities(wallex:WallexClient,nobitex:NobitexClient,
                                 "reason":"دفتر زنده والکس قابل تأیید نیست",
                                 "estimated_net_pct":net,"estimated_net_quote":net_quote,
                                 "quote_currency":quote_currency})
+                        # Include the sanitized transport reason so CI logs can
+                        # distinguish DNS, TLS, handshake and subscription failures.
+                        reason = " ".join(str(freshness_exc).split())[:240]
                         log.warning(
-                            "WALLEX LIVE DEPTH UNAVAILABLE %s; opportunity suppressed: %s",
-                            symbol,type(freshness_exc).__name__
+                            "WALLEX LIVE DEPTH UNAVAILABLE %s; opportunity suppressed: %s: %s",
+                            symbol,type(freshness_exc).__name__,reason
                         )
                         continue
                 else:
