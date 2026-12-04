@@ -8,7 +8,7 @@ from live import opportunity_notify
 from live.exchanges import BitpinPublicClient, WallexClient, NobitexClient
 from live.cycle import (_top_of_book,_valid_orderbook,_net_pct,_net_profit_quote,ArbitrageOpportunity,execute_opportunity,execute_fiat_paper_opportunity,
                         _level_price_qty,_buy_for_quote,_sell_base,
-                        _nobitex_rial_book_to_toman,_book_levels,_wallex_book_with_single_fallback,_timestamp_epoch,_timestamp_age_seconds,_book_diagnostic)
+                        _nobitex_rial_book_to_toman,_book_levels,_wallex_book_with_single_fallback,_timestamp_epoch,_timestamp_age_seconds,_book_diagnostic,_wallex_stats_consistent)
 
 class ScannerTests(unittest.TestCase):
     def test_timestamp_parser_accepts_milliseconds_and_iso8601(self):
@@ -33,6 +33,12 @@ class ScannerTests(unittest.TestCase):
             stamp=WallexClient().get_latest_trade_timestamp("BTCUSDT")
         self.assertEqual(stamp,1796115660.0)
         self.assertTrue(mocked.call_args.args[0].full_url.endswith("/v1/trades?symbol=BTCUSDT"))
+
+    def test_wallex_stats_guard_rejects_material_price_divergence(self):
+        self.assertTrue(_wallex_stats_consistent(99.0,101.0,99.5,101.5))
+        self.assertFalse(_wallex_stats_consistent(99.0,130.0,99.5,101.5))
+        self.assertFalse(_wallex_stats_consistent(50.0,101.0,99.5,101.5))
+        self.assertTrue(_wallex_stats_consistent(99.0,101.0,None,None))
 
     def test_wallex_market_constraints_expose_independent_stats_prices(self):
         payload={"success":True,"result":{"symbols":{"XPLUSDT":{
