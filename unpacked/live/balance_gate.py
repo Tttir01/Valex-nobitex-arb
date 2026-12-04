@@ -158,7 +158,7 @@ def check_opportunity_balance(opp, wallex_balances: dict, nobitex_wallets: list,
         return False, f"unknown/invalid wallet data: sell-side {base} balance unavailable on {opp.sell_exchange}: {exc}"
     if base_free < required_base:
         return False, (
-            f"insufficient pre-funded {base} on {opp.sell_exchange}: "
+            f"insufficient {base} on {opp.sell_exchange} (pre-funded inventory): "
             f"free={base_free:.10f}, required≈{required_base:.10f}"
         )
     return True, (
