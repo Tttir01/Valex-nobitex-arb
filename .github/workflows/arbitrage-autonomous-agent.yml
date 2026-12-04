@@ -1,4 +1,4 @@
-name: Arbitrage autonomous LIVE trading agent
+name: Arbitrage autonomous READ-ONLY scanner
 
 on:
   workflow_dispatch:
@@ -22,7 +22,7 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  live-trade:
+  read-only-scan:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -45,16 +45,16 @@ jobs:
         env:
           PYTHONPATH: .
           PAPER_MODE: "true"
-          ENABLE_LIVE_TRADING: "true"
+          ENABLE_LIVE_TRADING: "false"
         run: |
           set -o pipefail
           python -m unittest discover -s tests -p "test_*.py" -v 2>&1 | tee ../agent-tests.log
 
-      - name: Run LIVE cross-exchange arbitrage
+      - name: Run READ-ONLY cross-exchange scan
         working-directory: unpacked
         env:
           PYTHONPATH: .
-          PAPER_MODE: "false"
+          PAPER_MODE: "true"
           PUBLIC_SCAN_ONLY: "false"
           ENABLE_LIVE_TRADING: "true"
           HTTP_TIMEOUT: "10"
@@ -68,7 +68,7 @@ jobs:
           FEE_BUY: "0.0025"
           FEE_SELL: "0.0025"
           SLIPPAGE_BPS: "20"
-          MIN_PROFIT_PCT: "1.5"                # 🔴 تغییر از 2.25 به 2.0
+          MIN_PROFIT_PCT: "2.25"
           TRANSFER_COST: "0.003"
           TRADE_AMOUNT_USDT: "12"
           TRADE_AMOUNT_TOMAN: "350000"
@@ -81,7 +81,7 @@ jobs:
           set -o pipefail
           python -m live.run_live --once --all-common-markets --amount 12 2>&1 | tee ../agent-scan.log
 
-      - name: Run LIVE single-exchange triangular arbitrage
+      - name: Run READ-ONLY single-exchange triangular scan
         working-directory: unpacked
         env:
           PYTHONPATH: .
@@ -96,7 +96,7 @@ jobs:
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           FEE_BUY: "0.0025"
           FEE_SELL: "0.0025"
-          MIN_PROFIT_PCT: "1.5"                # 🔴 تغییر از 2.25 به 2.0
+          MIN_PROFIT_PCT: "2.25"
           SLIPPAGE_BPS: "20"
           TRADE_AMOUNT_TOMAN: "350000"
         run: |
@@ -107,14 +107,14 @@ jobs:
         if: always()
         run: |
           {
-            echo "## Arbitrage LIVE trading agent"
-            echo "- Mode: **LIVE TRADING (REAL ORDERS)**"
-            echo "- Min Profit Threshold: **2.0%** (was 2.25%)"
-            echo "- Max Daily Loss (Toman): **50,000** (was 100,000)"
-            echo "- Cooldown: **60s** (was 30s)"
+            echo "## Arbitrage READ-ONLY scanner"
+            echo "- Mode: **READ-ONLY + PAPER SIMULATION**"
+            echo "- Min Profit Threshold: **2.25%**"
+            echo "- Live orders: **DISABLED**"
+            echo "- Paper mode: **ENABLED**"
             echo "- Single-exchange mode: triangular, Toman-start/Toman-finish"
-            echo "- Live trading: **ENABLED**"
-            echo "- ⚠️ Real orders may have been placed on Wallex/Nobitex."
+            echo "- Live trading: **DISABLED**"
+            echo "- No real orders are permitted by this workflow."
             echo "- Regression tests: see attached agent-tests.log"
             echo "- Cross-exchange scan: see attached agent-scan.log"
             echo "- Single-exchange scan: see attached single-exchange-scan.log"
@@ -124,7 +124,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: arbitrage-live-agent-${{ github.run_id }}
+          name: arbitrage-read-only-agent-${{ github.run_id }}
           path: |
             agent-tests.log
             agent-scan.log
