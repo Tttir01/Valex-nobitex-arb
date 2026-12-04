@@ -56,7 +56,7 @@ jobs:
           PYTHONPATH: .
           PAPER_MODE: "true"
           PUBLIC_SCAN_ONLY: "false"
-          ENABLE_LIVE_TRADING: "true"
+          ENABLE_LIVE_TRADING: "false"
           HTTP_TIMEOUT: "10"
           WALLEX_API_KEY: ${{ secrets.WALLEX_API_KEY }}
           NOBITEX_API_KEY: ${{ secrets.NOBITEX_API_KEY }}
@@ -85,9 +85,9 @@ jobs:
         working-directory: unpacked
         env:
           PYTHONPATH: .
-          PAPER_MODE: "false"
+          PAPER_MODE: "true"
           PUBLIC_SCAN_ONLY: "false"
-          ENABLE_LIVE_TRADING: "true"
+          ENABLE_LIVE_TRADING: "false"
           HTTP_TIMEOUT: "10"
           WALLEX_API_KEY: ${{ secrets.WALLEX_API_KEY }}
           NOBITEX_API_KEY: ${{ secrets.NOBITEX_API_KEY }}
