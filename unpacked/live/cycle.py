@@ -321,7 +321,7 @@ def scan_opportunities(wallex:WallexClient,nobitex:NobitexClient,
             if stats_bid and stats_ask and wb>0 and wa>0:
                 bid_gap=abs(wb-float(stats_bid))/float(stats_bid)*100.0
                 ask_gap=abs(wa-float(stats_ask))/float(stats_ask)*100.0
-                if max(bid_gap,ask_gap)>20.0:
+                if not _wallex_stats_consistent(wb,wa,stats_bid,stats_ask):
                     log.warning(
                         "WALLEX BOOK/MARKET-STATS DIVERGENCE %s | depth_bid=%.10g stats_bid=%.10g bid_gap=%.2f%% | depth_ask=%.10g stats_ask=%.10g ask_gap=%.2f%%",
                         symbol,wb,float(stats_bid),bid_gap,wa,float(stats_ask),ask_gap,
