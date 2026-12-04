@@ -24,6 +24,7 @@ class ScannerTests(unittest.TestCase):
         payload={"success":True,"result":{"latestTrades":[
             {"timestamp":"2026-12-01T09:00:00Z"},
             {"timestamp":"2026-12-01T09:01:00Z"},
+            {"timestamp":1796115720000},
         ]}}
         class Response:
             def __enter__(self): return self
@@ -31,7 +32,7 @@ class ScannerTests(unittest.TestCase):
             def read(self): return json.dumps(payload).encode()
         with patch("live.exchanges.urlopen",return_value=Response()) as mocked:
             stamp=WallexClient().get_latest_trade_timestamp("BTCUSDT")
-        self.assertEqual(stamp,1796115660.0)
+        self.assertEqual(stamp,1796115720.0)
         self.assertTrue(mocked.call_args.args[0].full_url.endswith("/v1/trades?symbol=BTCUSDT"))
 
     def test_wallex_stats_guard_rejects_material_price_divergence(self):
