@@ -1,8 +1,11 @@
 name: Authenticated read-only paper scan (Wallex + Nobitex)
-# Manual diagnostic only. Reads balances/open orders, then may write to the local paper ledger.
+# Read-only diagnostic. Trigger manually or when this workflow changes; reads balances/open orders only.
 # No exchange order placement, cancellation, withdrawal, or transfer is possible.
 on:
   workflow_dispatch:
+  push:
+    paths:
+      - ".github/workflows/authenticated-readonly-paper-scan.yml"
 
 permissions:
   contents: read
@@ -56,9 +59,9 @@ jobs:
           TRADE_AMOUNT_USDT: "12"
           TRADE_AMOUNT_TOMAN: "350000"
           MAX_DAILY_LOSS: "5"
-          MAX_DAILY_LOSS_TOMAN: "100000"
+          MAX_DAILY_LOSS_TOMAN: "50000"
           MAX_CONCURRENT_ORDERS: "1"
-          COOLDOWN_SECONDS: "30"
+          COOLDOWN_SECONDS: "60"
           TELEGRAM_ALERT_COOLDOWN_SECONDS: "3600"
         run: python -m live.run_live --once --all-common-markets --amount 12
 
