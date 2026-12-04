@@ -41,6 +41,34 @@ class ScannerTests(unittest.TestCase):
         self.assertFalse(_wallex_stats_consistent(50.0,101.0,99.5,101.5))
         self.assertTrue(_wallex_stats_consistent(99.0,101.0,None,None))
 
+    def test_wallex_live_depth_waits_for_both_socketio_sides(self):
+        class FakeSocket:
+            def __init__(self, **kwargs):
+                self.handlers = {}
+                self.connected = False
+            def on(self, event, handler):
+                self.handlers[event] = handler
+            def connect(self, url, **kwargs):
+                self.connected = True
+            def emit(self, event, payload):
+                channel = payload["channel"]
+                if channel.endswith("@buyDepth"):
+                    data = {"1": {"price": "99", "quantity": 2},
+                            "0": {"price": "100", "quantity": 1}}
+                else:
+                    data = {"0": {"price": "101", "quantity": 3}}
+                self.handlers["Broadcaster"](channel, data)
+            def disconnect(self):
+                self.connected = False
+
+        fake_module = type("FakeSocketIOModule", (), {"Client": FakeSocket})
+        with patch.dict("sys.modules", {"socketio": fake_module}):
+            depth = WallexClient().get_live_depth("btcusdt", timeout=0.1)
+        self.assertEqual(depth["_source"], "wallex_socketio_depth")
+        self.assertEqual(depth["bids"][0]["price"], "100")
+        self.assertEqual(depth["asks"][0]["price"], "101")
+        self.assertGreater(depth["_received_at"], 0)
+
     def test_wallex_market_constraints_expose_independent_stats_prices(self):
         payload={"success":True,"result":{"symbols":{"XPLUSDT":{
             "minNotional":"10","minQty":"1","quoteAsset":"USDT",
