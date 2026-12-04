@@ -319,6 +319,67 @@ class WallexClient:
             raise RuntimeError(f"Wallex recent-trades timestamps are invalid for {symbol}")
         return max(stamps)
 
+    def get_live_depth(self, symbol: str, timeout: float = 8.0) -> dict:
+        """Read a fresh two-sided order-book snapshot from Wallex Socket.IO depth channels.
+
+        REST depth responses contain no server-side update timestamp. The public
+        Socket.IO API publishes current buyDepth/sellDepth snapshots on subscribe;
+        both sides must arrive before this method returns.
+        """
+        import socketio
+
+        symbol = str(symbol).upper().strip()
+        if not symbol or timeout <= 0:
+            raise ValueError("symbol and positive timeout are required")
+
+        received: dict[str, list] = {}
+        ready = __import__("threading").Event()
+        socket = socketio.Client(
+            reconnection=False, logger=False, engineio_logger=False
+        )
+
+        def levels(data: object) -> list:
+            if isinstance(data, list):
+                return data
+            if isinstance(data, dict):
+                try:
+                    return [value for _, value in sorted(
+                        data.items(), key=lambda item: int(item[0])
+                    )]
+                except (TypeError, ValueError):
+                    return list(data.values())
+            return []
+
+        def on_broadcaster(channel: object, data: object) -> None:
+            name = str(channel).upper()
+            if name == f"{symbol}@BUYDEPTH":
+                received["bids"] = levels(data)
+            elif name == f"{symbol}@SELLDEPTH":
+                received["asks"] = levels(data)
+            if received.get("bids") and received.get("asks"):
+                ready.set()
+
+        socket.on("Broadcaster", on_broadcaster)
+        try:
+            socket.connect(
+                self.base, transports=["websocket"], wait_timeout=min(10.0, timeout)
+            )
+            socket.emit("subscribe", {"channel": f"{symbol}@buyDepth"})
+            socket.emit("subscribe", {"channel": f"{symbol}@sellDepth"})
+            if not ready.wait(timeout):
+                raise RuntimeError(
+                    f"Wallex live depth snapshot timed out for {symbol}"
+                )
+            return {
+                "bids": received["bids"],
+                "asks": received["asks"],
+                "_received_at": time.time(),
+                "_source": "wallex_socketio_depth",
+            }
+        finally:
+            if getattr(socket, "connected", False):
+                socket.disconnect()
+
     # ── private: place / cancel / status ──────────────────────────────────
 
     def place_order(self, side: str, symbol: str, price: float,
