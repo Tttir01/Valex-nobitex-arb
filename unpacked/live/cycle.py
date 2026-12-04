@@ -102,6 +102,24 @@ def _valid_orderbook(bid:float,ask:float,max_spread_pct:float=20.0)->bool:
     spread_pct=(ask-bid)/bid*100.0
     return spread_pct<=max_spread_pct
 
+def _wallex_stats_consistent(bid:float,ask:float,stats_bid:float|None,
+                             stats_ask:float|None,max_gap_pct:float=20.0)->bool:
+    """Fail closed when Wallex depth top prices materially disagree with market stats."""
+    if bid<=0 or ask<=0 or max_gap_pct<=0:
+        return False
+    for observed,reference in ((bid,stats_bid),(ask,stats_ask)):
+        if reference is None:
+            continue
+        try:
+            reference=float(reference)
+        except (TypeError,ValueError,OverflowError):
+            return False
+        if reference<=0:
+            return False
+        if abs(observed-reference)/reference*100.0>max_gap_pct:
+            return False
+    return True
+
 
 def _timestamp_epoch(value:Any)->float|None:
     """Parse Unix seconds/milliseconds or an ISO-8601 timestamp."""
@@ -308,6 +326,12 @@ def scan_opportunities(wallex:WallexClient,nobitex:NobitexClient,
                         "WALLEX BOOK/MARKET-STATS DIVERGENCE %s | depth_bid=%.10g stats_bid=%.10g bid_gap=%.2f%% | depth_ask=%.10g stats_ask=%.10g ask_gap=%.2f%%",
                         symbol,wb,float(stats_bid),bid_gap,wa,float(stats_ask),ask_gap,
                     )
+                    if diagnostics is not None:
+                        diagnostics.append({"symbol":symbol,
+                            "reason":"قیمت دفتر سفارش والکس با مرجع آمار بازار بیش از ۲۰٪ اختلاف دارد",
+                            "quote_currency":quote_currency})
+                    log.warning("WALLEX MARKET-STATS GUARD %s; skipped fail-closed",symbol)
+                    continue
         except Exception as exc:
             log.warning("orderbook fetch failed for %s: %s",symbol,exc)
             continue
