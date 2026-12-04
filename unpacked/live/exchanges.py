@@ -285,10 +285,31 @@ class WallexClient:
         stamps = []
         for trade in trades:
             raw = trade.get("timestamp") if isinstance(trade, dict) else None
+            if raw is None or isinstance(raw, bool):
+                continue
+            # Wallex responses may encode trade timestamps as ISO-8601 strings,
+            # Unix seconds, or Unix milliseconds. Normalize all to Unix seconds.
+            if isinstance(raw, (int, float)):
+                stamp = float(raw)
+                if stamp > 10_000_000_000:
+                    stamp /= 1000.0
+                if stamp > 0 and stamp == stamp and stamp not in (float("inf"), float("-inf")):
+                    stamps.append(stamp)
+                continue
             if not isinstance(raw, str) or not raw.strip():
                 continue
+            text = raw.strip()
             try:
-                parsed = datetime.fromisoformat(raw.strip().replace("Z", "+00:00"))
+                stamp = float(text)
+                if stamp > 10_000_000_000:
+                    stamp /= 1000.0
+                if stamp > 0 and stamp == stamp and stamp not in (float("inf"), float("-inf")):
+                    stamps.append(stamp)
+                continue
+            except ValueError:
+                pass
+            try:
+                parsed = datetime.fromisoformat(text.replace("Z", "+00:00"))
                 if parsed.tzinfo is None:
                     parsed = parsed.replace(tzinfo=timezone.utc)
                 stamps.append(parsed.timestamp())
