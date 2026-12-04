@@ -139,7 +139,7 @@ def check_opportunity_balance(opp, wallex_balances: dict, nobitex_wallets: list,
     try:
         quote_free = free_balance(opp.buy_exchange, buy_data, quote)
     except (BalanceDataError, KeyError, TypeError, ValueError) as exc:
-        return False, f"buy-side {quote} balance unavailable on {opp.buy_exchange}: {exc}"
+        return False, f"unknown/invalid wallet data: buy-side {quote} balance unavailable on {opp.buy_exchange}: {exc}"
     if quote_free < required_quote:
         return False, (
             f"insufficient {quote} on {opp.buy_exchange}: "
@@ -151,11 +151,11 @@ def check_opportunity_balance(opp, wallex_balances: dict, nobitex_wallets: list,
     except (BalanceDataError, KeyError, TypeError, ValueError) as exc:
         if "missing" in str(exc).lower():
             return False, (
-                f"missing pre-funded base asset {base} on {opp.sell_exchange}: "
+                f"unknown/invalid wallet data: missing pre-funded base asset {base} on {opp.sell_exchange}: "
                 f"free=0, required≈{required_base:.10f}; "
                 "cross-exchange arbitrage needs base inventory on the sell venue"
             )
-        return False, f"sell-side {base} balance unavailable on {opp.sell_exchange}: {exc}"
+        return False, f"unknown/invalid wallet data: sell-side {base} balance unavailable on {opp.sell_exchange}: {exc}"
     if base_free < required_base:
         return False, (
             f"insufficient pre-funded {base} on {opp.sell_exchange}: "
