@@ -12,7 +12,7 @@ on:
       - "unpacked/live/exchanges.py"
       - "unpacked/config.py"
   schedule:
-    - cron: "13,28,43,58 * * * *"
+    - cron: "14,29,44,59 * * * *"
 
 permissions:
   contents: read
