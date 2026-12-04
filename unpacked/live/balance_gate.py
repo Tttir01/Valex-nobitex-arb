@@ -123,7 +123,7 @@ def log_balance_snapshot(exchange: str, balances) -> int:
 
 def check_opportunity_balance(opp, wallex_balances: dict, nobitex_wallets: list,
                               quote_amount: float) -> tuple[bool, str]:
-    """Require buy-side quote and sell-side base balances on their own accounts."""
+    """Require quote funds on the buy venue and pre-funded base on the sell venue."""
     if quote_amount <= 0 or opp.buy_price <= 0:
         return False, "invalid trade sizing"
     suffix = "TMN" if str(opp.symbol).upper().endswith("TMN") else "USDT"
@@ -133,15 +133,36 @@ def check_opportunity_balance(opp, wallex_balances: dict, nobitex_wallets: list,
     quote = "TMN" if suffix == "TMN" else "USDT"
     buy_data = wallex_balances if opp.buy_exchange == "wallex" else nobitex_wallets
     sell_data = wallex_balances if opp.sell_exchange == "wallex" else nobitex_wallets
+    required_quote = Decimal(str(quote_amount)) * (Decimal("1") + Decimal(str(FEE_BUY)))
+    required_base = Decimal(str(quote_amount)) / Decimal(str(opp.buy_price))
+
     try:
         quote_free = free_balance(opp.buy_exchange, buy_data, quote)
-        base_free = free_balance(opp.sell_exchange, sell_data, base)
-        required_quote = Decimal(str(quote_amount)) * (Decimal("1") + Decimal(str(FEE_BUY)))
-        required_base = Decimal(str(quote_amount)) / Decimal(str(opp.buy_price))
     except (BalanceDataError, KeyError, TypeError, ValueError) as exc:
-        return False, f"unknown/invalid wallet data: {exc}"
+        return False, f"buy-side {quote} balance unavailable on {opp.buy_exchange}: {exc}"
     if quote_free < required_quote:
-        return False, f"insufficient {quote} on {opp.buy_exchange}"
+        return False, (
+            f"insufficient {quote} on {opp.buy_exchange}: "
+            f"free={quote_free:.8f}, required={required_quote:.8f}"
+        )
+
+    try:
+        base_free = free_balance(opp.sell_exchange, sell_data, base)
+    except (BalanceDataError, KeyError, TypeError, ValueError) as exc:
+        if "missing" in str(exc).lower():
+            return False, (
+                f"missing pre-funded base asset {base} on {opp.sell_exchange}: "
+                f"free=0, required≈{required_base:.10f}; "
+                "cross-exchange arbitrage needs base inventory on the sell venue"
+            )
+        return False, f"sell-side {base} balance unavailable on {opp.sell_exchange}: {exc}"
     if base_free < required_base:
-        return False, f"insufficient {base} on {opp.sell_exchange}"
-    return True, "free balances sufficient on both separate accounts"
+        return False, (
+            f"insufficient pre-funded {base} on {opp.sell_exchange}: "
+            f"free={base_free:.10f}, required≈{required_base:.10f}"
+        )
+    return True, (
+        f"free balances sufficient: {quote}={quote_free:.8f}/{required_quote:.8f} "
+        f"on {opp.buy_exchange}; {base}={base_free:.10f}/{required_base:.10f} "
+        f"on {opp.sell_exchange}"
+    )
