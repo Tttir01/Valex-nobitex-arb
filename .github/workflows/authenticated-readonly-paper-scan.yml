@@ -32,6 +32,23 @@ jobs:
           python -m pip install --upgrade pip
           if [ -f unpacked/requirements.txt ]; then pip install -r unpacked/requirements.txt; fi
 
+      - name: Smoke-test Wallex public Socket.IO depth (read-only)
+        working-directory: unpacked
+        env:
+          PYTHONPATH: .
+        run: |
+          python - <<'PY'
+          from live.exchanges import WallexClient
+
+          symbol = "BTCUSDT"
+          book = WallexClient().get_live_depth(symbol, timeout=12.0)
+          bids = book.get("bids") or []
+          asks = book.get("asks") or []
+          if not bids or not asks:
+              raise SystemExit("WALLEX_SOCKETIO_SMOKE_FAIL: one side is empty")
+          print(f"WALLEX_SOCKETIO_SMOKE_PASS symbol={symbol} bids={len(bids)} asks={len(asks)} source={book.get('_source')}")
+          PY
+
       - name: Run authenticated read-only balance-gated paper scan
         working-directory: unpacked
         env:
