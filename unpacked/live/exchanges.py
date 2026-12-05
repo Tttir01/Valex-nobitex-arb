@@ -361,9 +361,9 @@ class WallexClient:
 
         socket.on("Broadcaster", on_broadcaster)
         try:
-            socket.connect(
-                self.base, transports=["websocket"], wait_timeout=min(10.0, timeout)
-            )
+            # python-socketio 4.x (Socket.IO protocol v2) does not accept
+            # wait_timeout; connect() blocks until the Engine.IO handshake completes.
+            socket.connect(self.base, transports=["websocket"])
             socket.emit("subscribe", {"channel": f"{symbol}@buyDepth"})
             socket.emit("subscribe", {"channel": f"{symbol}@sellDepth"})
             if not ready.wait(timeout):
