@@ -38,6 +38,7 @@ jobs:
         working-directory: unpacked
         env:
           PYTHONPATH: .
+          WALLEX_SOCKETIO_DEBUG: "true"
         run: |
           python - <<'PY'
           from live.exchanges import WallexClient
