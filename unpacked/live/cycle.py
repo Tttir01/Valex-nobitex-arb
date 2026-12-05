@@ -402,7 +402,7 @@ def scan_opportunities(wallex:WallexClient,nobitex:NobitexClient,
                     required_minimum,
                 )
                 # REST depth has no server timestamp. Confirm candidate prices against
-                # a two-sided live Socket.IO snapshot before emitting any opportunity.
+                # a two-sided live raw WebSocket snapshot before emitting any opportunity.
                 get_live_depth=getattr(wallex,"get_live_depth",None)
                 if callable(get_live_depth):
                     try:
