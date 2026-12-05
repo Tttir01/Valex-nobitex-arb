@@ -1,4 +1,4 @@
 # Runtime dependency for Nobitex Ed25519 read-only authentication
 cryptography>=41.0,<47.0
-# Wallex documents Socket.IO JS client 2.5.x; use Socket.IO protocol v2 / Engine.IO v3.
-python-socketio[client]>=4.6,<5
+# Wallex public raw WebSocket depth stream (wss://api.wallex.ir/ws)
+websocket-client>=1.8,<2
