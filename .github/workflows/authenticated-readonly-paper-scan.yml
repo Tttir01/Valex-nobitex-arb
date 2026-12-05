@@ -6,6 +6,8 @@ on:
   push:
     paths:
       - ".github/workflows/authenticated-readonly-paper-scan.yml"
+      - "unpacked/live/exchanges.py"
+      - "unpacked/requirements.txt"
 
 permissions:
   contents: read
