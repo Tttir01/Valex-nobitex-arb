@@ -334,8 +334,9 @@ class WallexClient:
 
         received: dict[str, list] = {}
         ready = __import__("threading").Event()
+        debug_socket = os.getenv("WALLEX_SOCKETIO_DEBUG", "false").lower() == "true"
         socket = socketio.Client(
-            reconnection=False, logger=False, engineio_logger=False
+            reconnection=False, logger=debug_socket, engineio_logger=debug_socket
         )
 
         def levels(data: object) -> list:
