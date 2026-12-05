@@ -34,27 +34,59 @@ jobs:
           python -m pip install --upgrade pip
           if [ -f unpacked/requirements.txt ]; then pip install -r unpacked/requirements.txt; fi
 
-      - name: Smoke-test Wallex public Socket.IO depth (read-only)
+      - name: Smoke-test Wallex public WebSocket depth (read-only)
         working-directory: unpacked
         env:
           PYTHONPATH: .
-          WALLEX_SOCKETIO_DEBUG: "true"
         run: |
           python - <<'PY'
+          import json
+          import threading
           import websocket
 
-          base = "wss://api.wallex.ir/socket.io/?transport=websocket&EIO={}"
-          for eio in (3, 4):
-              ws = None
+          received = set()
+          failures = []
+          ready = threading.Event()
+
+          def on_open(ws):
+              ws.send(json.dumps(["subscribe", {"channel": "BTCUSDT@buyDepth"}]))
+              ws.send(json.dumps(["subscribe", {"channel": "BTCUSDT@sellDepth"}]))
+
+          def on_message(ws, message):
               try:
-                  ws = websocket.create_connection(base.format(eio), timeout=8)
-                  first = ws.recv()
-                  print(f"WALLEX_RAW_WS_EIO{eio}_PASS first_packet={str(first)[:160]}")
+                  packet = json.loads(message)
+                  if isinstance(packet, list) and packet:
+                      channel = str(packet[0]).upper()
+                      if channel in ("BTCUSDT@BUYDEPTH", "BTCUSDT@SELLDEPTH") and len(packet) > 1 and packet[1]:
+                          received.add(channel)
+                          print(f"WALLEX_DEPTH_EVENT {channel} levels={len(packet[1])}")
+                          if len(received) == 2:
+                              ready.set()
               except Exception as exc:
-                  print(f"WALLEX_RAW_WS_EIO{eio}_FAIL {type(exc).__name__}: {str(exc)[:240]}")
-              finally:
-                  if ws is not None:
-                      ws.close()
+                  failures.append(f"parse {type(exc).__name__}: {exc}")
+
+          def on_error(ws, error):
+              failures.append(f"{type(error).__name__}: {str(error)[:240]}")
+              ready.set()
+
+          app = websocket.WebSocketApp(
+              "wss://api.wallex.ir/ws",
+              on_open=on_open,
+              on_message=on_message,
+              on_error=on_error,
+          )
+          worker = threading.Thread(
+              target=app.run_forever,
+              kwargs={"ping_interval": 20, "ping_timeout": 10},
+              daemon=True,
+          )
+          worker.start()
+          ready.wait(12)
+          app.close()
+          worker.join(2)
+          if received != {"BTCUSDT@BUYDEPTH", "BTCUSDT@SELLDEPTH"}:
+              raise SystemExit(f"WALLEX_DEPTH_SMOKE_FAIL received={sorted(received)} errors={failures[-3:]}")
+          print("WALLEX_DEPTH_SMOKE_PASS both buyDepth and sellDepth events received")
           PY
 
       - name: Run authenticated read-only balance-gated paper scan
