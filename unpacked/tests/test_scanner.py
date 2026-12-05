@@ -41,30 +41,33 @@ class ScannerTests(unittest.TestCase):
         self.assertFalse(_wallex_stats_consistent(50.0,101.0,99.5,101.5))
         self.assertTrue(_wallex_stats_consistent(99.0,101.0,None,None))
 
-    def test_wallex_live_depth_waits_for_both_socketio_sides(self):
-        class FakeSocket:
-            def __init__(self, **kwargs):
-                self.handlers = {}
-                self.connected = False
-            def on(self, event, handler):
-                self.handlers[event] = handler
-            def connect(self, url, **kwargs):
-                self.connected = True
-            def emit(self, event, payload):
-                channel = payload["channel"]
-                if channel.endswith("@buyDepth"):
-                    data = {"1": {"price": "99", "quantity": 2},
-                            "0": {"price": "100", "quantity": 1}}
-                else:
-                    data = {"0": {"price": "101", "quantity": 3}}
-                self.handlers["Broadcaster"](channel, data)
-            def disconnect(self):
-                self.connected = False
+    def test_wallex_live_depth_waits_for_both_websocket_sides(self):
+        class FakeWebSocketApp:
+            def __init__(self, url, on_open, on_message, on_error):
+                self.url = url
+                self.on_open = on_open
+                self.on_message = on_message
+                self.on_error = on_error
+                self.sent = []
+            def send(self, message):
+                self.sent.append(json.loads(message))
+            def run_forever(self, **kwargs):
+                self.on_open(self)
+                self.on_message(self, json.dumps([
+                    "BTCUSDT@buyDepth",
+                    [{"price": "100", "quantity": "1"}]
+                ]))
+                self.on_message(self, json.dumps([
+                    "BTCUSDT@sellDepth",
+                    [{"price": "101", "quantity": "2"}]
+                ]))
+            def close(self):
+                pass
 
-        fake_module = type("FakeSocketIOModule", (), {"Client": FakeSocket})
-        with patch.dict("sys.modules", {"socketio": fake_module}):
+        fake_module = type("FakeWebSocketModule", (), {"WebSocketApp": FakeWebSocketApp})
+        with patch.dict("sys.modules", {"websocket": fake_module}):
             depth = WallexClient().get_live_depth("btcusdt", timeout=0.1)
-        self.assertEqual(depth["_source"], "wallex_socketio_depth")
+        self.assertEqual(depth["_source"], "wallex_websocket_depth")
         self.assertEqual(depth["bids"][0]["price"], "100")
         self.assertEqual(depth["asks"][0]["price"], "101")
         self.assertGreater(depth["_received_at"], 0)
