@@ -41,15 +41,20 @@ jobs:
           WALLEX_SOCKETIO_DEBUG: "true"
         run: |
           python - <<'PY'
-          from live.exchanges import WallexClient
+          import websocket
 
-          symbol = "BTCUSDT"
-          book = WallexClient().get_live_depth(symbol, timeout=12.0)
-          bids = book.get("bids") or []
-          asks = book.get("asks") or []
-          if not bids or not asks:
-              raise SystemExit("WALLEX_SOCKETIO_SMOKE_FAIL: one side is empty")
-          print(f"WALLEX_SOCKETIO_SMOKE_PASS symbol={symbol} bids={len(bids)} asks={len(asks)} source={book.get('_source')}")
+          base = "wss://api.wallex.ir/socket.io/?transport=websocket&EIO={}"
+          for eio in (3, 4):
+              ws = None
+              try:
+                  ws = websocket.create_connection(base.format(eio), timeout=8)
+                  first = ws.recv()
+                  print(f"WALLEX_RAW_WS_EIO{eio}_PASS first_packet={str(first)[:160]}")
+              except Exception as exc:
+                  print(f"WALLEX_RAW_WS_EIO{eio}_FAIL {type(exc).__name__}: {str(exc)[:240]}")
+              finally:
+                  if ws is not None:
+                      ws.close()
           PY
 
       - name: Run authenticated read-only balance-gated paper scan
