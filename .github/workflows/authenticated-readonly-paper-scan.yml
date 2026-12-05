@@ -34,6 +34,12 @@ jobs:
           python -m pip install --upgrade pip
           if [ -f unpacked/requirements.txt ]; then pip install -r unpacked/requirements.txt; fi
 
+      - name: Run offline regression tests
+        working-directory: unpacked
+        env:
+          PYTHONPATH: .
+        run: python -m unittest discover -s tests -v
+
       - name: Smoke-test Wallex public WebSocket depth (read-only)
         working-directory: unpacked
         env:
