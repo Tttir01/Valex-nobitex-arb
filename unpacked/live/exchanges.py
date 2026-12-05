@@ -321,26 +321,24 @@ class WallexClient:
         return max(stamps)
 
     def get_live_depth(self, symbol: str, timeout: float = 8.0) -> dict:
-        """Read a fresh two-sided order-book snapshot from Wallex Socket.IO depth channels.
+        """Read a fresh two-sided order-book snapshot from Wallex public WebSocket.
 
-        REST depth responses contain no server-side update timestamp. The public
-        Socket.IO API publishes current buyDepth/sellDepth snapshots on subscribe;
-        both sides must arrive before this method returns.
+        Wallex's public streamer uses the raw WebSocket endpoint /ws and sends
+        JSON array events [channel, levels]. Both sides must arrive before return.
         """
-        import socketio
+        import json
+        import threading
+        import websocket
 
         symbol = str(symbol).upper().strip()
         if not symbol or timeout <= 0:
             raise ValueError("symbol and positive timeout are required")
 
         received: dict[str, list] = {}
-        ready = __import__("threading").Event()
-        debug_socket = os.getenv("WALLEX_SOCKETIO_DEBUG", "false").lower() == "true"
-        socket = socketio.Client(
-            reconnection=False, logger=debug_socket, engineio_logger=debug_socket
-        )
+        failure: list[str] = []
+        ready = threading.Event()
 
-        def levels(data: object) -> list:
+        def normalize_levels(data: object) -> list:
             if isinstance(data, list):
                 return data
             if isinstance(data, dict):
@@ -352,35 +350,60 @@ class WallexClient:
                     return list(data.values())
             return []
 
-        def on_broadcaster(channel: object, data: object) -> None:
-            name = str(channel).upper()
-            if name == f"{symbol}@BUYDEPTH":
-                received["bids"] = levels(data)
-            elif name == f"{symbol}@SELLDEPTH":
-                received["asks"] = levels(data)
-            if received.get("bids") and received.get("asks"):
-                ready.set()
+        def on_open(ws) -> None:
+            ws.send(json.dumps(["subscribe", {"channel": f"{symbol}@buyDepth"}]))
+            ws.send(json.dumps(["subscribe", {"channel": f"{symbol}@sellDepth"}]))
 
-        socket.on("Broadcaster", on_broadcaster)
+        def on_message(ws, message: str) -> None:
+            try:
+                payload = json.loads(message)
+                if not isinstance(payload, list) or len(payload) < 2:
+                    return
+                channel = str(payload[0]).upper()
+                values = normalize_levels(payload[1])
+                if not values:
+                    return
+                if channel == f"{symbol}@BUYDEPTH":
+                    received["bids"] = values
+                elif channel == f"{symbol}@SELLDEPTH":
+                    received["asks"] = values
+                if received.get("bids") and received.get("asks"):
+                    ready.set()
+            except (TypeError, ValueError):
+                return
+
+        def on_error(ws, error) -> None:
+            failure.append(f"{type(error).__name__}: {str(error)[:200]}")
+            ready.set()
+
+        app = websocket.WebSocketApp(
+            "wss://api.wallex.ir/ws",
+            on_open=on_open,
+            on_message=on_message,
+            on_error=on_error,
+        )
+        worker = threading.Thread(
+            target=app.run_forever,
+            kwargs={"ping_interval": 20, "ping_timeout": 10},
+            daemon=True,
+        )
+        worker.start()
         try:
-            # python-socketio 4.x (Socket.IO protocol v2) does not accept
-            # wait_timeout; connect() blocks until the Engine.IO handshake completes.
-            socket.connect(self.base, transports=["websocket"])
-            socket.emit("subscribe", {"channel": f"{symbol}@buyDepth"})
-            socket.emit("subscribe", {"channel": f"{symbol}@sellDepth"})
             if not ready.wait(timeout):
-                raise RuntimeError(
-                    f"Wallex live depth snapshot timed out for {symbol}"
-                )
+                raise RuntimeError(f"Wallex live depth snapshot timed out for {symbol}")
+            if failure:
+                raise RuntimeError(f"Wallex WebSocket unavailable: {failure[-1]}")
+            if not received.get("bids") or not received.get("asks"):
+                raise RuntimeError(f"Wallex live depth was incomplete for {symbol}")
             return {
                 "bids": received["bids"],
                 "asks": received["asks"],
                 "_received_at": time.time(),
-                "_source": "wallex_socketio_depth",
+                "_source": "wallex_websocket_depth",
             }
         finally:
-            if getattr(socket, "connected", False):
-                socket.disconnect()
+            app.close()
+            worker.join(timeout=1.0)
 
     # ── private: place / cancel / status ──────────────────────────────────
 
