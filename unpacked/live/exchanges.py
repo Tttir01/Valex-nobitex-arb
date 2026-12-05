@@ -8,6 +8,7 @@ private endpoints/signatures and order lifecycle are not yet verified.
 from __future__ import annotations
 
 import hashlib
+import os
 import hmac
 import time
 from dataclasses import dataclass, field
