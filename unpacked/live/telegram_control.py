@@ -23,23 +23,27 @@ _scan_process: subprocess.Popen | None = None
 
 
 def control_keyboard() -> dict[str, Any]:
-    """Return Telegram inline keyboard markup."""
+    """Return a persistent Telegram reply keyboard shown at the bottom of the chat."""
     return {
-        "inline_keyboard": [
+        "keyboard": [
             [
-                {"text": "📊 وضعیت ربات", "callback_data": "status"},
-                {"text": "🔄 اسکن فوری", "callback_data": "scan"},
+                {"text": "📊 وضعیت ربات"},
+                {"text": "🔄 اسکن فوری"},
             ],
             [
-                {"text": "🧪 اجرای شبیه‌سازی", "callback_data": "paper_scan"},
-                {"text": "📈 وضعیت حالت آزمایشی", "callback_data": "paper_status"},
+                {"text": "🧪 اجرای شبیه‌سازی"},
+                {"text": "📈 وضعیت حالت آزمایشی"},
             ],
-            [{"text": "🔴 درخواست معامله واقعی", "callback_data": "live_request"}],
             [
-                {"text": "🛑 توقف اضطراری اسکن", "callback_data": "stop"},
-                {"text": "🔃 نمایش منو", "callback_data": "menu"},
+                {"text": "🔒 معامله واقعی (قفل)"},
+                {"text": "🛑 توقف اسکن"},
             ],
-        ]
+            [{"text": "🔃 منوی اصلی"}],
+        ],
+        "resize_keyboard": True,
+        "one_time_keyboard": False,
+        "is_persistent": True,
+        "input_field_placeholder": "یک فرمان از دکمه‌های پایین انتخاب کنید",
     }
 
 
@@ -187,13 +191,29 @@ def _handle_update(update: dict[str, Any]) -> None:
         if not _authorized(chat_id, sender_id, chat.get("type")):
             log.warning("Ignored Telegram command from a non-owner or non-private chat")
             return
-        if command in ("/start", "/menu", "/help"):
-            _send(chat_id, "پنل کنترل آربیتراژ والکس و نوبیتکس")
-        elif command == "/status":
+        # Reply-keyboard buttons arrive as ordinary text messages. Keep slash
+        # commands and bottom buttons mapped to the same action handlers.
+        button_actions = {
+            "📊 وضعیت ربات": "status",
+            "🔄 اسکن فوری": "scan",
+            "🧪 اجرای شبیه‌سازی": "paper_scan",
+            "📈 وضعیت حالت آزمایشی": "paper_status",
+            "🔒 معامله واقعی (قفل)": "live_request",
+            "🛑 توقف اسکن": "stop",
+            "🔃 منوی اصلی": "menu",
+        }
+        action = button_actions.get(command)
+        if command in ("/start", "/menu", "/help") or action == "menu":
+            _send(chat_id, "پنل کنترل آربیتراژ والکس و نوبیتکس؛ دکمه‌های دائمی پایین صفحه آماده‌اند.")
+        elif command == "/status" or action == "status":
             _send(chat_id, _status_text())
-        elif command == "/scan":
+        elif command == "/scan" or action in ("scan", "paper_scan"):
             _send(chat_id, _start_scan())
-        elif command == "/stop":
+        elif action == "paper_status":
+            _send(chat_id, "🧪 حالت شبیه‌سازی فعال است. با دکمه «اجرای شبیه‌سازی» اسکن کاغذی اجرا می‌شود؛ هیچ سفارش واقعی ارسال نمی‌شود.")
+        elif action == "live_request":
+            _send(chat_id, "🔒 معامله واقعی در این نسخه غیرفعال است و از طریق تلگرام فعال نمی‌شود.")
+        elif command == "/stop" or action == "stop":
             _send(chat_id, _stop_scan())
         return
 
