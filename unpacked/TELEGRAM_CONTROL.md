@@ -18,13 +18,12 @@ chat/user IDs and never grants control access.
 
 ### Set your owner IDs
 
-1. Start the worker once with `TELEGRAM_BOT_TOKEN` configured.
+1. Start the worker with `TELEGRAM_BOT_TOKEN` configured. If the two owner IDs are not yet set, it starts in onboarding-only mode.
 2. Open the bot in a **private** Telegram conversation and send `/myid`.
 3. Put the returned chat ID in `TELEGRAM_CHAT_ID`.
 4. Put the returned personal account ID in `TELEGRAM_OWNER_USER_ID`.
-5. Store both as private deployment/GitHub secrets; never commit them.
-6. Restart the worker. Send `/start`; only the configured owner should receive
-   the control panel.
+5. Store both as private deployment secrets; never commit them.
+6. Restart the worker. Send `/start`; only the configured owner receives the bottom control keyboard. Before both IDs are set, all controls remain denied.
 
 ## Run the control worker
 
