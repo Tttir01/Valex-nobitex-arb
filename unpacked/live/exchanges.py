@@ -13,9 +13,41 @@ import hmac
 import time
 from dataclasses import dataclass, field
 from typing import Optional
-from urllib.request import Request, urlopen
+from urllib.request import Request, urlopen as _stdlib_urlopen, build_opener, ProxyHandler
+from urllib.parse import urlsplit, unquote
 from urllib.error import HTTPError
 from urllib.parse import urlencode
+
+
+
+def _exchange_proxy_config() -> dict | None:
+    """Parse the authenticated HTTP CONNECT proxy used only for exchange APIs.
+
+    EXCHANGE_HTTPS_PROXY must be an http://user:password@private-host:port URL.
+    Keep this endpoint on a private WireGuard network; never expose an open proxy.
+    """
+    raw = os.getenv("EXCHANGE_HTTPS_PROXY", "").strip()
+    if not raw:
+        return None
+    parsed = urlsplit(raw)
+    if parsed.scheme.lower() != "http" or not parsed.hostname or not parsed.port:
+        raise RuntimeError("EXCHANGE_HTTPS_PROXY must be an authenticated http://user:password@host:port URL")
+    username = unquote(parsed.username or "")
+    password = unquote(parsed.password or "")
+    if not username or not password:
+        raise RuntimeError("EXCHANGE_HTTPS_PROXY requires both proxy username and password")
+    if parsed.path not in ("", "/") or parsed.query or parsed.fragment:
+        raise RuntimeError("EXCHANGE_HTTPS_PROXY must not contain a path, query, or fragment")
+    return {"host": parsed.hostname, "port": parsed.port, "auth": (username, password), "url": raw}
+
+
+def urlopen(request, timeout=10):
+    """Route exchange HTTP(S) requests through the optional private egress bridge."""
+    proxy = _exchange_proxy_config()
+    if proxy is None:
+        return _stdlib_urlopen(request, timeout=timeout)
+    opener = build_opener(ProxyHandler({"http": proxy["url"], "https": proxy["url"]}))
+    return opener.open(request, timeout=timeout)
 
 from config import (
     WALLEX_API_KEY,
@@ -382,9 +414,18 @@ class WallexClient:
             on_message=on_message,
             on_error=on_error,
         )
+        proxy = _exchange_proxy_config()
+        websocket_kwargs = {"ping_interval": 20, "ping_timeout": 10}
+        if proxy:
+            websocket_kwargs.update({
+                "http_proxy_host": proxy["host"],
+                "http_proxy_port": proxy["port"],
+                "http_proxy_auth": proxy["auth"],
+                "proxy_type": "http",
+            })
         worker = threading.Thread(
             target=app.run_forever,
-            kwargs={"ping_interval": 20, "ping_timeout": 10},
+            kwargs=websocket_kwargs,
             daemon=True,
         )
         worker.start()
