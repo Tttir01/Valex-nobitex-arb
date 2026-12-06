@@ -1,0 +1,31 @@
+name: Telegram control worker offline tests
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - ".github/workflows/telegram-control-tests.yml"
+      - "unpacked/live/telegram_control.py"
+      - "unpacked/tests/test_telegram_control.py"
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Run Telegram control tests
+        working-directory: unpacked
+        env:
+          PYTHONPATH: .
+          PAPER_MODE: "true"
+          ENABLE_LIVE_TRADING: "false"
+        run: python -m unittest tests.test_telegram_control -v
