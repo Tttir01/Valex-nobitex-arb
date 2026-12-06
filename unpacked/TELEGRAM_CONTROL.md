@@ -11,10 +11,11 @@ The worker authorizes a command or button only when **all three** checks pass:
 2. Telegram sender's personal user ID exactly matches `TELEGRAM_OWNER_USER_ID`.
 3. The chat type is `private`; groups and supergroups are always denied.
 
-Both allowlist values are mandatory. If either is missing, the worker refuses to
-start or authorize anyone. No other user can obtain the control keyboard or invoke
-scan/stop commands. The harmless `/myid` command returns only the caller's own
-chat/user IDs and never grants control access.
+Both allowlist values are mandatory for controls. If either is missing, the worker
+runs in onboarding-only mode: it answers private `/myid` requests but denies every
+control action. No other user can obtain the control keyboard or invoke scan/stop
+commands. The harmless `/myid` command returns only the caller's own chat/user IDs
+and never grants control access.
 
 ### Set your owner IDs
 
@@ -57,3 +58,18 @@ poller or configure a webhook for the same bot.
 
 Real trading remains hard-disabled in `unpacked/config.py`. This worker has no
 exchange order-placement, cancellation, withdrawal, or transfer action.
+
+
+## Android / Termux (free option)
+
+See [`TERMUX_TELEGRAM.md`](TERMUX_TELEGRAM.md) for the full Android setup. After
+installing Python dependencies and creating a private `unpacked/.env` file, start
+from this directory with:
+
+```bash
+bash ./termux-start-telegram.sh
+```
+
+The launcher loads `.env`, forces paper mode, and starts the single long-polling
+worker. `.env` and the polling offset are ignored by Git. Keep Termux exempt from
+Android battery optimization if you want it to remain active in the background.
