@@ -8,9 +8,12 @@ on:
       - "unpacked/live/single_exchange.py"
       - "unpacked/live/single_exchange_scan.py"
       - "unpacked/live/cycle.py"
-      - "unpacked/tests/test_*.py"
       - "unpacked/live/exchanges.py"
+      - "unpacked/live/telegram_control.py"
+      - "unpacked/live/telegram_notify.py"
+      - "unpacked/live/opportunity_notify.py"
       - "unpacked/config.py"
+      - "unpacked/tests/test_*.py"
   schedule:
     - cron: "14,29,44,59 * * * *"
 
@@ -73,9 +76,9 @@ jobs:
           TRADE_AMOUNT_USDT: "12"
           TRADE_AMOUNT_TOMAN: "350000"
           MAX_DAILY_LOSS: "5"
-          MAX_DAILY_LOSS_TOMAN: "50000"        # 🔴 کاهش از 100000 به 50000
+          MAX_DAILY_LOSS_TOMAN: "50000"
           MAX_CONCURRENT_ORDERS: "1"
-          COOLDOWN_SECONDS: "60"               # 🔴 افزایش از 30 به 60
+          COOLDOWN_SECONDS: "60"
           TELEGRAM_ALERT_COOLDOWN_SECONDS: "3600"
         run: |
           set -o pipefail
