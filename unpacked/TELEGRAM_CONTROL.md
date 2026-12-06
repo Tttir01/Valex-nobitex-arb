@@ -45,3 +45,8 @@ started at the same time as a webhook integration.
 
 The current workflow can continue sending scheduled reports independently of
 the control-panel deployment.
+
+
+## Cloudflare webhook deployment
+
+For the no-Termux Telegram control bridge, use [`deploy/cloudflare-telegram-worker/README.md`](../deploy/cloudflare-telegram-worker/README.md). GitHub Actions is the scanner runtime; the Worker validates owner-only Telegram commands and dispatches/cancels only the read-only scanner workflow. Cloudflare deployment and encrypted secrets still require the account owner to complete the dashboard setup.
