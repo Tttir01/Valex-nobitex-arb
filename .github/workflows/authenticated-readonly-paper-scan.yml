@@ -7,6 +7,7 @@ on:
     paths:
       - ".github/workflows/authenticated-readonly-paper-scan.yml"
       - "unpacked/live/exchanges.py"
+      - "unpacked/live/cycle.py"
       - "unpacked/requirements.txt"
 
 permissions:
