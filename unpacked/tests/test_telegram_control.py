@@ -15,12 +15,51 @@ class TelegramControlTests(unittest.TestCase):
         }
         self.assertTrue({"status", "scan", "paper_scan", "live_request", "stop", "menu"} <= callbacks)
 
-    def test_only_configured_chat_is_authorized(self):
-        with patch.dict("os.environ", {"TELEGRAM_CHAT_ID": "12345"}):
-            self.assertTrue(control._authorized(12345))
-            self.assertFalse(control._authorized(54321))
-        with patch.dict("os.environ", {"TELEGRAM_CHAT_ID": ""}):
-            self.assertFalse(control._authorized(12345))
+    def test_only_configured_owner_in_private_chat_is_authorized(self):
+        with patch.dict("os.environ", {
+            "TELEGRAM_CHAT_ID": "12345",
+            "TELEGRAM_OWNER_USER_ID": "67890",
+        }):
+            self.assertTrue(control._authorized(12345, 67890, "private"))
+            self.assertFalse(control._authorized(54321, 67890, "private"))
+            self.assertFalse(control._authorized(12345, 99999, "private"))
+            self.assertFalse(control._authorized(12345, 67890, "group"))
+            self.assertFalse(control._authorized(12345, 67890, "supergroup"))
+
+    def test_missing_owner_allowlist_denies_everyone(self):
+        with patch.dict("os.environ", {
+            "TELEGRAM_CHAT_ID": "12345",
+            "TELEGRAM_OWNER_USER_ID": "",
+        }):
+            self.assertFalse(control._authorized(12345, 67890, "private"))
+
+    def test_myid_only_reveals_callers_own_ids_and_grants_no_menu(self):
+        update = {"message": {
+            "chat": {"id": 222, "type": "private"},
+            "from": {"id": 333},
+            "text": "/myid",
+        }}
+        with patch.object(control, "_send") as send:
+            control._handle_update(update)
+        send.assert_called_once()
+        self.assertEqual(send.call_args.args[0], 222)
+        self.assertIn("222", send.call_args.args[1])
+        self.assertIn("333", send.call_args.args[1])
+        self.assertFalse(send.call_args.kwargs["with_menu"])
+
+    def test_unauthorized_message_cannot_trigger_scan_or_receive_panel(self):
+        update = {"message": {
+            "chat": {"id": 54321, "type": "private"},
+            "from": {"id": 54321},
+            "text": "/scan",
+        }}
+        with patch.dict("os.environ", {
+            "TELEGRAM_CHAT_ID": "12345",
+            "TELEGRAM_OWNER_USER_ID": "67890",
+        }), patch.object(control, "_send") as send, patch.object(control, "_start_scan") as scan:
+            control._handle_update(update)
+        send.assert_not_called()
+        scan.assert_not_called()
 
     def test_status_always_reports_live_trading_locked(self):
         with patch.dict("os.environ", {
