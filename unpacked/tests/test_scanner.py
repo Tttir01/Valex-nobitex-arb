@@ -24,6 +24,7 @@ class ScannerTests(unittest.TestCase):
         payload={"success":True,"result":{"latestTrades":[
             {"timestamp":"2026-12-01T09:00:00Z"},
             {"timestamp":"2026-12-01T09:01:00Z"},
+            {"timestamp":1796115720000},
         ]}}
         class Response:
             def __enter__(self): return self
@@ -31,7 +32,7 @@ class ScannerTests(unittest.TestCase):
             def read(self): return json.dumps(payload).encode()
         with patch("live.exchanges.urlopen",return_value=Response()) as mocked:
             stamp=WallexClient().get_latest_trade_timestamp("BTCUSDT")
-        self.assertEqual(stamp,1796115660.0)
+        self.assertEqual(stamp,1796115720.0)
         self.assertTrue(mocked.call_args.args[0].full_url.endswith("/v1/trades?symbol=BTCUSDT"))
 
     def test_wallex_stats_guard_rejects_material_price_divergence(self):
@@ -39,6 +40,37 @@ class ScannerTests(unittest.TestCase):
         self.assertFalse(_wallex_stats_consistent(99.0,130.0,99.5,101.5))
         self.assertFalse(_wallex_stats_consistent(50.0,101.0,99.5,101.5))
         self.assertTrue(_wallex_stats_consistent(99.0,101.0,None,None))
+
+    def test_wallex_live_depth_waits_for_both_websocket_sides(self):
+        class FakeWebSocketApp:
+            def __init__(self, url, on_open, on_message, on_error):
+                self.url = url
+                self.on_open = on_open
+                self.on_message = on_message
+                self.on_error = on_error
+                self.sent = []
+            def send(self, message):
+                self.sent.append(json.loads(message))
+            def run_forever(self, **kwargs):
+                self.on_open(self)
+                self.on_message(self, json.dumps([
+                    "BTCUSDT@buyDepth",
+                    [{"price": "100", "quantity": "1"}]
+                ]))
+                self.on_message(self, json.dumps([
+                    "BTCUSDT@sellDepth",
+                    [{"price": "101", "quantity": "2"}]
+                ]))
+            def close(self):
+                pass
+
+        fake_module = type("FakeWebSocketModule", (), {"WebSocketApp": FakeWebSocketApp})
+        with patch.dict("sys.modules", {"websocket": fake_module}):
+            depth = WallexClient().get_live_depth("btcusdt", timeout=0.1)
+        self.assertEqual(depth["_source"], "wallex_websocket_depth")
+        self.assertEqual(depth["bids"][0]["price"], "100")
+        self.assertEqual(depth["asks"][0]["price"], "101")
+        self.assertGreater(depth["_received_at"], 0)
 
     def test_wallex_market_constraints_expose_independent_stats_prices(self):
         payload={"success":True,"result":{"symbols":{"XPLUSDT":{

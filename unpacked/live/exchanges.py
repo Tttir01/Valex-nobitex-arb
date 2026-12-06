@@ -8,6 +8,7 @@ private endpoints/signatures and order lifecycle are not yet verified.
 from __future__ import annotations
 
 import hashlib
+import os
 import hmac
 import time
 from dataclasses import dataclass, field
@@ -285,10 +286,31 @@ class WallexClient:
         stamps = []
         for trade in trades:
             raw = trade.get("timestamp") if isinstance(trade, dict) else None
+            if raw is None or isinstance(raw, bool):
+                continue
+            # Wallex responses may encode trade timestamps as ISO-8601 strings,
+            # Unix seconds, or Unix milliseconds. Normalize all to Unix seconds.
+            if isinstance(raw, (int, float)):
+                stamp = float(raw)
+                if stamp > 10_000_000_000:
+                    stamp /= 1000.0
+                if stamp > 0 and stamp == stamp and stamp not in (float("inf"), float("-inf")):
+                    stamps.append(stamp)
+                continue
             if not isinstance(raw, str) or not raw.strip():
                 continue
+            text = raw.strip()
             try:
-                parsed = datetime.fromisoformat(raw.strip().replace("Z", "+00:00"))
+                stamp = float(text)
+                if stamp > 10_000_000_000:
+                    stamp /= 1000.0
+                if stamp > 0 and stamp == stamp and stamp not in (float("inf"), float("-inf")):
+                    stamps.append(stamp)
+                continue
+            except ValueError:
+                pass
+            try:
+                parsed = datetime.fromisoformat(text.replace("Z", "+00:00"))
                 if parsed.tzinfo is None:
                     parsed = parsed.replace(tzinfo=timezone.utc)
                 stamps.append(parsed.timestamp())
@@ -297,6 +319,91 @@ class WallexClient:
         if not stamps:
             raise RuntimeError(f"Wallex recent-trades timestamps are invalid for {symbol}")
         return max(stamps)
+
+    def get_live_depth(self, symbol: str, timeout: float = 8.0) -> dict:
+        """Read a fresh two-sided order-book snapshot from Wallex public WebSocket.
+
+        Wallex's public streamer uses the raw WebSocket endpoint /ws and sends
+        JSON array events [channel, levels]. Both sides must arrive before return.
+        """
+        import json
+        import threading
+        import websocket
+
+        symbol = str(symbol).upper().strip()
+        if not symbol or timeout <= 0:
+            raise ValueError("symbol and positive timeout are required")
+
+        received: dict[str, list] = {}
+        failure: list[str] = []
+        ready = threading.Event()
+
+        def normalize_levels(data: object) -> list:
+            if isinstance(data, list):
+                return data
+            if isinstance(data, dict):
+                try:
+                    return [value for _, value in sorted(
+                        data.items(), key=lambda item: int(item[0])
+                    )]
+                except (TypeError, ValueError):
+                    return list(data.values())
+            return []
+
+        def on_open(ws) -> None:
+            ws.send(json.dumps(["subscribe", {"channel": f"{symbol}@buyDepth"}]))
+            ws.send(json.dumps(["subscribe", {"channel": f"{symbol}@sellDepth"}]))
+
+        def on_message(ws, message: str) -> None:
+            try:
+                payload = json.loads(message)
+                if not isinstance(payload, list) or len(payload) < 2:
+                    return
+                channel = str(payload[0]).upper()
+                values = normalize_levels(payload[1])
+                if not values:
+                    return
+                if channel == f"{symbol}@BUYDEPTH":
+                    received["bids"] = values
+                elif channel == f"{symbol}@SELLDEPTH":
+                    received["asks"] = values
+                if received.get("bids") and received.get("asks"):
+                    ready.set()
+            except (TypeError, ValueError):
+                return
+
+        def on_error(ws, error) -> None:
+            failure.append(f"{type(error).__name__}: {str(error)[:200]}")
+            ready.set()
+
+        app = websocket.WebSocketApp(
+            "wss://api.wallex.ir/ws",
+            on_open=on_open,
+            on_message=on_message,
+            on_error=on_error,
+        )
+        worker = threading.Thread(
+            target=app.run_forever,
+            kwargs={"ping_interval": 20, "ping_timeout": 10},
+            daemon=True,
+        )
+        worker.start()
+        try:
+            if not ready.wait(timeout):
+                raise RuntimeError(f"Wallex live depth snapshot timed out for {symbol}")
+            if failure:
+                raise RuntimeError(f"Wallex WebSocket unavailable: {failure[-1]}")
+            if not received.get("bids") or not received.get("asks"):
+                raise RuntimeError(f"Wallex live depth was incomplete for {symbol}")
+            return {
+                "bids": received["bids"],
+                "asks": received["asks"],
+                "_received_at": time.time(),
+                "_source": "wallex_websocket_depth",
+            }
+        finally:
+            app.close()
+            worker.join(timeout=1.0)
 
     # ── private: place / cancel / status ──────────────────────────────────
 

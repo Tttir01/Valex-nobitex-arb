@@ -1,2 +1,4 @@
 # Runtime dependency for Nobitex Ed25519 read-only authentication
 cryptography>=41.0,<47.0
+# Wallex public raw WebSocket depth stream (wss://api.wallex.ir/ws)
+websocket-client>=1.8,<2
