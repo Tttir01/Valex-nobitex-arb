@@ -9,6 +9,7 @@ on:
       - "unpacked/tests/test_telegram_control.py"
       - "unpacked/.env.example"
       - "unpacked/TELEGRAM_CONTROL.md"
+      - "deploy/cloudflare-telegram-worker/**"
 
 permissions:
   contents: read
@@ -24,6 +25,8 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
+      - name: Check Cloudflare Worker JavaScript syntax
+        run: node --check deploy/cloudflare-telegram-worker/src/index.js
       - name: Run Telegram control tests
         working-directory: unpacked
         env:
