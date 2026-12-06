@@ -182,8 +182,10 @@ def _handle_update(update: dict[str, Any]) -> None:
         chat_id = chat.get("id")
         sender_id = message.get("from", {}).get("id")
         # /myid reveals only the caller's own Telegram identifiers and grants no access.
-        command_parts = str(message.get("text", "")).split(maxsplit=1)
-        command = command_parts[0].lower() if command_parts else ""
+        raw_text = str(message.get("text", "")).strip()
+        # Slash commands may include bot suffixes/arguments; reply-keyboard
+        # labels are multi-word Persian strings and must remain intact.
+        command = raw_text.split(maxsplit=1)[0].lower() if raw_text.startswith("/") else raw_text
         if command == "/myid":
             if chat.get("type") == "private":
                 _send(chat_id, f"شناسه گفت‌وگو: {chat_id}\nشناسه حساب تلگرام: {sender_id}", with_menu=False)
