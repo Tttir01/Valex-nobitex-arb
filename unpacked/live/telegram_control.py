@@ -12,7 +12,6 @@ import os
 import subprocess
 import sys
 import time
-import urllib.parse
 import urllib.request
 from pathlib import Path
 from typing import Any
@@ -35,9 +34,7 @@ def control_keyboard() -> dict[str, Any]:
                 {"text": "🧪 اجرای شبیه‌سازی", "callback_data": "paper_scan"},
                 {"text": "📈 وضعیت حالت آزمایشی", "callback_data": "paper_status"},
             ],
-            [
-                {"text": "🔴 درخواست معامله واقعی", "callback_data": "live_request"},
-            ],
+            [{"text": "🔴 درخواست معامله واقعی", "callback_data": "live_request"}],
             [
                 {"text": "🛑 توقف اضطراری اسکن", "callback_data": "stop"},
                 {"text": "🔃 نمایش منو", "callback_data": "menu"},
@@ -75,9 +72,16 @@ def _send(chat_id: str | int, text: str, with_menu: bool = True) -> None:
     _api("sendMessage", payload, timeout=20)
 
 
-def _authorized(chat_id: Any) -> bool:
-    configured = os.getenv("TELEGRAM_CHAT_ID", "").strip()
-    return bool(configured) and str(chat_id) == configured
+def _authorized(chat_id: Any, user_id: Any, chat_type: Any) -> bool:
+    """Allow exactly one Telegram account in its private chat; groups are denied."""
+    allowed_chat = os.getenv("TELEGRAM_CHAT_ID", "").strip()
+    owner_user = os.getenv("TELEGRAM_OWNER_USER_ID", "").strip()
+    return (
+        bool(allowed_chat and owner_user)
+        and str(chat_id) == allowed_chat
+        and str(user_id) == owner_user
+        and str(chat_type).lower() == "private"
+    )
 
 
 def _scan_running() -> bool:
@@ -89,7 +93,6 @@ def _start_scan() -> str:
     if _scan_running():
         return "⏳ اسکن دیگری در حال اجراست؛ از اجرای تکراری جلوگیری شد."
     env = os.environ.copy()
-    # Force paper-only execution for every Telegram-triggered scan.
     env["PAPER_MODE"] = "true"
     env["ENABLE_LIVE_TRADING"] = "false"
     env["PUBLIC_SCAN_ONLY"] = "false"
@@ -133,6 +136,7 @@ def _status_text() -> str:
         f"حالت شبیه‌سازی: {'فعال' if paper else 'در محیط فعلی تنظیم نشده'}",
         f"اسکن در حال اجرا: {'بله' if _scan_running() else 'خیر'}",
         "معامله واقعی: 🔒 قفل سخت‌افزاری/کدی؛ فعال‌سازی از تلگرام ممکن نیست.",
+        "دسترسی پنل: فقط حساب مالک در گفت‌وگوی خصوصی.",
         "این وضعیت، اعتبارسنجی زنده API یا تضمین موجودی نیست.",
     ])
 
@@ -170,11 +174,19 @@ def _handle_callback(callback: dict[str, Any], chat_id: Any) -> None:
 def _handle_update(update: dict[str, Any]) -> None:
     message = update.get("message") or update.get("edited_message")
     if message:
-        chat_id = message.get("chat", {}).get("id")
-        if not _authorized(chat_id):
-            log.warning("Ignored Telegram command from an unauthorized chat")
+        chat = message.get("chat", {})
+        chat_id = chat.get("id")
+        sender_id = message.get("from", {}).get("id")
+        # /myid reveals only the caller's own Telegram identifiers and grants no access.
+        command_parts = str(message.get("text", "")).split(maxsplit=1)
+        command = command_parts[0].lower() if command_parts else ""
+        if command == "/myid":
+            if chat.get("type") == "private":
+                _send(chat_id, f"شناسه گفت‌وگو: {chat_id}\nشناسه حساب تلگرام: {sender_id}", with_menu=False)
             return
-        command = str(message.get("text", "")).split(maxsplit=1)[0].lower()
+        if not _authorized(chat_id, sender_id, chat.get("type")):
+            log.warning("Ignored Telegram command from a non-owner or non-private chat")
+            return
         if command in ("/start", "/menu", "/help"):
             _send(chat_id, "پنل کنترل آربیتراژ والکس و نوبیتکس")
         elif command == "/status":
@@ -187,9 +199,12 @@ def _handle_update(update: dict[str, Any]) -> None:
 
     callback = update.get("callback_query")
     if callback:
-        chat_id = callback.get("message", {}).get("chat", {}).get("id")
-        if not _authorized(chat_id):
-            log.warning("Ignored Telegram callback from an unauthorized chat")
+        message = callback.get("message", {})
+        chat = message.get("chat", {})
+        chat_id = chat.get("id")
+        sender_id = callback.get("from", {}).get("id")
+        if not _authorized(chat_id, sender_id, chat.get("type")):
+            log.warning("Ignored Telegram callback from a non-owner or non-private chat")
             if callback.get("id"):
                 try:
                     _api("answerCallbackQuery", {
@@ -220,8 +235,10 @@ def main() -> int:
         raise RuntimeError("TELEGRAM_BOT_TOKEN is required")
     if not os.getenv("TELEGRAM_CHAT_ID", "").strip():
         raise RuntimeError("TELEGRAM_CHAT_ID is required")
+    if not os.getenv("TELEGRAM_OWNER_USER_ID", "").strip():
+        raise RuntimeError("TELEGRAM_OWNER_USER_ID is required; use /myid in a private chat")
     offset = _load_offset()
-    log.info("Telegram control worker started; exchange trading remains disabled")
+    log.info("Telegram control worker started; owner-only private-chat access enabled; exchange trading remains disabled")
     while True:
         try:
             result = _api("getUpdates", {
