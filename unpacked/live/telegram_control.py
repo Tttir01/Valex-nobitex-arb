@@ -18,6 +18,10 @@ from typing import Any
 
 log = logging.getLogger("live.telegram_control")
 ROOT = Path(__file__).resolve().parents[1]
+# Load local unpacked/.env before reading Telegram token and owner allowlist.
+# This keeps Termux setup simple while secrets remain outside Git.
+from config import _load_env_file
+_load_env_file()
 OFFSET_PATH = Path(os.getenv("TELEGRAM_CONTROL_OFFSET_PATH", "data/telegram-control-offset.txt"))
 _scan_process: subprocess.Popen | None = None
 
