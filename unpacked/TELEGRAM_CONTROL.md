@@ -1,4 +1,4 @@
-# Telegram inline control worker
+# Telegram persistent bottom-keyboard control worker
 
 The scanner sends reports from GitHub Actions. Button callbacks require a separate
 always-on worker; a scheduled or one-shot job cannot receive callbacks continuously.
@@ -45,8 +45,10 @@ Required environment variables:
 Only one process may poll `getUpdates` for a bot at a time. Do not run a second
 poller or configure a webhook for the same bot.
 
-## Buttons and safety
+## Persistent bottom keyboard and safety
 
+- A persistent `ReplyKeyboardMarkup` stays visible at the bottom of the private Telegram chat (`is_persistent=true`, `one_time_keyboard=false`, `resize_keyboard=true`).
+- Button labels arrive as ordinary text messages and route to the same handlers as `/status`, `/scan`, and `/stop`; slash commands remain supported.
 - Status reports configured credentials and scan state, never credential values.
 - Immediate scan / paper simulation forces `PAPER_MODE=true` and
   `ENABLE_LIVE_TRADING=false`.
