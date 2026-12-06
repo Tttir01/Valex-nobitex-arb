@@ -1,19 +1,24 @@
 # Telegram control panel — deployment model
 
-## Important runtime limitation
+## Current runtime status
 
 The market scanner and scheduled Telegram notifications run through GitHub Actions.
 GitHub-hosted Actions runners are temporary jobs: they cannot keep a Telegram
 long-polling process alive between jobs. Therefore the persistent bottom keyboard
-worker in `live/telegram_control.py` is **not running on GitHub Actions**, and its
-buttons/commands will not be handled continuously by the scheduled scanner.
+worker in `live/telegram_control.py` is **not running continuously**, and its
+buttons/commands are not currently available as a live control panel.
+
+The repository currently contains a Python long-polling worker only. A webhook
+adapter has **not** been implemented or deployed. Do not configure a Telegram
+webhook for this bot while using the polling worker: Telegram does not allow
+`getUpdates` polling and a webhook to operate simultaneously.
 
 This project does not require Termux. Do not install or run it.
 
 ## Owner-only access lock
 
-When the control worker is deployed on a supported always-available webhook or
-worker host, it authorizes controls only when all checks pass:
+When the polling worker is deployed on a persistent host, it authorizes controls
+only when all checks pass:
 
 1. Telegram chat ID exactly matches `TELEGRAM_CHAT_ID`.
 2. Sender's personal Telegram user ID exactly matches `TELEGRAM_OWNER_USER_ID`.
@@ -30,9 +35,13 @@ Both owner IDs are mandatory. Without them, the worker permits only private
   and withdrawal remain disabled.
 - No Termux, paid VPS, paid Render service, or other repository is required.
 
-## Telegram control worker
+## What remains before live Telegram controls
 
-The Python polling worker is retained as application code for a future webhook or
-persistent-host deployment, but it is not started by GitHub Actions. Only one
-poller may use a bot token at a time; do not start another poller while a webhook
-is configured.
+A separate webhook-based adapter or a persistent worker host must be deployed.
+For a free serverless option, the adapter can validate Telegram updates and
+dispatch the existing read-only GitHub Actions workflow. That adapter is not
+part of this PR and is not yet active. The Python polling worker must not be
+started at the same time as a webhook integration.
+
+The current workflow can continue sending scheduled reports independently of
+the control-panel deployment.
