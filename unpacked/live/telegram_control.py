@@ -253,12 +253,17 @@ def _save_offset(offset: int) -> None:
 def main() -> int:
     if not os.getenv("TELEGRAM_BOT_TOKEN", "").strip():
         raise RuntimeError("TELEGRAM_BOT_TOKEN is required")
-    if not os.getenv("TELEGRAM_CHAT_ID", "").strip():
-        raise RuntimeError("TELEGRAM_CHAT_ID is required")
-    if not os.getenv("TELEGRAM_OWNER_USER_ID", "").strip():
-        raise RuntimeError("TELEGRAM_OWNER_USER_ID is required; use /myid in a private chat")
+    # Allow an onboarding-only poller before owner IDs are known. In this mode
+    # _authorized() denies every control action; only private /myid is answered.
+    owner_configured = bool(
+        os.getenv("TELEGRAM_CHAT_ID", "").strip()
+        and os.getenv("TELEGRAM_OWNER_USER_ID", "").strip()
+    )
     offset = _load_offset()
-    log.info("Telegram control worker started; owner-only private-chat access enabled; exchange trading remains disabled")
+    if owner_configured:
+        log.info("Telegram control worker started; owner-only private-chat access enabled; exchange trading remains disabled")
+    else:
+        log.warning("Telegram onboarding-only mode: only private /myid is available until both owner IDs are configured")
     while True:
         try:
             result = _api("getUpdates", {
