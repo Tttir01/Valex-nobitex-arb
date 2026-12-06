@@ -7,9 +7,8 @@ on:
       - ".github/workflows/telegram-control-tests.yml"
       - "unpacked/live/telegram_control.py"
       - "unpacked/tests/test_telegram_control.py"
-      - "unpacked/termux-start-telegram.sh"
       - "unpacked/.env.example"
-      - "unpacked/TERMUX_TELEGRAM.md"
+      - "unpacked/TELEGRAM_CONTROL.md"
 
 permissions:
   contents: read
@@ -25,8 +24,6 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      - name: Check Termux launcher syntax
-        run: bash -n unpacked/termux-start-telegram.sh
       - name: Run Telegram control tests
         working-directory: unpacked
         env:
