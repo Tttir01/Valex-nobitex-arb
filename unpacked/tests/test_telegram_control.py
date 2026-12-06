@@ -6,14 +6,35 @@ from live import telegram_control as control
 
 
 class TelegramControlTests(unittest.TestCase):
-    def test_keyboard_contains_paper_real_and_emergency_controls(self):
-        keyboard = control.control_keyboard()["inline_keyboard"]
-        callbacks = {
-            button["callback_data"]
-            for row in keyboard
+    def test_keyboard_is_persistent_bottom_reply_keyboard(self):
+        keyboard = control.control_keyboard()
+        self.assertTrue(keyboard["is_persistent"])
+        self.assertFalse(keyboard["one_time_keyboard"])
+        self.assertTrue(keyboard["resize_keyboard"])
+        labels = {
+            button["text"]
+            for row in keyboard["keyboard"]
             for button in row
         }
-        self.assertTrue({"status", "scan", "paper_scan", "live_request", "stop", "menu"} <= callbacks)
+        self.assertTrue({
+            "📊 وضعیت ربات", "🔄 اسکن فوری", "🧪 اجرای شبیه‌سازی",
+            "📈 وضعیت حالت آزمایشی", "🔒 معامله واقعی (قفل)",
+            "🛑 توقف اسکن", "🔃 منوی اصلی",
+        } <= labels)
+
+    def test_bottom_keyboard_buttons_route_to_existing_handlers(self):
+        with patch.dict("os.environ", {
+            "TELEGRAM_CHAT_ID": "12345",
+            "TELEGRAM_OWNER_USER_ID": "67890",
+        }), patch.object(control, "_send") as send, patch.object(control, "_start_scan", return_value="scan-started") as scan:
+            update = {"message": {
+                "chat": {"id": 12345, "type": "private"},
+                "from": {"id": 67890},
+                "text": "🧪 اجرای شبیه‌سازی",
+            }}
+            control._handle_update(update)
+        scan.assert_called_once()
+        self.assertEqual(send.call_args.args[1], "scan-started")
 
     def test_only_configured_owner_in_private_chat_is_authorized(self):
         with patch.dict("os.environ", {
