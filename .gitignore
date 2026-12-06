@@ -7,3 +7,8 @@
 exchange-orders.db
 exchange-orders.db-wal
 exchange-orders.db-shm
+
+# Local credentials and Telegram polling state (never commit)
+.env
+**/.env
+unpacked/data/telegram-control-offset.txt
