@@ -1,12 +1,34 @@
 # Telegram inline control worker
 
-The scanner currently sends Telegram reports from GitHub Actions. GitHub Actions is
-not a persistent Telegram update listener, so inline button callbacks require a
-separate always-on worker process.
+The scanner sends reports from GitHub Actions. Button callbacks require a separate
+always-on worker; a scheduled or one-shot job cannot receive callbacks continuously.
+
+## Owner-only access lock
+
+The worker authorizes a command or button only when **all three** checks pass:
+
+1. Telegram chat ID exactly matches `TELEGRAM_CHAT_ID`.
+2. Telegram sender's personal user ID exactly matches `TELEGRAM_OWNER_USER_ID`.
+3. The chat type is `private`; groups and supergroups are always denied.
+
+Both allowlist values are mandatory. If either is missing, the worker refuses to
+start or authorize anyone. No other user can obtain the control keyboard or invoke
+scan/stop commands. The harmless `/myid` command returns only the caller's own
+chat/user IDs and never grants control access.
+
+### Set your owner IDs
+
+1. Start the worker once with `TELEGRAM_BOT_TOKEN` configured.
+2. Open the bot in a **private** Telegram conversation and send `/myid`.
+3. Put the returned chat ID in `TELEGRAM_CHAT_ID`.
+4. Put the returned personal account ID in `TELEGRAM_OWNER_USER_ID`.
+5. Store both as private deployment/GitHub secrets; never commit them.
+6. Restart the worker. Send `/start`; only the configured owner should receive
+   the control panel.
 
 ## Run the control worker
 
-Run from the `unpacked/` directory on a persistent host:
+From the `unpacked/` directory on a persistent host:
 
 ```bash
 PYTHONPATH=. python -m live.telegram_control
@@ -15,28 +37,22 @@ PYTHONPATH=. python -m live.telegram_control
 Required environment variables:
 
 - `TELEGRAM_BOT_TOKEN`
-- `TELEGRAM_CHAT_ID` — only this chat is authorized to use commands and buttons
-- `WALLEX_API_KEY` and `NOBITEX_API_KEY` are optional for status display; scan execution uses the same read-only credentials as the scanner
+- `TELEGRAM_CHAT_ID`
+- `TELEGRAM_OWNER_USER_ID`
+- `WALLEX_API_KEY` and `NOBITEX_API_KEY` for authenticated read-only checks
 - `NOBITEX_API_PRIVATE_KEY` when required by the read-only Nobitex balance adapter
 
-The worker uses Telegram long polling (`getUpdates`). Only one process may poll
-updates for a bot at a time; do not run a second poller or configure a webhook for
-the same bot while this worker is polling.
+Only one process may poll `getUpdates` for a bot at a time. Do not run a second
+poller or configure a webhook for the same bot.
 
-## Buttons
+## Buttons and safety
 
-- **Status** reports configured credentials, paper-mode environment, and whether a
-  Telegram-triggered scan is running. It never prints credentials.
-- **Immediate scan / paper simulation** launches one scanner cycle with
-  `PAPER_MODE=true`, `ENABLE_LIVE_TRADING=false`, and `PUBLIC_SCAN_ONLY=false`.
-- **Emergency stop** terminates only the scanner process started by this worker.
-  It does not cancel exchange orders.
-- **Real trading request** is informational and always denied.
+- Status reports configured credentials and scan state, never credential values.
+- Immediate scan / paper simulation forces `PAPER_MODE=true` and
+  `ENABLE_LIVE_TRADING=false`.
+- Emergency stop terminates only the scanner process started by this worker; it
+  does not cancel exchange orders.
+- The real-trading request button is informational and always denies activation.
 
-## Safety boundary
-
-Real trading is hard-disabled in `unpacked/config.py`. The Telegram control worker
-does not contain exchange order-placement, cancellation, withdrawal, or transfer
-calls. The real-trading button cannot override this lock. The worker must be hosted
-as a persistent service; a scheduled or one-shot GitHub Actions job cannot provide
-reliable interactive button handling. No deployment is performed by this change.
+Real trading remains hard-disabled in `unpacked/config.py`. This worker has no
+exchange order-placement, cancellation, withdrawal, or transfer action.
