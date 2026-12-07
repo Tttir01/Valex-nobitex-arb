@@ -93,6 +93,34 @@ class OpportunityNotifyTests(unittest.TestCase):
         self.assertIn("BALANCE_STATUS_UNKNOWN", message)
         self.assertNotIn("BALANCE_READY_PAPER_ONLY", message)
 
+    def test_positive_rejected_scenario_shows_direction_and_separate_toman_total(self):
+        diagnostic = [{
+            "symbol": "XPLTMN",
+            "reason": "فعالیت معاملاتی والکس قدیمی است",
+            "age_seconds": 2029.6,
+            "estimated_net_pct": 3.9587,
+            "estimated_net_quote": 13855.537,
+            "quote_currency": "TOMAN",
+            "buy_exchange": "wallex",
+            "sell_exchange": "nobitex",
+            "buy_price": 100.0,
+            "sell_price": 104.0,
+        }]
+        with tempfile.TemporaryDirectory() as tmp:
+            with patch.dict("os.environ", {
+                "TELEGRAM_BOT_TOKEN": "test-token",
+                "TELEGRAM_CHAT_ID": "test-chat",
+                "TELEGRAM_ALERT_STATE": str(Path(tmp) / "history.json"),
+            }), patch("live.opportunity_notify.send_message") as send:
+                notify_opportunities([], rejected_diagnostics=diagnostic)
+
+        message = send.call_args.args[0]
+        self.assertIn("سناریوهای دارای سود مثبت اما ردشده در کنترل ایمنی: 1", message)
+        self.assertIn("جمع برآورد سناریوهای تومانی ردشده: 13,856 تومان", message)
+        self.assertIn("XPLTMN | خرید wallex → فروش nobitex", message)
+        self.assertIn("VWAP خرید 100 / فروش 104", message)
+        self.assertIn("تا رفع علت رد، قابل اجرا نیستند", message)
+
     def test_rejected_stale_candidate_is_reported_as_not_executable(self):
         with tempfile.TemporaryDirectory() as tmp:
             state_path = Path(tmp) / "history.json"
