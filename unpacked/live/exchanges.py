@@ -468,9 +468,10 @@ class NobitexClient:
             ("POST", "/market/orders/status"),
             ("GET", "/market/orders/list"),
         }
-        if (method, path) not in allowed and method != "GET":
+        route = path.split("?", 1)[0]
+        if (method, route) not in allowed:
             raise RuntimeError("Nobitex endpoint is not allow-listed")
-        is_mutation = (method, path) in {
+        is_mutation = (method, route) in {
             ("POST", "/market/orders/add"),
             ("POST", "/market/orders/update-status"),
         }
@@ -781,12 +782,58 @@ class NobitexClient:
             return resp if isinstance(resp, dict) else {"status": "failed"}
         return resp.get("order", {})
 
+    def list_orders(self, *, status: str = "all", page: int = 1,
+                    page_size: int = 1000) -> list[dict]:
+        """Read one page of the official Nobitex order history (GET only)."""
+        if status not in ("all", "open", "done", "close"):
+            raise ValueError("unsupported Nobitex order-list status")
+        if not isinstance(page, int) or page < 1:
+            raise ValueError("page must be a positive integer")
+        if not isinstance(page_size, int) or not 1 <= page_size <= 1000:
+            raise ValueError("page_size must be between 1 and 1000")
+        query = urlencode({
+            "status": status, "details": 2, "page": page,
+            "pageSize": page_size, "order": "-id",
+        })
+        response = self._request("GET", "/market/orders/list?" + query)
+        if not isinstance(response, dict) or response.get("status") != "ok":
+            raise RuntimeError("Nobitex order history lookup failed")
+        orders = response.get("orders")
+        if not isinstance(orders, list) or any(not isinstance(item, dict) for item in orders):
+            raise RuntimeError("Nobitex order history response is malformed")
+        return orders
+
     def order_status(self, order_id: int | str | None = None,
                      client_order_id: str | None = None) -> dict:
-        """Read one Nobitex order using its known numeric ID or client order ID."""
+        """Read by exchange ID; fall back to bounded history for terminal client IDs.
+
+        Nobitex documents clientOrderId status lookup as experimental and limited
+        to open/active/inactive orders. A missing result is therefore not proof
+        that an order was never accepted. Search recent all-status history pages;
+        if still absent, return an explicitly unresolved snapshot for quarantine.
+        """
         if (order_id is None) == (client_order_id is None):
             raise ValueError("provide exactly one of order_id or client_order_id")
         identifier = str(order_id if order_id is not None else client_order_id).strip()
         if not identifier:
             raise ValueError("order identifier must not be empty")
-        return self.get_order(identifier)
+        if order_id is not None:
+            return self.get_order(identifier)
+
+        direct = self.get_order(identifier)
+        if isinstance(direct, dict) and direct.get("id") is not None:
+            return direct
+
+        # Do not resubmit if history cannot prove the order's absence.
+        for page in range(1, 6):
+            orders = self.list_orders(status="all", page=page, page_size=1000)
+            match = next(
+                (item for item in orders
+                 if str(item.get("clientOrderId") or "") == identifier),
+                None,
+            )
+            if match is not None:
+                return match
+            if len(orders) < 1000:
+                break
+        return {"status": "unresolved", "clientOrderId": identifier}
