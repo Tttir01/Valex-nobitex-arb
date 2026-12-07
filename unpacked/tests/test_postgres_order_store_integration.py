@@ -35,7 +35,7 @@ class PostgresOrderJournalIntegrationTests(unittest.TestCase):
                     "status": "Active", "amount": "2",
                     "matchedAmount": "0.5", "unmatchedAmount": "1.5",
                 }},
-                exchange_order_id="123456",
+                exchange_order_id="test-" + suffix,
             )
             self.assertEqual(partial["state"], "partially_filled")
             self.assertAlmostEqual(float(partial["filled_quantity"]), 0.5)
