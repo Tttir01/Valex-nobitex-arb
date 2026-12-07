@@ -40,6 +40,13 @@ def notify_opportunities(opportunities: Iterable[ArbitrageOpportunity], usdt_tom
 
     items = list(opportunities)
     rejected = list(rejected_diagnostics)
+    positive_rejected: list[dict] = []
+    for row in rejected:
+        try:
+            if float(row.get("estimated_net_pct", 0)) > 0 and float(row.get("estimated_net_quote", 0)) > 0:
+                positive_rejected.append(row)
+        except (TypeError, ValueError, OverflowError):
+            continue
     now = int(time.time())
     cooldown = max(60, int(os.getenv("TELEGRAM_ALERT_COOLDOWN_SECONDS", "3600")))
     path = _state_path()
@@ -109,8 +116,26 @@ def notify_opportunities(opportunities: Iterable[ArbitrageOpportunity], usdt_tom
         "⚠️ هزینه انتقال اولیه/Seed در سودها لحاظ نشده؛ شبکه و کارمزد برداشت باید جداگانه تطبیق داده شود.",
         "",
     ]
+    if positive_rejected:
+        positive_usdt = sum(
+            float(row["estimated_net_quote"]) for row in positive_rejected
+            if str(row.get("quote_currency", "")).upper() == "USDT"
+        )
+        positive_toman = sum(
+            float(row["estimated_net_quote"]) for row in positive_rejected
+            if str(row.get("quote_currency", "")).upper() == "TOMAN"
+        )
+        lines.extend([
+            f"🟠 سناریوهای دارای سود مثبت اما ردشده در کنترل ایمنی: {len(positive_rejected)}",
+            f"💵 جمع برآورد سناریوهای USDT ردشده: {positive_usdt:.6f} USDT"
+            + (f" ≈ {positive_usdt * usdt_toman_rate:,.0f} تومان" if usdt_toman_rate and usdt_toman_rate > 0 else ""),
+            f"💴 جمع برآورد سناریوهای تومانی ردشده: {positive_toman:,.0f} تومان",
+            "⚠️ این جمع، سود قابل تحقق یا قابل جمع‌کردن قطعی نیست؛ سناریوها ممکن است هم‌پوشان باشند و تا رفع علت رد، قابل اجرا نیستند.",
+            "",
+        ])
+
     if not items:
-        lines.append("ℹ️ در این نوبت هیچ فرصت آربیتراژی با حداقل سود خالص تعیین‌شده پیدا نشد.")
+        lines.append("ℹ️ در این نوبت هیچ فرصت آربیتراژی با حداقل سود خالصِ تأییدشده پیدا نشد.")
     else:
         usdt_items = [x for x in items if getattr(x, "quote_currency", "USDT") == "USDT"]
         toman_items = [x for x in items if getattr(x, "quote_currency", "USDT") == "TOMAN"]
@@ -166,7 +191,13 @@ def notify_opportunities(opportunities: Iterable[ArbitrageOpportunity], usdt_tom
             age = row.get("age_seconds")
             if age is not None:
                 detail += f" | عمر داده: {float(age):.0f} ثانیه"
-            lines.append(f"{index}) {symbol} — رد شد: {reason}{detail}")
+            route = ""
+            if row.get("buy_exchange") and row.get("sell_exchange"):
+                route = f" | خرید {row['buy_exchange']} → فروش {row['sell_exchange']}"
+            prices = ""
+            if row.get("buy_price") is not None and row.get("sell_price") is not None:
+                prices = f" | VWAP خرید {float(row['buy_price']):.10g} / فروش {float(row['sell_price']):.10g}"
+            lines.append(f"{index}) {symbol}{route} — رد شد: {reason}{detail}{prices}")
         if len(rejected) > 10:
             lines.append(f"… {len(rejected) - 10} مورد ردشده دیگر ثبت شد.")
         lines.append("⚠️ سودهای این بخش صرفاً محاسبه اولیه‌اند و به‌دلیل رد کنترل ایمنی، قابل معامله یا سود قطعی محسوب نمی‌شوند.")
