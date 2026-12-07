@@ -5,7 +5,9 @@ on:
     branches: [main]
     paths:
       - "unpacked/**"
+      - "deploy/github-telegram-poller/**"
       - ".github/workflows/test-python.yml"
+      - ".github/workflows/telegram-github-poller.yml"
 
 permissions:
   contents: write
@@ -28,6 +30,8 @@ jobs:
           set +e
           python -m compileall -q unpacked
           COMPILE=$?
+          python -m py_compile deploy/github-telegram-poller/poller.py
+          POLLER_COMPILE=$?
           python -m unittest discover -s unpacked/tests -v
           TESTS=$?
           python -c "from live.run_live import main; from live.cycle import scan_opportunities, execute_opportunity; print('imports OK')"
@@ -65,17 +69,18 @@ jobs:
             echo "# Validation report"
             echo
             echo "- Python compileall exit: $COMPILE"
+            echo "- Telegram poller compile exit: $POLLER_COMPILE"
             echo "- Unit tests exit: $TESTS"
             echo "- Application imports exit: $IMPORTS"
             cat /tmp/api_smoke.txt 2>/dev/null || echo "API smoke: did not complete"
             echo
-            if [ "$COMPILE" -eq 0 ] && [ "$TESTS" -eq 0 ] && [ "$IMPORTS" -eq 0 ] && [ "$API_SMOKE" -eq 0 ]; then
+            if [ "$COMPILE" -eq 0 ] && [ "$POLLER_COMPILE" -eq 0 ] && [ "$TESTS" -eq 0 ] && [ "$IMPORTS" -eq 0 ] && [ "$API_SMOKE" -eq 0 ]; then
               echo "RESULT=PASS"
             else
               echo "RESULT=FAIL"
             fi
           } > unpacked/VALIDATION_REPORT.md
-          if [ "$COMPILE" -eq 0 ] && [ "$TESTS" -eq 0 ] && [ "$IMPORTS" -eq 0 ] && [ "$API_SMOKE" -eq 0 ]; then exit 0; else exit 1; fi
+          if [ "$COMPILE" -eq 0 ] && [ "$POLLER_COMPILE" -eq 0 ] && [ "$TESTS" -eq 0 ] && [ "$IMPORTS" -eq 0 ] && [ "$API_SMOKE" -eq 0 ]; then exit 0; else exit 1; fi
       - name: Commit validation report
         if: always()
         run: |
