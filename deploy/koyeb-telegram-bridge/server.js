@@ -115,7 +115,7 @@ async function handleUpdate(update) {
   if (!message || !message.text || !message.chat) return;
   const chatId = message.chat.id;
   const raw = String(message.text).trim();
-  const command = raw.startsWith("/") ? raw.split(/\\s+/, 1)[0].toLowerCase().split("@")[0] : raw;
+  const command = raw.startsWith("/") ? raw.split(/\s+/, 1)[0].toLowerCase().split("@")[0] : raw;
 
   if (command === "/myid") {
     if (message.chat.type === "private") {
