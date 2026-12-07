@@ -6,6 +6,7 @@ import logging
 import sys
 import time
 
+import requests
 import socketio
 
 URL = "https://api.wallex.ir"
@@ -20,11 +21,25 @@ def main() -> int:
     if not 5 <= args.seconds <= 45:
         parser.error("--seconds must be between 5 and 45")
 
-    client = socketio.Client(
-        reconnection=False,
-        logger=False,
-        engineio_logger=False,
-    )
+    # Probe the Engine.IO v3 polling handshake first.
+    try:
+        probe = requests.get(
+            URL + "/socket.io/",
+            params={"EIO": "3", "transport": "polling"},
+            timeout=8,
+        )
+        log.info(
+            "POLLING_PROBE status=%d body=%s",
+            probe.status_code,
+            probe.text[:180].replace("\n", " "),
+        )
+    except Exception as exc:
+        log.error(
+            "POLLING_PROBE_FAILED type=%s detail=%s",
+            type(exc).__name__, str(exc)[:180],
+        )
+
+    client = socketio.Client(reconnection=False, logger=False, engineio_logger=False)
     counts = {"buyDepth": 0, "sellDepth": 0, "trade": 0}
     connected = False
 
