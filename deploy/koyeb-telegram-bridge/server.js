@@ -232,8 +232,55 @@ const server = http.createServer(async (req, res) => {
   });
 });
 
+async function wallexSocketDiagnostic() {
+  const base = "https://api.wallex.ir";
+  try {
+    const rest = await fetch(base + "/v2/depth/all", { signal: AbortSignal.timeout(8000) });
+    console.log("WALLEX_DIAG rest_status=" + rest.status);
+  } catch (error) {
+    console.log("WALLEX_DIAG rest_error=" + String(error?.name || "Error"));
+  }
+  try {
+    const polling = await fetch(base + "/socket.io/?EIO=3&transport=polling&t=renderprobe", {
+      signal: AbortSignal.timeout(8000),
+    });
+    const body = (await polling.text()).slice(0, 100).replace(/[\\r\\n]/g, " ");
+    console.log("WALLEX_DIAG polling_status=" + polling.status + " body=" + body);
+  } catch (error) {
+    console.log("WALLEX_DIAG polling_error=" + String(error?.name || "Error"));
+  }
+  if (typeof WebSocket !== "undefined") {
+    await new Promise((resolve) => {
+      let finished = false;
+      const done = (label) => {
+        if (finished) return;
+        finished = true;
+        console.log("WALLEX_DIAG websocket=" + label);
+        try { ws.close(); } catch {}
+        resolve();
+      };
+      const timer = setTimeout(() => done("timeout"), 7000);
+      let ws;
+      try {
+        ws = new WebSocket("wss://api.wallex.ir/socket.io/?transport=websocket&EIO=3");
+        ws.addEventListener("open", () => { clearTimeout(timer); done("open"); });
+        ws.addEventListener("error", () => { clearTimeout(timer); done("error"); });
+        ws.addEventListener("close", (event) => {
+          clearTimeout(timer);
+          done("closed_" + event.code);
+        });
+      } catch {
+        clearTimeout(timer);
+        done("constructor_error");
+      }
+    });
+  } else {
+    console.log("WALLEX_DIAG websocket=unavailable_in_node_runtime");
+  }
+}
+
 server.listen(PORT, "0.0.0.0", async () => {
-  console.log(`Telegram bridge listening on port ${PORT}`);
+  console.log(`Telegram bridge listening on port ${PORT}`);\n  void wallexSocketDiagnostic();
   const webhookUrl = process.env.TELEGRAM_WEBHOOK_URL;
   if (webhookUrl && process.env.TELEGRAM_BOT_TOKEN && process.env.WEBHOOK_SECRET) {
     try {
