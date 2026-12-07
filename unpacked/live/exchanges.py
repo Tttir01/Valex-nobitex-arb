@@ -23,6 +23,7 @@ from config import (
     WALLEX_BASE,
     WALLEX_DEPTH_PATH,
     NOBITEX_API_KEY,
+    NOBITEX_SPOT_TOKEN,
     NOBITEX_BASE,
     NOBITEX_DEPTH_PATH,
     HTTP_TIMEOUT,
@@ -449,12 +450,14 @@ class NobitexClient:
 
     def __init__(self) -> None:
         self.base = NOBITEX_BASE.rstrip("/")
-        self.api_key = NOBITEX_API_KEY
+        # Spot order endpoints are documented with the legacy Token scheme.
+        # Do not silently treat an Ed25519 API key as a legacy session token.
+        self.spot_token = NOBITEX_SPOT_TOKEN
 
     def _headers(self) -> dict:
         h = {"Content-Type": "application/json"}
-        if self.api_key:
-            h["Authorization"] = f"Token {self.api_key}"
+        if self.spot_token:
+            h["Authorization"] = f"Token {self.spot_token}"
         return h
 
     def _request(self, method: str, path: str, payload: dict | None = None) -> dict:
@@ -473,8 +476,8 @@ class NobitexClient:
         }
         if is_mutation and not ENABLE_LIVE_TRADING:
             raise RuntimeError("LIVE_LOCKED: ENABLE_LIVE_TRADING is false")
-        if not self.api_key:
-            raise RuntimeError("NOBITEX_API_KEY is not configured")
+        if not self.spot_token:
+            raise RuntimeError("NOBITEX_SPOT_TOKEN is not configured; legacy spot-order token is separate from the Ed25519 API key")
         import json
         body = json.dumps(payload, separators=(",", ":"), ensure_ascii=False) if payload is not None else ""
         headers = self._headers()
