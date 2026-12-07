@@ -100,10 +100,10 @@ def normalize_order_state(exchange: str, response: dict) -> dict:
             status = "filled"
         elif raw_status in ("canceled", "cancelled"):
             status = "canceled"
-        elif raw_status == "active":
+        elif raw_status in ("active", "new", "inactive"):
+            # New and Inactive are documented non-terminal states too. They
+            # must remain unresolved rather than being mistaken for rejection.
             status = "partially_filled" if filled is not None and filled > 0 else "open"
-        elif raw_status == "inactive":
-            status = "inactive"
         else:
             status = "unknown"
         avg_price = number("averagePrice")
