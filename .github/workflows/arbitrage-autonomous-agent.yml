@@ -10,6 +10,7 @@ on:
       - "unpacked/live/cycle.py"
       - "unpacked/live/run_live.py"
       - "unpacked/live/exchange_order_store.py"
+      - "unpacked/live/exchange_order_store_postgres.py"
       - "unpacked/tests/test_*.py"
       - "unpacked/live/exchanges.py"
       - "unpacked/config.py"
@@ -48,6 +49,7 @@ jobs:
           PYTHONPATH: .
           PAPER_MODE: "true"
           ENABLE_LIVE_TRADING: "false"
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
         run: |
           set -o pipefail
           python -m unittest discover -s tests -p "test_*.py" -v 2>&1 | tee ../agent-tests.log
@@ -63,6 +65,7 @@ jobs:
           WALLEX_API_KEY: ${{ secrets.WALLEX_API_KEY }}
           NOBITEX_API_KEY: ${{ secrets.NOBITEX_API_KEY }}
           NOBITEX_API_PRIVATE_KEY: ${{ secrets.NOBITEX_API_PRIVATE_KEY }}
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           TELEGRAM_ALERT_STATE: data/telegram-alert-history.json
