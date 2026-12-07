@@ -1,2 +1,3 @@
 # Runtime dependency for Nobitex Ed25519 read-only authentication
 cryptography>=41.0,<47.0
+psycopg[binary]>=3.2,<4
