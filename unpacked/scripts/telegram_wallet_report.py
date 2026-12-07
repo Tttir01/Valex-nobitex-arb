@@ -94,13 +94,26 @@ def section(name, rows):
     return lines
 
 def send(text):
-    payload = json.dumps({"chat_id": CHAT, "text": text, "disable_web_page_preview": True}).encode()
-    req = urllib.request.Request(f"https://api.telegram.org/bot{BOT}/sendMessage", data=payload,
-        headers={"Content-Type": "application/json"}, method="POST")
-    with urllib.request.urlopen(req, timeout=20) as response:
-        result = json.loads(response.read().decode())
-    if not result.get("ok"):
-        raise RuntimeError("Telegram delivery failed")
+    # Telegram sendMessage has a 4096-character limit; split at line boundaries.
+    chunks = []
+    current = ""
+    for line in str(text).splitlines():
+        candidate = (current + "\\n" + line).strip() if current else line
+        if len(candidate) > 3500 and current:
+            chunks.append(current)
+            current = line[:3500]
+        else:
+            current = candidate
+    if current:
+        chunks.append(current)
+    for chunk in chunks:
+        payload = json.dumps({"chat_id": CHAT, "text": chunk, "disable_web_page_preview": True}).encode()
+        req = urllib.request.Request(f"https://api.telegram.org/bot{BOT}/sendMessage", data=payload,
+            headers={"Content-Type": "application/json"}, method="POST")
+        with urllib.request.urlopen(req, timeout=20) as response:
+            result = json.loads(response.read().decode())
+        if not result.get("ok"):
+            raise RuntimeError("Telegram delivery failed")
 
 def main():
     target = os.getenv("EXCHANGE", "both").lower()
