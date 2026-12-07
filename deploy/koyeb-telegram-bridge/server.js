@@ -41,9 +41,23 @@ async function telegram(method, payload) {
 }
 
 async function reply(chatId, message, menu = true) {
-  const payload = { chat_id: chatId, text: String(message).slice(0, 3900), disable_web_page_preview: true };
-  if (menu) payload.reply_markup = keyboard();
-  await telegram("sendMessage", payload);
+  // Telegram rejects messages above 4096 characters. Split long reports instead
+  // of silently truncating them; attach the keyboard only to the final chunk.
+  const text = String(message);
+  const chunks = [];
+  for (let offset = 0; offset < text.length; offset += 3900) {
+    chunks.push(text.slice(offset, offset + 3900));
+  }
+  if (!chunks.length) chunks.push(" ");
+  for (let i = 0; i < chunks.length; i++) {
+    const payload = {
+      chat_id: chatId,
+      text: chunks[i],
+      disable_web_page_preview: true,
+    };
+    if (menu && i === chunks.length - 1) payload.reply_markup = keyboard();
+    await telegram("sendMessage", payload);
+  }
 }
 
 function ownerAllowed(message) {
@@ -75,13 +89,21 @@ async function github(path, options = {}) {
   return data;
 }
 
-async function startScan(chatId) {
+async function dispatchScanner(chatId, label) {
   await github(`/actions/workflows/${WORKFLOW}/dispatches`, {
     method: "POST",
     body: JSON.stringify({ ref: REF }),
   });
   await reply(chatId,
-    "✅ فرمان اسکن به GitHub Actions ارسال شد.\nحالت: فقط‌خواندنی و شبیه‌سازی؛ ثبت سفارش واقعی غیرفعال است.\nبرای دیدن نتیجه، «وضعیت ربات» را بزنید.");
+    `✅ ${label} به GitHub Actions ارسال شد.\nحالت اجرا: PAPER + داده بازار و کیف پول زنده (فقط‌خواندنی).\nثبت، لغو سفارش و انتقال وجه واقعی غیرفعال است.\nبرای مشاهده نتیجه، «وضعیت ربات» را بزنید.`);
+}
+
+async function startScan(chatId) {
+  return dispatchScanner(chatId, "فرمان اسکن فوری");
+}
+
+async function startPaperSimulation(chatId) {
+  return dispatchScanner(chatId, "اجرای شبیه‌سازی کاغذی");
 }
 
 async function requestWalletReport(chatId, exchange) {
@@ -142,8 +164,10 @@ async function handleUpdate(update) {
     await reply(chatId, "پنل کنترل آربیتراژ والکس و نوبیتکس آماده است. همه اسکن‌ها فقط‌خواندنی/شبیه‌سازی هستند.");
   } else if (["/status", "📊 وضعیت ربات"].includes(command)) {
     await status(chatId);
-  } else if (["/scan", "🔄 اسکن فوری", "🧪 اجرای شبیه‌سازی"].includes(command)) {
+  } else if (["/scan", "🔄 اسکن فوری"].includes(command)) {
     await startScan(chatId);
+  } else if (["🧪 اجرای شبیه‌سازی", "/paper"].includes(command)) {
+    await startPaperSimulation(chatId);
   } else if (command === "💰 کیف پول والکس") {
     await requestWalletReport(chatId, "wallex");
   } else if (command === "💰 کیف پول نوبیتکس") {
