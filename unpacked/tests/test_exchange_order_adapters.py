@@ -162,6 +162,43 @@ class ExchangeOrderAdapterTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "exactly one"):
             client.order_status(order_id=12345, client_order_id="nobi-client-1")
 
+    def test_nobitex_client_order_status_falls_back_to_all_status_history(self):
+        client = NobitexClient()
+        terminal = {
+            "id": 998877, "clientOrderId": "arb-recovery-1",
+            "status": "Done", "amount": "2", "matchedAmount": "2",
+            "unmatchedAmount": "0",
+        }
+        with patch.object(client, "_request", side_effect=[
+            {"status": "failed", "code": "NotFound"},
+            {"status": "ok", "orders": [terminal]},
+        ]) as request:
+            result = client.order_status(client_order_id="arb-recovery-1")
+        self.assertEqual(result, terminal)
+        self.assertEqual(request.call_args_list[0].args,
+                         ("POST", "/market/orders/status", {"clientOrderId": "arb-recovery-1"}))
+        method, path = request.call_args_list[1].args
+        self.assertEqual(method, "GET")
+        self.assertTrue(path.startswith("/market/orders/list?"))
+        self.assertIn("status=all", path)
+        self.assertIn("details=2", path)
+
+    def test_nobitex_order_history_fallback_never_treats_not_found_as_retry_permission(self):
+        client = NobitexClient()
+        with patch.object(client, "_request", side_effect=[
+            {"status": "failed"},
+            {"status": "ok", "orders": []},
+        ]):
+            result = client.order_status(client_order_id="unknown-order")
+        self.assertEqual(result["status"], "unresolved")
+        self.assertEqual(result["clientOrderId"], "unknown-order")
+
+    def test_nobitex_get_requests_are_allowlisted_even_with_query_strings(self):
+        client = NobitexClient()
+        client.spot_token = "test-token"
+        with self.assertRaisesRegex(RuntimeError, "not allow-listed"):
+            client._request("GET", "/private/unexpected")
+
     def test_live_mutations_remain_locked_by_default(self):
         client = WallexClient()
         with patch("live.exchanges.ENABLE_LIVE_TRADING", False):
