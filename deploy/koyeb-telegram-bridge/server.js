@@ -280,7 +280,8 @@ async function wallexSocketDiagnostic() {
 }
 
 server.listen(PORT, "0.0.0.0", async () => {
-  console.log(`Telegram bridge listening on port ${PORT}`);\n  void wallexSocketDiagnostic();
+  console.log(`Telegram bridge listening on port ${PORT}`);
+  void wallexSocketDiagnostic();
   const webhookUrl = process.env.TELEGRAM_WEBHOOK_URL;
   if (webhookUrl && process.env.TELEGRAM_BOT_TOKEN && process.env.WEBHOOK_SECRET) {
     try {
