@@ -70,10 +70,34 @@ def _sig_handler(sig, frame):
     log.info("Stopping after current scan (signal %s)", sig)
 
 
+def _get_markets_with_retry(exchange_name: str, client: Any, attempts: int = 3,
+                            delay_seconds: float = 2.0) -> set[str]:
+    """Fetch a market catalogue with bounded retries for transient network failures."""
+    last_error = None
+    for attempt in range(1, attempts + 1):
+        try:
+            markets = client.get_markets()
+            if not markets:
+                raise RuntimeError(f"{exchange_name} returned an empty market catalogue")
+            return set(markets)
+        except Exception as exc:
+            last_error = exc
+            if attempt >= attempts:
+                break
+            log.warning(
+                "MARKET DISCOVERY RETRY | exchange=%s attempt=%d/%d error=%s: %s",
+                exchange_name, attempt, attempts, type(exc).__name__, str(exc)[:180],
+            )
+            time.sleep(delay_seconds)
+    raise RuntimeError(
+        f"{exchange_name} market discovery failed after {attempts} attempts"
+    ) from last_error
+
+
 def discover_common_symbols(wallex: WallexClient, nobitex: NobitexClient) -> list[str]:
     """Discover common USDT and Toman-quoted spot markets on both exchanges."""
-    wallex_symbols = set(wallex.get_markets())
-    nobitex_symbols = set(nobitex.get_markets())
+    wallex_symbols = _get_markets_with_retry("Wallex", wallex)
+    nobitex_symbols = _get_markets_with_retry("Nobitex", nobitex)
     common = wallex_symbols & nobitex_symbols
     selected = sorted(
         s for s in common
