@@ -36,6 +36,8 @@ jobs:
           done
           if [ "$missing" -ne 0 ]; then exit 1; fi
           echo "Read-only API secrets: configured"
+      - name: Install runtime and PostgreSQL test dependencies
+        run: python -m pip install -r unpacked/requirements.txt "psycopg[binary]==3.2.9"
       - name: Verify authenticated read-only order endpoints (no orders submitted)
         id: private_auth
         continue-on-error: true
@@ -74,8 +76,6 @@ jobs:
           if failed:
               raise SystemExit("Authenticated read-only checks failed: " + ", ".join(failed))
           PY
-      - name: Install pinned PostgreSQL integration-test driver
-        run: python -m pip install -r unpacked/requirements.txt "psycopg[binary]==3.2.9"
       - name: Compile, tests, imports and public API smoke test
         id: checks
         continue-on-error: true
