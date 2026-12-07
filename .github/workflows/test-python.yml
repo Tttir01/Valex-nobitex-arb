@@ -60,8 +60,13 @@ jobs:
                       raise ValueError("unexpected read-only response")
                   print(f"{name} read-only auth: PASS")
               except Exception as exc:
-                  # Print only exception class; response bodies may contain private data.
-                  print(f"{name} read-only auth: FAIL ({type(exc).__name__})")
+                  # AccountAPIError contains only sanitized HTTP status and allow-listed
+                  # server message/code. Never print headers, request data, or secrets.
+                  if type(exc).__name__ == "AccountAPIError":
+                      diagnostic = str(exc)[:220]
+                  else:
+                      diagnostic = type(exc).__name__
+                  print(f"{name} read-only auth: FAIL ({diagnostic})")
                   failed.append(name)
           if failed:
               raise SystemExit("Authenticated read-only checks failed: " + ", ".join(failed))
