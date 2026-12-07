@@ -10,6 +10,7 @@ from typing import Iterable
 
 from live.cycle import ArbitrageOpportunity
 from live.telegram_notify import send_message
+from live.telegram_control import control_keyboard
 from config import PUBLIC_SCAN_ONLY
 
 log = logging.getLogger("live.telegram_alerts")
@@ -92,7 +93,6 @@ def notify_opportunities(opportunities: Iterable[ArbitrageOpportunity], usdt_tom
             "⚠️ ارقام تخمینی‌اند؛ عمق بازار، کارمزد و لغزش قیمت می‌توانند نتیجه واقعی را تغییر دهند.",
             "",
         ])
-        # Keep the Telegram message comfortably below the 4000-character Bot API limit.
         shown = items[:20]
         for index, opp in enumerate(shown, 1):
             status = "🆕 هشدار تازه" if freshness[id(opp)] else "🔁 در بازه جلوگیری از تکرار"
@@ -140,7 +140,7 @@ def notify_opportunities(opportunities: Iterable[ArbitrageOpportunity], usdt_tom
     if len(message) > 3900:
         message = message[:3850] + "\n… ادامه فهرست به دلیل محدودیت طول پیام حذف شد."
     try:
-        send_message(message)
+        send_message(message, reply_markup=control_keyboard())
     except Exception as exc:
         log.warning("Telegram scan report failed: %s", str(exc)[:180])
         return 0

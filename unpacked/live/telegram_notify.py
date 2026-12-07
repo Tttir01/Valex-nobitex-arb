@@ -6,9 +6,10 @@ import os
 import time
 import urllib.error
 import urllib.request
+from typing import Any
 
 
-def send_message(text: str) -> None:
+def send_message(text: str, reply_markup: dict[str, Any] | None = None) -> None:
     token = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
     chat_id = os.getenv("TELEGRAM_CHAT_ID", "").strip()
     if not token or not chat_id:
@@ -17,14 +18,16 @@ def send_message(text: str) -> None:
         raise ValueError("Telegram message must contain 1..4000 characters")
 
     url = f"https://api.telegram.org/bot{token}/sendMessage"
-    payload = json.dumps({
+    payload: dict[str, Any] = {
         "chat_id": chat_id,
         "text": text,
         "disable_web_page_preview": True,
-    }).encode("utf-8")
+    }
+    if reply_markup is not None:
+        payload["reply_markup"] = reply_markup
     request = urllib.request.Request(
         url,
-        data=payload,
+        data=json.dumps(payload).encode("utf-8"),
         headers={"Content-Type": "application/json"},
         method="POST",
     )

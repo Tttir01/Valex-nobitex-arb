@@ -1,7 +1,6 @@
 """Tests for bounded retry behavior in the Telegram Bot API notifier."""
 import json
 import unittest
-from contextlib import contextmanager
 from unittest.mock import patch
 from urllib.error import HTTPError, URLError
 
@@ -74,6 +73,22 @@ class TelegramNotifyTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "not configured"):
                 send_message("test report")
         urlopen.assert_not_called()
+
+    def test_inline_keyboard_is_included_in_message_payload(self):
+        markup = {"inline_keyboard": [[{"text": "Status", "callback_data": "status"}]]}
+        with patch.dict("os.environ", {
+            "TELEGRAM_BOT_TOKEN": "test-token",
+            "TELEGRAM_CHAT_ID": "test-chat",
+        }), patch(
+            "live.telegram_notify.urllib.request.urlopen",
+            return_value=FakeResponse(),
+        ) as urlopen:
+            send_message("scan report", reply_markup=markup)
+
+        request = urlopen.call_args.args[0]
+        payload = json.loads(request.data.decode("utf-8"))
+        self.assertEqual(payload["reply_markup"], markup)
+        self.assertEqual(payload["chat_id"], "test-chat")
 
 
 if __name__ == "__main__":
