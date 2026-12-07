@@ -39,6 +39,8 @@ This prints wallet balances and currently open orders from both exchanges. It ne
 The separate `live.exchange_order_store.ExchangeOrderStore` uses SQLite (WAL + FULL synchronous mode) to persist order intents, exchange order IDs, cumulative fills, terminal state, and an append-only event history. It is separate from the paper ledger and never submits or cancels orders.
 
 Use a path on a durable local disk or persistent volume, not an ephemeral GitHub Actions runner:
+Set `EXCHANGE_ORDER_DB_PATH` in the long-running service environment to the mounted-volume path, for example `EXCHANGE_ORDER_DB_PATH=/var/lib/valex-arb/exchange-orders.sqlite3`. The scanner now runs read-only startup reconciliation against this database when `PUBLIC_SCAN_ONLY=false`. If the variable is absent, startup recovery is explicitly reported as unavailable; it does not silently create a misleading production journal on an ephemeral runner.
+
 ```python
 from live.exchange_order_store import ExchangeOrderStore, reconcile_order_by_client_id
 from live.account import WallexAccount, NobitexAccount
