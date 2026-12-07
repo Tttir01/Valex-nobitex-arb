@@ -31,6 +31,8 @@ jobs:
           fi
           echo "Nobitex spot token secret: configured"
       - name: Verify authenticated read-only order endpoints (no orders submitted)
+        id: private_auth
+        continue-on-error: true
         env:
           WALLEX_API_KEY: ${{ secrets.WALLEX_API_KEY }}
           NOBITEX_SPOT_TOKEN: ${{ secrets.NOBITEX_SPOT_TOKEN }}
@@ -163,3 +165,8 @@ jobs:
       - name: Fail if checks failed
         if: steps.checks.outcome == 'failure'
         run: exit 1
+      - name: Fail job when authenticated read-only access is rejected
+        if: steps.private_auth.outcome == 'failure'
+        run: |
+          echo "::error::Private read-only API authentication failed; no order was submitted."
+          exit 1
