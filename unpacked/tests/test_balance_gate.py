@@ -37,8 +37,10 @@ class BalanceGateTests(unittest.TestCase):
         self.assertEqual(count, 1)
         output = "\n".join(captured.output)
         self.assertIn("asset=USDT", output)
-        self.assertIn("free=10", output)
-        self.assertIn("locked=2.5", output)
+        self.assertIn("status=available", output)
+        self.assertNotIn("free=10", output)
+        self.assertNotIn("locked=2.5", output)
+        self.assertNotIn("12.5", output)
         self.assertNotIn("availableBalance", output)
 
     def test_readonly_nobitex_rial_snapshot_converts_to_toman(self):
@@ -50,7 +52,8 @@ class BalanceGateTests(unittest.TestCase):
         self.assertEqual(count, 1)
         output = "\n".join(captured.output)
         self.assertIn("unit=TMN raw_unit=RLS", output)
-        self.assertIn("free=1000000", output)
-        self.assertIn("locked=200000", output)
+        self.assertIn("status=available", output)
+        self.assertNotIn("1000000", output)
+        self.assertNotIn("200000", output)
 
 if __name__=="__main__": unittest.main()
