@@ -85,7 +85,7 @@ def main():
         try: parts += section("نوبیتکس", nobitex_rows())
         except Exception as exc: parts += ["🏦 نوبیتکس", f"⚠️ دریافت موجودی ناموفق: {type(exc).__name__}"]
     parts += ["🔒 فقط دریافت اطلاعات؛ هیچ سفارش یا انتقالی انجام نشده است."]
-    send("\\n".join(parts))
+    send("\n".join(parts))
 
 if __name__ == "__main__":
     main()
