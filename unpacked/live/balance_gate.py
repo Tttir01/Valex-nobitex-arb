@@ -111,8 +111,10 @@ def log_balance_snapshot(exchange: str, balances) -> int:
                 locked /= Decimal("10")
                 total /= Decimal("10")
             unit = "TMN" if exchange == "nobitex" and asset in ("RLS", "IRT", "TMN") else asset
-            log.info("BALANCE SNAPSHOT | exchange=%s asset=%s unit=%s raw_unit=%s free=%.12g locked=%.12g total=%.12g",
-                     exchange, asset, unit, asset, float(free), float(locked), float(total))
+            # GitHub Actions logs and artifacts may be visible to repository readers.
+            # Never publish exact wallet amounts; retain only asset/schema health.
+            log.info("BALANCE SNAPSHOT | exchange=%s asset=%s unit=%s status=available",
+                     exchange, asset, unit)
             emitted += 1
         except (BalanceDataError, TypeError, ValueError):
             log.info("BALANCE SNAPSHOT | exchange=%s asset=%s status=unknown_schema",
