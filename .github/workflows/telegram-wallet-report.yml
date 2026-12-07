@@ -11,6 +11,7 @@ on:
           - wallex
           - nobitex
           - both
+          - orders
 
 permissions:
   contents: read
