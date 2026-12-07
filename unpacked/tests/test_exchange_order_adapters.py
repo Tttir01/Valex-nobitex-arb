@@ -323,6 +323,16 @@ class ExchangeOrderAdapterTests(unittest.TestCase):
         self.assertEqual(state["filled_quantity"], 0.75)
         self.assertTrue(state["has_partial_fill"])
 
+    def test_nobitex_new_and_inactive_states_remain_nonterminal(self):
+        for raw_status in ("New", "Inactive"):
+            with self.subTest(status=raw_status):
+                state = normalize_order_state("nobitex", {"order": {
+                    "status": raw_status, "amount": "2",
+                    "matchedAmount": "0", "unmatchedAmount": "2",
+                }})
+                self.assertEqual(state["status"], "open")
+                self.assertFalse(state["is_terminal"])
+
     def test_unknown_order_status_fails_closed(self):
         state = normalize_order_state("nobitex", {"order": {
             "status": "SomethingNew", "amount": "1", "matchedAmount": "0"
