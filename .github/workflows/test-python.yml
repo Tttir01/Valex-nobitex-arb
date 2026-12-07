@@ -30,6 +30,56 @@ jobs:
             exit 1
           fi
           echo "Nobitex spot token secret: configured"
+      - name: Verify authenticated read-only order endpoints (no orders submitted)
+        env:
+          WALLEX_API_KEY: ${{ secrets.WALLEX_API_KEY }}
+          NOBITEX_SPOT_TOKEN: ${{ secrets.NOBITEX_SPOT_TOKEN }}
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          import urllib.error
+          import urllib.request
+
+          checks = [
+              (
+                  "Wallex",
+                  "https://api.wallex.ir/v1/account/openOrders",
+                  {"X-API-Key": os.environ.get("WALLEX_API_KEY", "")},
+                  lambda d: d.get("success") is True
+                      and isinstance((d.get("result") or {}).get("orders"), list),
+              ),
+              (
+                  "Nobitex",
+                  "https://apiv2.nobitex.ir/market/orders/list?status=open&details=2&pageSize=10",
+                  {"Authorization": "Token " + os.environ.get("NOBITEX_SPOT_TOKEN", "")},
+                  lambda d: d.get("status") == "ok" and isinstance(d.get("orders"), list),
+              ),
+          ]
+          failed = []
+          for name, url, headers, validate in checks:
+              if not next(iter(headers.values()), ""):
+                  print(f"{name} read-only auth: FAIL (secret missing)")
+                  failed.append(name)
+                  continue
+              try:
+                  request = urllib.request.Request(url, headers={"Accept": "application/json", **headers})
+                  with urllib.request.urlopen(request, timeout=15) as response:
+                      data = json.loads(response.read())
+                  if validate(data):
+                      print(f"{name} read-only auth: PASS")
+                  else:
+                      print(f"{name} read-only auth: FAIL (unexpected response schema)")
+                      failed.append(name)
+              except urllib.error.HTTPError as exc:
+                  print(f"{name} read-only auth: FAIL (HTTP {exc.code})")
+                  failed.append(name)
+              except Exception as exc:
+                  print(f"{name} read-only auth: FAIL ({type(exc).__name__})")
+                  failed.append(name)
+          if failed:
+              raise SystemExit("Authenticated read-only checks failed: " + ", ".join(failed))
+          PY
       - name: Install pinned PostgreSQL integration-test driver
         run: python -m pip install "psycopg[binary]==3.2.9"
       - name: Compile, tests, imports and public API smoke test
