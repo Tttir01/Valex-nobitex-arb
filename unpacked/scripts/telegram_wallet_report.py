@@ -53,6 +53,33 @@ def nobitex_rows():
         merged[asset] = (old[0]+free, old[1]+locked, old[2]+(total or free+locked))
     return [(a, *v) for a, v in merged.items() if any(v)]
 
+def open_orders():
+    lines = ["📋 سفارش‌های باز — فقط نمایش"]
+    found = 0
+    for name, account in (("والکس", WallexAccount()), ("نوبیتکس", NobitexAccount())):
+        try:
+            orders = account.open_orders()
+            lines.append(f"🏦 {name}: {len(orders)} سفارش باز")
+            for order in orders[:10]:
+                if not isinstance(order, dict):
+                    continue
+                symbol = str(order.get("symbol") or order.get("pair") or
+                             (str(order.get("srcCurrency", "")).upper() + "/" +
+                              str(order.get("dstCurrency", "")).upper())).strip("/")
+                side = str(order.get("side") or order.get("type") or "نامشخص")
+                amount = order.get("amount", order.get("origQty", order.get("quantity", "—")))
+                price = order.get("price", order.get("avgPrice", "—"))
+                lines.append(f"• {symbol or 'نماد نامشخص'} | {side} | مقدار {amount} | قیمت {price}")
+                found += 1
+            if len(orders) > 10:
+                lines.append(f"… و {len(orders)-10} سفارش دیگر")
+        except Exception as exc:
+            lines.append(f"🏦 {name}: دریافت ناموفق ({type(exc).__name__})")
+    if not found and all("دریافت ناموفق" not in x for x in lines):
+        lines.append("هیچ سفارش بازی گزارش نشد.")
+    lines.append("🔒 این بخش فقط وضعیت را می‌خواند؛ هیچ سفارشی لغو یا ثبت نمی‌شود.")
+    return lines
+
 def section(name, rows):
     lines = [f"🏦 {name}"]
     if not rows:
