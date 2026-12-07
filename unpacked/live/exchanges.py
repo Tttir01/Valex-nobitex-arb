@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import math
 import time
 from dataclasses import dataclass, field
 from typing import Optional
@@ -126,6 +127,21 @@ def normalize_order_state(exchange: str, response: dict) -> dict:
     }
 
 
+def _validate_limit_order(side: str, symbol: str, price: float, amount: float) -> None:
+    """Validate order inputs before constructing any private API request."""
+    if not isinstance(side, str) or side.lower() not in ("buy", "sell"):
+        raise ValueError("side must be buy or sell")
+    if not isinstance(symbol, str) or not symbol.strip() or any(ch.isspace() for ch in symbol):
+        raise ValueError("symbol must be a non-empty market code without whitespace")
+    for name, value in (("price", price), ("amount", amount)):
+        try:
+            numeric = float(value)
+        except (TypeError, ValueError, OverflowError) as exc:
+            raise ValueError(f"{name} must be a finite positive number") from exc
+        if not math.isfinite(numeric) or numeric <= 0:
+            raise ValueError(f"{name} must be a finite positive number")
+
+
 # ── Wallex client ───────────────────────────────────────────────────────────
 
 class WallexClient:
@@ -137,7 +153,6 @@ class WallexClient:
 
     def __init__(self) -> None:
         self.base = WALLEX_BASE.rstrip("/")
-        self.api_key = WALLEX_API_KEY
         self.api_key = WALLEX_API_KEY
 
     def _request(self, method: str, path: str, payload: dict | None = None) -> dict:
@@ -307,12 +322,9 @@ class WallexClient:
         POST /v1/account/orders
         Limit order fields: symbol, type=LIMIT, side=BUY|SELL, price, quantity.
         """
-        if side.lower() not in ("buy", "sell"):
-            raise ValueError("side must be buy or sell")
+        _validate_limit_order(side, symbol, price, amount)
         if order_type.lower() != "limit":
             raise ValueError("Only LIMIT orders are supported by this adapter")
-        if price <= 0 or amount <= 0:
-            raise ValueError("price and amount must be positive")
         path = "/v1/account/orders"
         payload = {
             "symbol": symbol.upper(),
@@ -329,11 +341,15 @@ class WallexClient:
             payload["client_id"] = client_order_id
         resp = self._request("POST", path, payload)
         result = resp.get("result", {}) if isinstance(resp, dict) else {}
-        ok = resp.get("success") is True and isinstance(result, dict)
+        raw_order_id = (result.get("clientOrderId") or result.get("id")) if isinstance(result, dict) else None
+        order_id = str(raw_order_id).strip() if raw_order_id is not None else ""
+        # A successful HTTP/API envelope without a durable order identifier is
+        # not a successful placement: recovery could not reconcile it safely.
+        ok = resp.get("success") is True and isinstance(result, dict) and bool(order_id)
         return OrderResult(
             ok=ok, exchange="wallex", side=side, symbol=symbol,
             price=price, amount=amount,
-            order_id=str(result.get("clientOrderId", "")) if ok else None,
+            order_id=order_id if ok else None,
             raw=resp,
             error=resp.get("message", resp.get("error", "")) if not ok else "",
         )
@@ -700,12 +716,9 @@ class NobitexClient:
         POST /market/orders/add
         Symbols are split into srcCurrency and dstCurrency (e.g. BTCUSDT).
         """
-        if side.lower() not in ("buy", "sell"):
-            raise ValueError("side must be buy or sell")
+        _validate_limit_order(side, symbol, price, amount)
         if order_type.lower() != "limit":
             raise ValueError("Only limit orders are supported by this adapter")
-        if price <= 0 or amount <= 0:
-            raise ValueError("price and amount must be positive")
         src, dst = self._split_symbol(symbol)
         payload = {
             "type": side.lower(),
