@@ -308,7 +308,8 @@ class ScannerTests(unittest.TestCase):
                         opportunity_notify.notify_opportunities([opp])
         message=send.call_args.args[0]
         self.assertIn("PAPER ONLY",message)
-        self.assertIn("ACCOUNT_STATUS_NOT_INCLUDED",message)
+        self.assertIn("BALANCE_STATUS_UNKNOWN",message)
+        self.assertIn("نامشخص=1",message)
 
     def test_live_fails_closed(self):
         opp=ArbitrageOpportunity("BTCIRT","wallex","nobitex",100,110,1.0)
