@@ -15,6 +15,7 @@ from live.risk import RiskManager
 from live.account import WallexAccount, NobitexAccount
 from live.balance_gate import check_opportunity_balance, log_balance_snapshot
 from live.order_recovery import read_only_open_order_guard
+from live.exchange_order_store import ExchangeOrderStore, reconcile_unresolved_orders
 from config import (
     SCAN_INTERVAL, DEFAULT_SYMBOLS, TRADE_AMOUNT_USDT, TRADE_AMOUNT_TOMAN,
     MAX_DAILY_LOSS, MAX_CONCURRENT_ORDERS, COOLDOWN_SECONDS,
@@ -107,6 +108,39 @@ def main():
     risk = RiskManager(MAX_DAILY_LOSS, MAX_CONCURRENT_ORDERS, COOLDOWN_SECONDS, STOP_ON_LOSS)
     _initialize_paper_artifacts(risk)
     wallex, nobitex = WallexClient(), NobitexClient()
+
+    # Persistent startup recovery is read-only. A GitHub Actions workspace is
+    # ephemeral, so the journal path must be explicitly supplied from a durable
+    # mounted volume (for example, a Render persistent disk).
+    if not PUBLIC_SCAN_ONLY:
+        journal_path = os.getenv("EXCHANGE_ORDER_DB_PATH", "").strip()
+        if not journal_path:
+            log.warning(
+                "PERSISTENT ORDER JOURNAL NOT CONFIGURED: set EXCHANGE_ORDER_DB_PATH "
+                "to a file on durable storage; startup recovery unavailable; LIVE remains disabled"
+            )
+        else:
+            try:
+                journal = ExchangeOrderStore(journal_path)
+                recovery = reconcile_unresolved_orders(
+                    journal, WallexAccount(), NobitexAccount()
+                )
+                log.info(
+                    "PERSISTENT ORDER JOURNAL RECOVERY | checked=%d unresolved=%d "
+                    "integrity_ok=%s safe_to_submit=%s",
+                    recovery["checked"], recovery["unresolved_remaining"],
+                    recovery["integrity"]["ok"], recovery["safe_to_submit"],
+                )
+                if recovery["unresolved_remaining"] or not recovery["integrity"]["ok"]:
+                    log.error(
+                        "ORDER JOURNAL HAS UNRESOLVED/INVALID RECORDS: no automatic retry; "
+                        "manual reconciliation required"
+                    )
+            except Exception as journal_exc:
+                log.error(
+                    "PERSISTENT ORDER JOURNAL RECOVERY FAILED: %s; no automatic retry",
+                    type(journal_exc).__name__,
+                )
     if args.symbols.strip():
         symbols = sorted(set(s.strip().upper() for s in args.symbols.split(",") if s.strip()))
         log.info("Using explicitly requested symbols: %d", len(symbols))
