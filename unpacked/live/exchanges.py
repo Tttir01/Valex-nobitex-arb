@@ -11,6 +11,7 @@ import hashlib
 import hmac
 import math
 import time
+from decimal import Decimal
 from dataclasses import dataclass, field
 from typing import Optional
 from urllib.request import Request, urlopen
@@ -726,7 +727,9 @@ class NobitexClient:
             "srcCurrency": src,
             "dstCurrency": dst,
             "amount": str(amount),
-            "price": str(price),
+            # Scanner-facing TMN prices are in Toman, while Nobitex's RLS
+            # spot API requires Rial. Convert exactly once at this API edge.
+            "price": format(Decimal(str(price)) * (Decimal("10") if dst == "rls" else Decimal("1")), "f"),
         }
         if client_order_id is not None:
             client_order_id = str(client_order_id).strip()
