@@ -283,5 +283,42 @@ class ExchangeOrderAdapterTests(unittest.TestCase):
             normalize_order_state("unknown", {})
 
 
+
+    def test_wallex_success_envelope_without_order_id_is_not_accepted(self):
+        client = WallexClient()
+        with patch("live.exchanges.ENABLE_LIVE_TRADING", True), patch.object(
+            client, "_request", return_value={"success": True, "result": {"status": "NEW"}}
+        ):
+            result = client.place_order("buy", "BTCUSDT", 50000, 0.001)
+        self.assertFalse(result.ok)
+        self.assertIsNone(result.order_id)
+
+    def test_wallex_accepts_exchange_order_id_when_client_order_id_is_absent(self):
+        client = WallexClient()
+        with patch("live.exchanges.ENABLE_LIVE_TRADING", True), patch.object(
+            client, "_request", return_value={"success": True, "result": {"id": 9876}}
+        ):
+            result = client.place_order("buy", "BTCUSDT", 50000, 0.001)
+        self.assertTrue(result.ok)
+        self.assertEqual(result.order_id, "9876")
+
+    def test_non_finite_or_non_positive_order_values_are_rejected_before_request(self):
+        for client in (WallexClient(), NobitexClient()):
+            for bad_value in (float("nan"), float("inf"), float("-inf"), 0, -1):
+                with self.subTest(exchange=type(client).__name__, value=bad_value):
+                    with patch.object(client, "_request") as request:
+                        with self.assertRaisesRegex(ValueError, "finite positive"):
+                            client.place_order("buy", "BTCUSDT", bad_value, 1)
+                    request.assert_not_called()
+
+    def test_invalid_order_market_code_is_rejected_before_request(self):
+        for client in (WallexClient(), NobitexClient()):
+            with self.subTest(exchange=type(client).__name__):
+                with patch.object(client, "_request") as request:
+                    with self.assertRaisesRegex(ValueError, "symbol"):
+                        client.place_order("buy", "BTC USDT", 1, 1)
+                request.assert_not_called()
+
+
 if __name__ == "__main__":
     unittest.main()
