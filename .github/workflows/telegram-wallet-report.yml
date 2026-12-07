@@ -1,0 +1,41 @@
+name: Telegram read-only wallet report
+
+on:
+  workflow_dispatch:
+    inputs:
+      exchange:
+        description: Exchange wallet to report
+        required: true
+        type: choice
+        options:
+          - wallex
+          - nobitex
+          - both
+
+permissions:
+  contents: read
+
+jobs:
+  wallet-report:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install read-only account dependency
+        run: python -m pip install --disable-pip-version-check cryptography
+      - name: Send wallet snapshot to Telegram
+        working-directory: unpacked
+        env:
+          PYTHONPATH: .
+          EXCHANGE: ${{ inputs.exchange }}
+          WALLEX_API_KEY: ${{ secrets.WALLEX_API_KEY }}
+          NOBITEX_API_KEY: ${{ secrets.NOBITEX_API_KEY }}
+          NOBITEX_API_PRIVATE_KEY: ${{ secrets.NOBITEX_API_PRIVATE_KEY }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: python -m scripts.telegram_wallet_report
