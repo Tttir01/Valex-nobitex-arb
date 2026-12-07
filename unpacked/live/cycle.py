@@ -414,7 +414,10 @@ def scan_opportunities(wallex:WallexClient,nobitex:NobitexClient,
                             if diagnostics is not None:
                                 diagnostics.append({"symbol":symbol,"reason":"فعالیت معاملاتی والکس قدیمی است",
                                     "estimated_net_pct":net,"estimated_net_quote":net_quote,
-                                    "quote_currency":quote_currency,"age_seconds":trade_age})
+                                    "quote_currency":quote_currency,"age_seconds":trade_age,
+                                    "buy_exchange":buy_ex,"sell_exchange":sell_ex,
+                                    "buy_price":buy_avg,"sell_price":sell_avg,
+                                    "quote_amount":spent})
                             log.warning("STALE WALLEX TRADE ACTIVITY %s; opportunity suppressed (age_seconds=%.1f estimated_net=%.4f%% net_quote=%.8g %s)",
                                         symbol,trade_age,net,net_quote,quote_currency)
                             continue
