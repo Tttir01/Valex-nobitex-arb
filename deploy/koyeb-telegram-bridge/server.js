@@ -14,7 +14,7 @@ function keyboard() {
       [{ text: "📊 وضعیت ربات" }, { text: "🔄 اسکن فوری" }],
       [{ text: "🧪 اجرای شبیه‌سازی" }, { text: "📈 وضعیت حالت آزمایشی" }],
       [{ text: "💰 کیف پول والکس" }, { text: "💰 کیف پول نوبیتکس" }],
-      [{ text: "📊 مجموع دارایی‌ها" }, { text: "📋 سفارش‌های باز" }],
+      [{ text: "📊 گزارش هر دو کیف پول" }, { text: "📋 سفارش‌های باز" }],
       [{ text: "🔐 راهنما و امنیت" }],
       [{ text: "🔒 معامله واقعی (قفل)" }, { text: "🛑 توقف اسکن" }],
       [{ text: "🔃 منوی اصلی" }],
@@ -148,7 +148,7 @@ async function handleUpdate(update) {
     await requestWalletReport(chatId, "wallex");
   } else if (command === "💰 کیف پول نوبیتکس") {
     await requestWalletReport(chatId, "nobitex");
-  } else if (command === "📊 مجموع دارایی‌ها") {
+  } else if (command === "📊 گزارش هر دو کیف پول") {
     await requestWalletReport(chatId, "both");
   } else if (command === "📋 سفارش‌های باز") {
     await requestWalletReport(chatId, "orders");
