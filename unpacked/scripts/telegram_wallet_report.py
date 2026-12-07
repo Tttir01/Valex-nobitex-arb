@@ -111,6 +111,8 @@ def main():
     if target in ("nobitex", "both"):
         try: parts += section("نوبیتکس", nobitex_rows())
         except Exception as exc: parts += ["🏦 نوبیتکس", f"⚠️ دریافت موجودی ناموفق: {type(exc).__name__}"]
+    if target == "orders":
+        parts = ["📒 گزارش سفارش‌های باز — فقط‌خواندنی", "زمان: UTC"] + open_orders()
     parts += ["🔒 فقط دریافت اطلاعات؛ هیچ سفارش یا انتقالی انجام نشده است."]
     send("\n".join(parts))
 
