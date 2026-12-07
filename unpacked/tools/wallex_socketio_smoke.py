@@ -21,6 +21,13 @@ def main() -> int:
     if not 5 <= args.seconds <= 45:
         parser.error("--seconds must be between 5 and 45")
 
+    # Compare the documented Socket.IO route with the known REST API route.
+    try:
+        rest = requests.get(URL + "/v2/depth/all", timeout=8)
+        log.info("REST_PROBE status=%d", rest.status_code)
+    except Exception as exc:
+        log.error("REST_PROBE_FAILED type=%s detail=%s", type(exc).__name__, str(exc)[:180])
+
     # Probe the Engine.IO v3 polling handshake first.
     try:
         probe = requests.get(
