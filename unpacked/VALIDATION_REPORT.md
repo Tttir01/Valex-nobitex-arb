@@ -4,5 +4,5 @@
 - Telegram poller compile exit: 0
 - Unit tests exit: 0
 - Application imports exit: 0
-API smoke: PASS
-RESULT=PASS
+API smoke: FAIL: Wallex BTCUSDT
+RESULT=FAIL
