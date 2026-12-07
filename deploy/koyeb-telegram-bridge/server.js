@@ -150,6 +150,10 @@ async function handleUpdate(update) {
     await requestWalletReport(chatId, "nobitex");
   } else if (command === "📊 مجموع دارایی‌ها") {
     await requestWalletReport(chatId, "both");
+  } else if (command === "📋 سفارش‌های باز") {
+    await requestWalletReport(chatId, "orders");
+  } else if (command === "🔐 راهنما و امنیت") {
+    await reply(chatId, "🔐 راهنمای پنل\n• کیف پول‌ها: فقط دریافت موجودی آزاد و مسدود\n• سفارش‌های باز: فقط مشاهده؛ لغو سفارش ممکن نیست\n• اسکن و شبیه‌سازی: بدون ثبت سفارش واقعی\n• معامله واقعی: قفل و غیرفعال\n• کلیدهای API و توکن‌ها را برای هیچ‌کس ارسال نکنید.");
   } else if (command === "📈 وضعیت حالت آزمایشی") {
     await reply(chatId, "🧪 حالت شبیه‌سازی اجباری است. هیچ سفارش واقعی ثبت نمی‌شود.");
   } else if (["/stop", "🛑 توقف اسکن"].includes(command)) {
