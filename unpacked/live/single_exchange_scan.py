@@ -55,8 +55,9 @@ def run(amount_toman: float) -> list:
             capital_toman = min(float(amount_toman), available_toman)
             if capital_toman <= 0:
                 raise RuntimeError("no free Toman balance")
-            log.info("TRIANGLE CAPITAL | venue=%s requested=%.0f free=%.0f used=%.0f TOMAN",
-                     name, amount_toman, available_toman, capital_toman)
+            # Do not expose exact wallet balances in GitHub Actions logs.
+            log.info("TRIANGLE CAPITAL | venue=%s requested=%.0f free_balance=available sized_to_request=%s",
+                     name, amount_toman, capital_toman >= float(amount_toman))
             books = client.get_all_depths()
             scan_successes += 1
             now = time.time()
