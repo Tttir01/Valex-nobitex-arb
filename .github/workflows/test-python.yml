@@ -63,7 +63,10 @@ jobs:
                   # AccountAPIError contains only sanitized HTTP status and allow-listed
                   # server message/code. Never print headers, request data, or secrets.
                   if type(exc).__name__ == "AccountAPIError":
-                      diagnostic = str(exc)[:220]
+                      import re
+                      diagnostic = re.sub(r"[^A-Za-z0-9 _.-]", "", str(exc))
+                      diagnostic = re.sub(r"[A-Za-z0-9_.-]{25,}", "[redacted]", diagnostic)[:120]
+                      diagnostic = diagnostic or "AccountAPIError"
                   else:
                       diagnostic = type(exc).__name__
                   print(f"{name} read-only auth: FAIL ({diagnostic})")
