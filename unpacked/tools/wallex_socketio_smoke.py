@@ -1,4 +1,4 @@
-"""Read-only smoke test for Wallex Socket.IO public market streams."""
+"""Read-only diagnostic for Wallex REST and Socket.IO public streams."""
 from __future__ import annotations
 
 import argparse
@@ -14,6 +14,32 @@ SYMBOL = "BTCUSDT"
 log = logging.getLogger("wallex_socketio_smoke")
 
 
+def probe_handshakes() -> None:
+    session = requests.Session()
+    session.headers.update({"User-Agent": "WallexReadOnlySocketProbe/1.0"})
+    try:
+        rest = session.get(URL + "/v2/depth/all", timeout=8)
+        log.info("REST_PROBE status=%d", rest.status_code)
+    except Exception as exc:
+        log.error("REST_PROBE_FAILED type=%s detail=%s", type(exc).__name__, str(exc)[:160])
+
+    # Engine.IO v3 is expected for Socket.IO 2.x; EIO=4 is diagnostic only.
+    for path in ("/socket.io/", "/socket.io"):
+        for eio in ("3", "4"):
+            try:
+                response = session.get(
+                    URL + path,
+                    params={"EIO": eio, "transport": "polling", "t": "readonlyprobe"},
+                    timeout=8,
+                )
+                body = response.text[:160].replace("\n", " ")
+                log.info("POLLING_PROBE path=%s EIO=%s status=%d body=%s",
+                         path, eio, response.status_code, body)
+            except Exception as exc:
+                log.error("POLLING_PROBE_FAILED path=%s EIO=%s type=%s detail=%s",
+                          path, eio, type(exc).__name__, str(exc)[:160])
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--seconds", type=int, default=20)
@@ -21,30 +47,7 @@ def main() -> int:
     if not 5 <= args.seconds <= 45:
         parser.error("--seconds must be between 5 and 45")
 
-    # Compare the documented Socket.IO route with the known REST API route.
-    try:
-        rest = requests.get(URL + "/v2/depth/all", timeout=8)
-        log.info("REST_PROBE status=%d", rest.status_code)
-    except Exception as exc:
-        log.error("REST_PROBE_FAILED type=%s detail=%s", type(exc).__name__, str(exc)[:180])
-
-    # Probe the Engine.IO v3 polling handshake first.
-    try:
-        probe = requests.get(
-            URL + "/socket.io/",
-            params={"EIO": "3", "transport": "polling"},
-            timeout=8,
-        )
-        log.info(
-            "POLLING_PROBE status=%d body=%s",
-            probe.status_code,
-            probe.text[:180].replace("\n", " "),
-        )
-    except Exception as exc:
-        log.error(
-            "POLLING_PROBE_FAILED type=%s detail=%s",
-            type(exc).__name__, str(exc)[:180],
-        )
+    probe_handshakes()
 
     client = socketio.Client(reconnection=False, logger=False, engineio_logger=False)
     counts = {"buyDepth": 0, "sellDepth": 0, "trade": 0}
@@ -72,7 +75,7 @@ def main() -> int:
 
     @client.event
     def connect_error(data):
-        log.error("SOCKET_CONNECT_ERROR type=%s detail=%s", type(data).__name__, str(data)[:240])
+        log.error("SOCKET_CONNECT_ERROR type=%s detail=%s", type(data).__name__, str(data)[:200])
 
     @client.event
     def disconnect():
@@ -85,16 +88,14 @@ def main() -> int:
         while time.monotonic() < deadline and client.connected:
             client.sleep(0.25)
     except Exception as exc:
-        log.error("SOCKET_TEST_FAILED type=%s detail=%s", type(exc).__name__, str(exc)[:240])
+        log.error("SOCKET_TEST_FAILED type=%s detail=%s", type(exc).__name__, str(exc)[:200])
         return 2
     finally:
         if client.connected:
             client.disconnect()
 
-    log.info(
-        "SOCKET_COUNTS symbol=%s buyDepth=%d sellDepth=%d trade=%d",
-        SYMBOL, counts["buyDepth"], counts["sellDepth"], counts["trade"],
-    )
+    log.info("SOCKET_COUNTS symbol=%s buyDepth=%d sellDepth=%d trade=%d",
+             SYMBOL, counts["buyDepth"], counts["sellDepth"], counts["trade"])
     if not connected or counts["buyDepth"] + counts["sellDepth"] == 0:
         log.error("SOCKET_TEST_FAILED reason=no_depth_updates")
         return 1
