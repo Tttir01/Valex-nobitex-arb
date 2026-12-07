@@ -37,9 +37,16 @@ class ExchangeOrderAdapterTests(unittest.TestCase):
 
     def test_nobitex_uses_official_token_header_for_spot_api(self):
         client = NobitexClient()
-        client.api_key = "test-token"
+        client.spot_token = "test-token"
         self.assertEqual(client._headers()["Authorization"], "Token test-token")
     
+    def test_nobitex_spot_order_requires_separate_legacy_token(self):
+        client = NobitexClient()
+        client.spot_token = ""
+        with patch("live.exchanges.ENABLE_LIVE_TRADING", True):
+            with self.assertRaisesRegex(RuntimeError, "NOBITEX_SPOT_TOKEN"):
+                client._request("POST", "/market/orders/add", {})
+
     def test_nobitex_public_orderbook_sets_user_agent_and_reports_safe_http_details(self):
         client = NobitexClient()
         error = HTTPError(
