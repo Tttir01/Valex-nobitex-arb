@@ -215,7 +215,13 @@ class ExchangeOrderStore:
                 decision = {"decision": "quarantine", "reason": "exchange_fill_regressed",
                             "retry_allowed": False}
                 new_filled = row["filled_quantity"]
-            new_exchange_id = str(exchange_order_id) if exchange_order_id is not None else row["exchange_order_id"]
+            snapshot_order = state.get("raw") if isinstance(state.get("raw"), dict) else {}
+            discovered_id = snapshot_order.get("id") or snapshot_order.get("clientOrderId")
+            new_exchange_id = (
+                str(exchange_order_id) if exchange_order_id is not None
+                else str(discovered_id) if discovered_id is not None
+                else row["exchange_order_id"]
+            )
             if decision["decision"] == "quarantine":
                 new_state = "quarantined"
             elif decision["decision"] == "record_filled":
