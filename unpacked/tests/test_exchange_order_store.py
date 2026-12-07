@@ -241,5 +241,40 @@ class ExchangeOrderStoreTests(unittest.TestCase):
         self.assertFalse(result["safe_to_submit"])
 
 
+
+    def test_submission_marker_is_durable_and_consumes_intent_once(self):
+        self.intent("one-shot-001")
+        marked = self.store.begin_submission(
+            exchange="wallex", client_order_id="one-shot-001"
+        )
+        self.assertEqual(marked["state"], "submission_attempted")
+        self.assertFalse(marked["decision"] == "retry_allowed")
+        self.assertIn("submission_attempted", [
+            e["event_type"] for e in self.store.events(
+                exchange="wallex", client_order_id="one-shot-001"
+            )
+        ])
+        restarted = ExchangeOrderStore(self.path)
+        persisted = restarted.get_order(
+            exchange="wallex", client_order_id="one-shot-001"
+        )
+        self.assertEqual(persisted["state"], "submission_attempted")
+        with self.assertRaisesRegex(RuntimeError, "DUPLICATE_SUBMISSION_BLOCKED"):
+            restarted.begin_submission(
+                exchange="wallex", client_order_id="one-shot-001"
+            )
+
+    def test_quarantined_or_partial_intent_cannot_be_submitted_again(self):
+        self.intent("one-shot-002")
+        self.store.mark_lookup_failed(
+            exchange="wallex", client_order_id="one-shot-002",
+            error_type="TimeoutError",
+        )
+        with self.assertRaisesRegex(RuntimeError, "DUPLICATE_SUBMISSION_BLOCKED"):
+            self.store.begin_submission(
+                exchange="wallex", client_order_id="one-shot-002"
+            )
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
