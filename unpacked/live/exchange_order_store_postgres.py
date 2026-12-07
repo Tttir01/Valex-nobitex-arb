@@ -86,16 +86,18 @@ class PostgresExchangeOrderStore:
         )
         now = _utc_now()
         with self._connect() as db:
-            db.execute(
+            inserted = db.execute(
                 """insert into private.exchange_orders
                    (exchange,client_order_id,symbol,side,expected_quantity,limit_price,
                     filled_quantity,remaining_quantity,state,decision,last_reason,created_at,updated_at)
                    values (%s,%s,%s,%s,%s,%s,0,%s,'intent_recorded',
                     'submission_not_authorized','intent_persisted_before_any_submission',%s,%s)
-                   on conflict (exchange,client_order_id) do nothing""",
+                   on conflict (exchange,client_order_id) do nothing
+                   returning *""",
                 (venue, cid, sym, direction, qty, price, qty, now, now),
-            )
-            row = db.execute(
+            ).fetchone()
+            created = inserted is not None
+            row = inserted or db.execute(
                 """select * from private.exchange_orders
                    where exchange=%s and client_order_id=%s for update""",
                 (venue, cid),
@@ -106,7 +108,7 @@ class PostgresExchangeOrderStore:
             supplied = (sym, direction, qty, price)
             if expected != supplied:
                 raise ValueError("client_order_id already exists with different intent")
-            if row["state"] == "intent_recorded" and row["created_at"].isoformat() == now:
+            if created:
                 self._event(db, venue, cid, "intent_registered", {
                     "symbol": sym, "side": direction, "expected_quantity": qty,
                     "limit_price": price, "state": "intent_recorded",
