@@ -1,0 +1,48 @@
+name: Wallex Socket.IO read-only smoke test
+
+on:
+  workflow_dispatch:
+    inputs:
+      seconds:
+        description: "Seconds to listen (5-45)"
+        required: false
+        default: "20"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: wallex-socketio-smoke
+  cancel-in-progress: true
+
+jobs:
+  smoke-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install Socket.IO v2-compatible Python client
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install "python-socketio[client]>=4.6,<5.0"
+
+      - name: Verify installed client major version
+        run: |
+          python - <<'PY'
+          import importlib.metadata
+          version = importlib.metadata.version("python-socketio")
+          print("python-socketio version:", version)
+          assert version.split(".", 1)[0] == "4", "Expected Socket.IO v2-compatible client"
+          PY
+
+      - name: Subscribe to one public Wallex market (read-only)
+        working-directory: unpacked
+        run: |
+          python -m tools.wallex_socketio_smoke --seconds "${{ github.event.inputs.seconds || '20' }}"
