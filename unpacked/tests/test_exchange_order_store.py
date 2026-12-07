@@ -122,6 +122,22 @@ class ExchangeOrderStoreTests(unittest.TestCase):
         self.assertAlmostEqual(row["filled_quantity"], 1)
 
 
+    def test_nobitex_snapshot_persists_numeric_exchange_id_for_future_recovery(self):
+        self.intent("nobi-id-001", "nobitex")
+        row = self.store.record_snapshot(
+            exchange="nobitex", client_order_id="nobi-id-001",
+            response={"order": {
+                "id": 987654321, "status": "Active", "amount": "2",
+                "matchedAmount": "0.5", "unmatchedAmount": "1.5",
+            }},
+        )
+        self.assertEqual(row["exchange_order_id"], "987654321")
+        restored = ExchangeOrderStore(self.path)
+        self.assertEqual(
+            restored.get_order(exchange="nobitex", client_order_id="nobi-id-001")["exchange_order_id"],
+            "987654321",
+        )
+
     def test_wallex_reconciliation_uses_readonly_client_order_status(self):
         self.intent()
         class FakeWallex:
