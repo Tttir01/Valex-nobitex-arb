@@ -16,6 +16,7 @@ from live.account import WallexAccount, NobitexAccount
 from live.balance_gate import check_opportunity_balance, log_balance_snapshot
 from live.order_recovery import read_only_open_order_guard
 from live.exchange_order_store import ExchangeOrderStore, reconcile_unresolved_orders
+from live.exchange_order_store_postgres import PostgresExchangeOrderStore
 from config import (
     SCAN_INTERVAL, DEFAULT_SYMBOLS, TRADE_AMOUNT_USDT, TRADE_AMOUNT_TOMAN,
     MAX_DAILY_LOSS, MAX_CONCURRENT_ORDERS, COOLDOWN_SECONDS,
@@ -109,25 +110,33 @@ def main():
     _initialize_paper_artifacts(risk)
     wallex, nobitex = WallexClient(), NobitexClient()
 
-    # Persistent startup recovery is read-only. A GitHub Actions workspace is
-    # ephemeral, so the journal path must be explicitly supplied from a durable
-    # mounted volume (for example, a Render persistent disk).
+    # Durable startup recovery is read-only. Prefer hosted PostgreSQL for
+    # ephemeral GitHub runners; SQLite is accepted only on a persistent disk.
     if not PUBLIC_SCAN_ONLY:
+        journal_dsn = os.getenv("SUPABASE_DB_URL", "").strip()
         journal_path = os.getenv("EXCHANGE_ORDER_DB_PATH", "").strip()
-        if not journal_path:
-            log.warning(
-                "PERSISTENT ORDER JOURNAL NOT CONFIGURED: set EXCHANGE_ORDER_DB_PATH "
-                "to a file on durable storage; startup recovery unavailable; LIVE remains disabled"
+        if journal_dsn:
+            journal_factory = lambda: PostgresExchangeOrderStore(journal_dsn)
+        elif journal_path:
+            journal_factory = lambda: ExchangeOrderStore(journal_path)
+        else:
+            journal_factory = None
+        if journal_factory is None:
+            log.error(
+                "PERSISTENT ORDER JOURNAL NOT CONFIGURED: set SUPABASE_DB_URL "
+                "to the private Supabase database connection string or mount a durable SQLite disk; "
+                "startup recovery unavailable; LIVE remains disabled"
             )
         else:
             try:
-                journal = ExchangeOrderStore(journal_path)
+                journal = journal_factory()
                 recovery = reconcile_unresolved_orders(
                     journal, WallexAccount(), NobitexAccount()
                 )
                 log.info(
-                    "PERSISTENT ORDER JOURNAL RECOVERY | checked=%d unresolved=%d "
+                    "PERSISTENT ORDER JOURNAL RECOVERY | backend=%s checked=%d unresolved=%d "
                     "integrity_ok=%s safe_to_submit=%s",
+                    "postgresql" if journal_dsn else "sqlite",
                     recovery["checked"], recovery["unresolved_remaining"],
                     recovery["integrity"]["ok"], recovery["safe_to_submit"],
                 )
