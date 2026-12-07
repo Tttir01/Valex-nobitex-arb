@@ -98,7 +98,7 @@ def send(text):
     chunks = []
     current = ""
     for line in str(text).splitlines():
-        candidate = (current + "\\n" + line).strip() if current else line
+        candidate = (current + "\n" + line).strip() if current else line
         if len(candidate) > 3500 and current:
             chunks.append(current)
             current = line[:3500]
