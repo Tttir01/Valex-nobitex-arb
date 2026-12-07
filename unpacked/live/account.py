@@ -129,6 +129,30 @@ class WallexAccount:
             raise AccountAPIError("Wallex balance response has no balances map")
         return balances
 
+    def taker_fee_ceiling(self) -> tuple[float, int]:
+        """Return the maximum authenticated taker fee across markets.
+
+        The triangle scanner consumes existing order-book liquidity, so every
+        leg is a taker. Applying the account's highest market taker rate to all
+        legs is intentionally conservative when market-specific rates differ.
+        """
+        result = _require_wallex_ok(self._get("/v1/account/fee"))
+        if not isinstance(result, dict):
+            raise AccountAPIError("Wallex fee response is invalid")
+        rates = []
+        for market, details in result.items():
+            if not isinstance(details, dict):
+                continue
+            try:
+                rate = float(details.get("takerFeeRate"))
+            except (TypeError, ValueError):
+                continue
+            if 0 <= rate < 1:
+                rates.append(rate)
+        if not rates:
+            raise AccountAPIError("Wallex fee response contains no valid taker rates")
+        return max(rates), len(rates)
+
     def open_orders(self, symbol: str | None = None) -> list[dict]:
         params = {"symbol": symbol} if symbol else None
         result = _require_wallex_ok(self._get("/v1/account/openOrders", params))
