@@ -143,6 +143,58 @@ class ExchangeOrderStore:
                 (venue, cid),
             ).fetchone())
 
+    def begin_submission(self, *, exchange: str, client_order_id: str) -> dict:
+        """Durably consume an order intent before a network submission is attempted.
+
+        This is a one-way gate: the same client ID can never be authorized twice.
+        If the process crashes or the response times out after this commit, the
+        intent remains unresolved and must be reconciled by read-only status lookup.
+        This method itself never contacts an exchange.
+        """
+        venue, cid = str(exchange).strip().lower(), str(client_order_id).strip()
+        if venue not in ("wallex", "nobitex") or not cid:
+            raise ValueError("valid exchange and client_order_id are required")
+        now = _utc_now()
+        with self._connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute(
+                "SELECT * FROM exchange_orders WHERE exchange=? AND client_order_id=?",
+                (venue, cid),
+            ).fetchone()
+            if not row:
+                db.rollback()
+                raise KeyError("exchange order intent not found")
+            if row["state"] != "intent_recorded":
+                db.rollback()
+                raise RuntimeError(
+                    "DUPLICATE_SUBMISSION_BLOCKED: intent is not in the pristine state"
+                )
+            db.execute("""
+                UPDATE exchange_orders SET state='submission_attempted',
+                    decision='submission_outcome_must_be_reconciled',
+                    last_reason='durable_submission_marker_written_before_network_call',
+                    updated_at=?
+                WHERE exchange=? AND client_order_id=? AND state='intent_recorded'
+            """, (now, venue, cid))
+            if db.total_changes < 1:
+                db.rollback()
+                raise RuntimeError("DUPLICATE_SUBMISSION_BLOCKED: intent already consumed")
+            event = {
+                "state": "submission_attempted",
+                "retry_allowed": False,
+                "note": "marker persisted before network call; reconcile before any further action",
+            }
+            db.execute("""
+                INSERT INTO exchange_order_events(exchange,client_order_id,event_type,event_json,created_at)
+                VALUES(?,?,?,?,?)
+            """, (venue, cid, "submission_attempted",
+                  json.dumps(event, sort_keys=True), now))
+            db.commit()
+            return dict(db.execute(
+                "SELECT * FROM exchange_orders WHERE exchange=? AND client_order_id=?",
+                (venue, cid),
+            ).fetchone())
+
     def record_snapshot(self, *, exchange: str, client_order_id: str,
                         response: dict, exchange_order_id: str | int | None = None) -> dict:
         """Persist a normalized read-only snapshot; never treats it as retry permission."""
