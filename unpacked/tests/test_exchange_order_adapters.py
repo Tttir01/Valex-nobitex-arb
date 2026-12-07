@@ -94,6 +94,20 @@ class ExchangeOrderAdapterTests(unittest.TestCase):
         self.assertTrue(result.ok)
         self.assertEqual(result.order_id, "12345")
 
+    def test_nobitex_toman_market_price_is_converted_to_rial_once(self):
+        client = NobitexClient()
+        response = {"status": "ok", "order": {"id": 12346, "status": "Active"}}
+        with patch("live.exchanges.ENABLE_LIVE_TRADING", True), patch.object(
+            client, "_request", return_value=response
+        ) as request:
+            result = client.place_order("buy", "BTC-TMN", 510000, 0.002)
+        request.assert_called_once_with("POST", "/market/orders/add", {
+            "type": "buy", "execution": "limit", "srcCurrency": "btc",
+            "dstCurrency": "rls", "amount": "0.002", "price": "5100000",
+        })
+        self.assertTrue(result.ok)
+        self.assertEqual(result.order_id, "12346")
+
     def test_nobitex_cancel_uses_update_status(self):
         client = NobitexClient()
         with patch("live.exchanges.ENABLE_LIVE_TRADING", True), patch.object(
