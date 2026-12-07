@@ -27,6 +27,9 @@ def _bool(name, default=False):
 
 WALLEX_API_KEY=os.getenv("WALLEX_API_KEY","")
 NOBITEX_API_KEY=os.getenv("NOBITEX_API_KEY","")
+# Legacy spot-order endpoints are documented with Authorization: Token.
+# Keep this credential separate from the Ed25519 API key used by account.py.
+NOBITEX_SPOT_TOKEN=os.getenv("NOBITEX_SPOT_TOKEN","")
 NOBITEX_API_PRIVATE_KEY=os.getenv("NOBITEX_API_PRIVATE_KEY","")
 WALLEX_BASE=os.getenv("WALLEX_BASE","https://api.wallex.ir")
 NOBITEX_BASE=os.getenv("NOBITEX_BASE","https://apiv2.nobitex.ir")
