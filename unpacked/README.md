@@ -48,6 +48,7 @@ store = ExchangeOrderStore("/var/lib/valex-arb/exchange-orders.sqlite3")
 
 The journal API supports:
 - `register_intent(...)`: persist a unique client order intent before any future order submission is implemented.
+- `begin_submission(...)`: atomically consume that intent once, before a future network call. Reusing the same client ID after a timeout, restart, partial fill, or quarantine is blocked; reconcile by read-only lookup instead.
 - `reconcile_order_by_client_id(...)`: query the existing read-only status methods and persist the response.
 - `mark_lookup_failed(...)`: quarantine a record after a timeout or failed lookup.
 - `list_unresolved()`: list intents that are open, partial, quarantined, or otherwise not conclusively terminal.
