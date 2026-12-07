@@ -33,6 +33,7 @@ unpacked/requirements.txt
 unpacked/scripts/account_readonly_check.py
 unpacked/scripts/telegram_wallet_report.py
 unpacked/source-file.env
+unpacked/sql/001_exchange_order_journal.sql
 unpacked/tests/test_account.py
 unpacked/tests/test_balance_gate.py
 unpacked/tests/test_exchange_order_adapters.py
