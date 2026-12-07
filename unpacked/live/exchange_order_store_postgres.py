@@ -11,10 +11,6 @@ import os
 from datetime import datetime, timezone
 from typing import Any
 
-import psycopg
-from psycopg.rows import dict_row
-from psycopg.types.json import Jsonb
-
 from live.order_recovery import decide_order_recovery
 
 
@@ -32,6 +28,11 @@ class PostgresExchangeOrderStore:
         self._initialize()
 
     def _connect(self):
+        try:
+            import psycopg
+            from psycopg.rows import dict_row
+        except ImportError as exc:
+            raise RuntimeError("POSTGRES_DRIVER_MISSING: install project requirements") from exc
         return psycopg.connect(
             self.dsn, connect_timeout=10, sslmode="require", row_factory=dict_row
         )
@@ -70,6 +71,7 @@ class PostgresExchangeOrderStore:
     @staticmethod
     def _event(db, exchange: str, client_order_id: str,
                event_type: str, event: dict, now: str) -> None:
+        from psycopg.types.json import Jsonb
         db.execute(
             """insert into private.exchange_order_events
                (exchange,client_order_id,event_type,event_json,created_at)
