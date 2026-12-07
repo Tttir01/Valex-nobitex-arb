@@ -43,5 +43,6 @@ unpacked/tests/test_order_recovery.py
 unpacked/tests/test_paper_execution.py
 unpacked/tests/test_paper_ledger.py
 unpacked/tests/test_paper_risk.py
+unpacked/tests/test_postgres_order_store_integration.py
 unpacked/tests/test_scanner.py
 unpacked/tests/test_single_exchange.py
