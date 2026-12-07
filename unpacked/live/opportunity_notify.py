@@ -30,7 +30,7 @@ def _load_state(path: Path) -> dict:
         return {}
 
 
-def notify_opportunities(opportunities: Iterable[ArbitrageOpportunity], usdt_toman_rate: float | None = None, rate_source: str = "نوبیتکس", rejected_diagnostics: Iterable[dict] = ()) -> int:
+def notify_opportunities(opportunities: Iterable[ArbitrageOpportunity], usdt_toman_rate: float | None = None, rate_source: str = "نوبیتکس", rejected_diagnostics: Iterable[dict] = (), balance_results: dict[str, tuple[bool, str]] | None = None) -> int:
     """Report every qualifying opportunity; cooldown suppresses alerts, not visibility."""
     token = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
     chat_id = os.getenv("TELEGRAM_CHAT_ID", "").strip()
@@ -65,13 +65,48 @@ def notify_opportunities(opportunities: Iterable[ArbitrageOpportunity], usdt_tom
         if PUBLIC_SCAN_ONLY else
         "حالت اجرا: PAPER ONLY؛ این گزارش به‌تنهایی تأیید موجودی یا مجوز معامله واقعی نیست."
     )
-    opportunity_status = "PUBLIC_THEORETICAL" if PUBLIC_SCAN_ONLY else "ACCOUNT_STATUS_NOT_INCLUDED"
+    balance_results = balance_results or {}
+
+    def _balance_key(opp: ArbitrageOpportunity) -> str:
+        return "|".join((opp.symbol.upper(), opp.buy_exchange.lower(), opp.sell_exchange.lower()))
+
+    def _balance_status(opp: ArbitrageOpportunity) -> str:
+        if PUBLIC_SCAN_ONLY:
+            return "PUBLIC_THEORETICAL — موجودی بررسی نشده"
+        result = balance_results.get(_balance_key(opp))
+        if result is None:
+            return "BALANCE_STATUS_UNKNOWN — نتیجه کنترل موجودی ثبت نشده"
+        eligible, reason = result
+        if eligible:
+            return "BALANCE_READY_PAPER_ONLY — موجودی آزاد و کنترل سفارش باز تأیید شد"
+        safe_reason = str(reason or "کنترل موجودی ناموفق")[:150]
+        return f"THEORETICAL_ONLY — {safe_reason}"
+
+    balance_ready_count = sum(
+        1 for opp in items
+        if not PUBLIC_SCAN_ONLY
+        and (balance_results.get(_balance_key(opp)) is not None)
+        and bool(balance_results[_balance_key(opp)][0])
+    )
+    balance_blocked_count = sum(
+        1 for opp in items
+        if not PUBLIC_SCAN_ONLY
+        and (balance_results.get(_balance_key(opp)) is not None)
+        and not bool(balance_results[_balance_key(opp)][0])
+    )
+    balance_unknown_count = 0 if PUBLIC_SCAN_ONLY else len(items) - balance_ready_count - balance_blocked_count
     lines = [
         "📊 گزارش خودکار اسکن آربیتراژ والکس و نوبیتکس",
         "وضعیت: اسکن بازار با موفقیت انجام شد.",
         f"فرصت‌های واجد شرایط: {len(items)}",
         execution_mode,
-        "⚠️ هزینه انتقال اولیه/Seed در سودها لحاظ نشده؛ شبکه و کارمزد برداشت باید در هر دو صرافی تطبیق داده شود.",
+        (
+            "کنترل موجودی: فقط داده عمومی؛ هیچ موجودی‌ای تأیید نشده."
+            if PUBLIC_SCAN_ONLY else
+            f"کنترل موجودی آزاد: تأییدشده برای PAPER={balance_ready_count} | رد/مسدود={balance_blocked_count} | نامشخص={balance_unknown_count}"
+        ),
+        "⚠️ این کنترل فقط موجودی آزاد و وضعیت سفارش باز را می‌سنجد؛ سود و امکان اجرای واقعی را تضمین نمی‌کند.",
+        "⚠️ هزینه انتقال اولیه/Seed در سودها لحاظ نشده؛ شبکه و کارمزد برداشت باید جداگانه تطبیق داده شود.",
         "",
     ]
     if not items:
@@ -99,7 +134,7 @@ def notify_opportunities(opportunities: Iterable[ArbitrageOpportunity], usdt_tom
             lines.append(
                 f"{index}) {opp.symbol} | خرید {opp.buy_exchange} → فروش {opp.sell_exchange}\n"
                 f"   خرید میانگین: {opp.buy_price:.10g} | فروش میانگین: {opp.sell_price:.10g}\n"
-                f"   وضعیت: {opportunity_status}\n"
+                f"   وضعیت: {_balance_status(opp)}\n"
                 f"   سود خالص تخمینی: {opp.estimated_net_profit_pct:.3f}٪ | "
                 + (f"{opp.estimated_net_profit_quote:.6f} USDT"
                    + (f" ≈ {opp.estimated_net_profit_quote * usdt_toman_rate:,.0f} تومان" if usdt_toman_rate and usdt_toman_rate > 0 else "")
