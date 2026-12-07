@@ -13,6 +13,8 @@ function keyboard() {
     keyboard: [
       [{ text: "📊 وضعیت ربات" }, { text: "🔄 اسکن فوری" }],
       [{ text: "🧪 اجرای شبیه‌سازی" }, { text: "📈 وضعیت حالت آزمایشی" }],
+      [{ text: "💰 کیف پول والکس" }, { text: "💰 کیف پول نوبیتکس" }],
+      [{ text: "📊 مجموع دارایی‌ها" }],
       [{ text: "🔒 معامله واقعی (قفل)" }, { text: "🛑 توقف اسکن" }],
       [{ text: "🔃 منوی اصلی" }],
     ],
@@ -81,6 +83,16 @@ async function startScan(chatId) {
     "✅ فرمان اسکن به GitHub Actions ارسال شد.\nحالت: فقط‌خواندنی و شبیه‌سازی؛ ثبت سفارش واقعی غیرفعال است.\nبرای دیدن نتیجه، «وضعیت ربات» را بزنید.");
 }
 
+async function requestWalletReport(chatId, exchange) {
+  await github("/actions/workflows/telegram-wallet-report.yml/dispatches", {
+    method: "POST",
+    body: JSON.stringify({ ref: REF, inputs: { exchange } }),
+  });
+  const names = { wallex: "والکس", nobitex: "نوبیتکس", both: "والکس و نوبیتکس" };
+  await reply(chatId,
+    `⏳ درخواست دریافت کیف پول ${names[exchange]} ثبت شد.\\nگزارش موجودی پس از خواندن امن API مستقیماً در همین گفت‌وگو ارسال می‌شود.\\nحالت: فقط‌خواندنی؛ سفارش و انتقال وجه غیرفعال.`);
+}
+
 async function status(chatId) {
   const data = await github(`/actions/workflows/${WORKFLOW}/runs?branch=${encodeURIComponent(REF)}&per_page=5`);
   const runs = data.workflow_runs || [];
@@ -131,6 +143,12 @@ async function handleUpdate(update) {
     await status(chatId);
   } else if (["/scan", "🔄 اسکن فوری", "🧪 اجرای شبیه‌سازی"].includes(command)) {
     await startScan(chatId);
+  } else if (command === "💰 کیف پول والکس") {
+    await requestWalletReport(chatId, "wallex");
+  } else if (command === "💰 کیف پول نوبیتکس") {
+    await requestWalletReport(chatId, "nobitex");
+  } else if (command === "📊 مجموع دارایی‌ها") {
+    await requestWalletReport(chatId, "both");
   } else if (command === "📈 وضعیت حالت آزمایشی") {
     await reply(chatId, "🧪 حالت شبیه‌سازی اجباری است. هیچ سفارش واقعی ثبت نمی‌شود.");
   } else if (["/stop", "🛑 توقف اسکن"].includes(command)) {
