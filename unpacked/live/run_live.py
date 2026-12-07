@@ -189,17 +189,29 @@ def main():
             theoretical_count = 0
             paper_attempt_count = 0
             paper_executed_count = 0
+            balance_results: dict[str, tuple[bool, str]] = {}
             # Check every qualifying opportunity, but cap paper execution per cycle.
             max_paper_attempts = 5
             for opportunity in opportunities:
                 checked_count += 1
                 amount = TRADE_AMOUNT_TOMAN if opportunity.quote_currency == "TOMAN" else args.amount
+                balance_key = "|".join((
+                    opportunity.symbol.upper(),
+                    opportunity.buy_exchange.lower(),
+                    opportunity.sell_exchange.lower(),
+                ))
                 if PUBLIC_SCAN_ONLY:
+                    balance_results[balance_key] = (
+                        False, "PUBLIC_SCAN_ONLY: private account access disabled"
+                    )
                     theoretical_count += 1
                     log.info("PUBLIC SIGNAL ONLY %s: private account access disabled; no paper ledger or exchange order",
                              opportunity.symbol)
                     continue
                 if not account_ok:
+                    balance_results[balance_key] = (
+                        False, "account API or open-order safety check failed"
+                    )
                     theoretical_count += 1
                     log.warning("THEORETICAL ONLY %s: account API unavailable; no paper ledger entry",
                                 opportunity.symbol)
@@ -207,6 +219,7 @@ def main():
                 eligible, balance_reason = check_opportunity_balance(
                     opportunity, wallex_balances, nobitex_wallets, amount
                 )
+                balance_results[balance_key] = (eligible, balance_reason)
                 if not eligible:
                     theoretical_count += 1
                     log.info("THEORETICAL ONLY %s buy=%s sell=%s: %s",
@@ -274,6 +287,7 @@ def main():
                 notify_opportunities(
                     opportunities, usdt_toman_rate=usdt_toman_rate, rate_source=rate_source,
                     rejected_diagnostics=scan_diagnostics,
+                    balance_results=balance_results,
                 )
             except Exception as exc:
                 log.warning("Opportunity notifier unavailable; scan continues: %s", type(exc).__name__)
