@@ -177,7 +177,13 @@ class PostgresExchangeOrderStore:
                 new_state = "quarantined"
                 decision = {"decision": "quarantine", "reason": "terminal_order_state_changed",
                             "retry_allowed": False}
-            new_exchange_id = str(exchange_order_id) if exchange_order_id is not None else row["exchange_order_id"]
+            snapshot_order = state.get("raw") if isinstance(state.get("raw"), dict) else {}
+            discovered_id = snapshot_order.get("id") or snapshot_order.get("clientOrderId")
+            new_exchange_id = (
+                str(exchange_order_id) if exchange_order_id is not None
+                else str(discovered_id) if discovered_id is not None
+                else row["exchange_order_id"]
+            )
             remaining = max(0.0, float(row["expected_quantity"]) - new_filled)
             safe_snapshot = {
                 "normalized_status": state.get("status"), "raw_status": state.get("raw_status"),
