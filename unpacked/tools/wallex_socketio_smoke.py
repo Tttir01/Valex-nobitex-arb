@@ -50,7 +50,7 @@ def main() -> int:
 
     @client.event
     def connect_error(data):
-        log.error("SOCKET_CONNECT_ERROR type=%s", type(data).__name__)
+        log.error("SOCKET_CONNECT_ERROR type=%s detail=%s", type(data).__name__, str(data)[:240])
 
     @client.event
     def disconnect():
@@ -63,7 +63,7 @@ def main() -> int:
         while time.monotonic() < deadline and client.connected:
             client.sleep(0.25)
     except Exception as exc:
-        log.error("SOCKET_TEST_FAILED type=%s", type(exc).__name__)
+        log.error("SOCKET_TEST_FAILED type=%s detail=%s", type(exc).__name__, str(exc)[:240])
         return 2
     finally:
         if client.connected:
