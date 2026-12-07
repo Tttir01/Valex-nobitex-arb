@@ -5,7 +5,7 @@ import argparse
 import logging
 import time
 
-from config import TRADE_AMOUNT_TOMAN, MIN_PROFIT_PCT
+from config import TRADE_AMOUNT_TOMAN, MIN_PROFIT_PCT, FEE_BUY, FEE_SELL
 from live.exchanges import WallexClient, NobitexClient
 from live.account import WallexAccount, NobitexAccount
 from live.balance_gate import free_balance
@@ -58,6 +58,21 @@ def run(amount_toman: float) -> list:
             # Do not expose exact wallet balances in GitHub Actions logs.
             log.info("TRIANGLE CAPITAL | venue=%s requested=%.0f free_balance=available sized_to_request=%s",
                      name, amount_toman, capital_toman >= float(amount_toman))
+            fee_buy, fee_sell = FEE_BUY, FEE_SELL
+            if name == "wallex":
+                try:
+                    fee_ceiling, fee_markets = account.taker_fee_ceiling()
+                    fee_buy = fee_sell = fee_ceiling
+                    log.info("TRIANGLE FEES | venue=wallex source=authenticated_account_api "
+                             "taker_fee_ceiling=%.6f markets=%d", fee_ceiling, fee_markets)
+                except Exception as fee_exc:
+                    log.warning("TRIANGLE FEES | venue=wallex source=conservative_config_fallback "
+                                "reason=%s fee_buy=%.6f fee_sell=%.6f",
+                                type(fee_exc).__name__, fee_buy, fee_sell)
+            else:
+                log.info("TRIANGLE FEES | venue=nobitex source=base_tier_assumption "
+                         "taker_fee_buy=%.6f taker_fee_sell=%.6f",
+                         fee_buy, fee_sell)
             books = client.get_all_depths()
             scan_successes += 1
             now = time.time()
@@ -87,7 +102,8 @@ def run(amount_toman: float) -> list:
                     now, len(books),
                 )
             fresh_counts[name] = len(books)
-            found = scan_exchange_triangles(name, books, capital_toman, MIN_PROFIT_PCT)
+            found = scan_exchange_triangles(name, books, capital_toman, MIN_PROFIT_PCT,
+                                            fee_buy=fee_buy, fee_sell=fee_sell)
             log.info("SINGLE-EXCHANGE TRIANGLES | venue=%s accepted_books=%d qualified=%d",
                      name, len(books), len(found))
             if not found:
@@ -95,7 +111,8 @@ def run(amount_toman: float) -> list:
                 # cycles even below the configured profit threshold. These are
                 # never promoted to opportunities or execution instructions.
                 candidates = scan_exchange_triangles(
-                    name, books, capital_toman, min_profit_pct=-100.0
+                    name, books, capital_toman, min_profit_pct=-100.0,
+                    fee_buy=fee_buy, fee_sell=fee_sell
                 )
                 near_misses[name] = candidates[:3]
                 for item in near_misses[name]:
