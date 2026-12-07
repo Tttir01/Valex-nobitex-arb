@@ -47,6 +47,9 @@ create table if not exists private.exchange_order_events (
 create index if not exists ix_exchange_order_events
     on private.exchange_order_events(exchange, client_order_id, event_id);
 
+alter table private.exchange_orders enable row level security;
+alter table private.exchange_order_events enable row level security;
+
 revoke all on schema private from public, anon, authenticated;
 revoke all on all tables in schema private from public, anon, authenticated;
 grant usage on schema private to service_role;
