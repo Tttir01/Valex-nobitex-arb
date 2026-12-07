@@ -74,6 +74,25 @@ class OpportunityNotifyTests(unittest.TestCase):
         self.assertIn("THEORETICAL_ONLY — insufficient BTC on nobitex", message)
         self.assertNotIn("ACCOUNT_STATUS_NOT_INCLUDED", message)
 
+    def test_missing_balance_result_is_marked_unknown_not_approved(self):
+        opportunity = ArbitrageOpportunity(
+            "XYZTMN", "wallex", "nobitex", 10.0, 10.5, 2.0, 500.0,
+            quote_currency="TOMAN",
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            with patch.dict("os.environ", {
+                "TELEGRAM_BOT_TOKEN": "test-token",
+                "TELEGRAM_CHAT_ID": "test-chat",
+                "TELEGRAM_ALERT_STATE": str(Path(tmp) / "history.json"),
+            }), patch("live.opportunity_notify.PUBLIC_SCAN_ONLY", False), patch(
+                "live.opportunity_notify.send_message"
+            ) as send:
+                notify_opportunities([opportunity], balance_results={})
+        message = send.call_args.args[0]
+        self.assertIn("نامشخص=1", message)
+        self.assertIn("BALANCE_STATUS_UNKNOWN", message)
+        self.assertNotIn("BALANCE_READY_PAPER_ONLY", message)
+
     def test_rejected_stale_candidate_is_reported_as_not_executable(self):
         with tempfile.TemporaryDirectory() as tmp:
             state_path = Path(tmp) / "history.json"
