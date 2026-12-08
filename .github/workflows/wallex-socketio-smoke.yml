@@ -2,7 +2,7 @@ name: Wallex Socket.IO read-only smoke test
 
 on:
   push:
-    branches: [main]
+    branches: [main, diagnostic/target-depth-check-20261208]
     paths:
       - "unpacked/tools/wallex_socketio_smoke.py"
       - ".github/workflows/wallex-socketio-smoke.yml"
