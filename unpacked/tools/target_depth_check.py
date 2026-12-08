@@ -1,6 +1,7 @@
 """Production-path read-only bulk depth diagnostic for XPLTMN and ZILTMN."""
 from __future__ import annotations
 import json
+import hashlib
 import time
 from datetime import datetime, timezone
 from urllib.request import Request, urlopen
@@ -125,11 +126,47 @@ def stamp_age(value):
 
 
 def main():
+    # Three independent public snapshots: repeatability is a diagnostic only,
+    # not proof of freshness when the exchange supplies no book timestamp.
+    wallex_samples = []
+    for sample_index in range(3):
+        payload = get_json(WALLEX + "/v2/depth/all")
+        if payload.get("success") is not True or not isinstance(payload.get("result"), dict):
+            raise RuntimeError("Wallex bulk depth response invalid")
+        books = {str(k).upper().replace("-", "").replace("_", ""): v
+                 for k, v in payload["result"].items() if isinstance(v, dict)}
+        stats_payload = get_json(WALLEX + "/v1/markets")
+        stats_symbols = (stats_payload.get("result") or {}).get("symbols") or {}
+        sample_rows = {}
+        for symbol in SYMBOLS:
+            book = books.get(symbol) or {}
+            stats = ((stats_symbols.get(symbol) or {}).get("stats") or {})
+            canonical = json.dumps(book, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+            sample_rows[symbol] = {
+                "book_keys": sorted(book.keys()),
+                "book_sha256": hashlib.sha256(canonical.encode("utf-8")).hexdigest(),
+                "bid": book.get("bid"), "ask": book.get("ask"),
+                "stats_bid": stats.get("bidPrice"), "stats_ask": stats.get("askPrice"),
+            }
+        wallex_samples.append({"sample": sample_index + 1,
+                               "checked_at_utc": datetime.now(timezone.utc).isoformat(),
+                               "symbols": sample_rows})
+        if sample_index < 2:
+            time.sleep(5)
     w_payload = get_json(WALLEX + "/v2/depth/all")
     if w_payload.get("success") is not True or not isinstance(w_payload.get("result"), dict):
         raise RuntimeError("Wallex bulk depth response invalid")
     w_books = {str(k).upper().replace("-", "").replace("_", ""): v
                for k, v in w_payload["result"].items() if isinstance(v, dict)}
+    for symbol in SYMBOLS:
+        hashes = [x["symbols"][symbol]["book_sha256"] for x in wallex_samples]
+        print("WALLEX_REPEATABILITY " + json.dumps({
+            "symbol": symbol, "samples": len(hashes),
+            "identical_book_snapshots": len(set(hashes)) == 1,
+            "unique_book_snapshots": len(set(hashes)),
+            "observations": [x["symbols"][symbol] for x in wallex_samples],
+            "note": "Identical snapshots do not prove freshness; this endpoint exposes no per-book timestamp."
+        }, ensure_ascii=False))
 
     n_payload = get_json(NOBITEX + "/v3/orderbook/all")
     if n_payload.get("status") != "ok":
