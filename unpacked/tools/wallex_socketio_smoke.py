@@ -50,7 +50,7 @@ def main() -> int:
     probe_handshakes()
 
     client = socketio.Client(reconnection=False, logger=False, engineio_logger=False)
-    counts = {"buyDepth": 0, "sellDepth": 0, "trade": 0}
+    counts = {"buyDepth": 0, "sellDepth": 0, "trade": 0, "marketCap": 0}
     connected = False
 
     @client.event
