@@ -247,6 +247,59 @@ def main():
 
     markets = get_json(WALLEX + "/v1/markets")
     w_markets = (markets.get("result") or {}).get("symbols") or {}
+
+    # Diagnose markets rejected by the production bulk-book vs /v1/markets
+    # guard. For discrepant symbols only, compare the single-market REST book.
+    # This is diagnostic-only and does not change scanner acceptance rules.
+    mismatch_count = 0
+    single_checks = 0
+    for raw_symbol, bulk_book in w_books.items():
+        symbol = raw_symbol.upper().replace("-", "").replace("_", "")
+        stats = ((w_markets.get(symbol) or {}).get("stats") or {})
+        bulk_bid, bulk_ask = top(bulk_book)
+        try:
+            stats_bid = float(stats.get("bidPrice") or 0)
+            stats_ask = float(stats.get("askPrice") or 0)
+        except (TypeError, ValueError):
+            continue
+        if not (bulk_bid > 0 and bulk_ask > 0 and stats_bid > 0 and stats_ask > 0):
+            continue
+        bid_gap = abs(bulk_bid - stats_bid) / stats_bid * 100
+        ask_gap = abs(bulk_ask - stats_ask) / stats_ask * 100
+        if max(bid_gap, ask_gap) <= 20:
+            continue
+        mismatch_count += 1
+        try:
+            single_payload = get_json(WALLEX + "/v1/depth?symbol=" + symbol)
+            single_result = single_payload.get("result") if isinstance(single_payload, dict) else None
+            single_book = single_result if isinstance(single_result, dict) else {}
+            single_bid, single_ask = top(single_book)
+            single_bid_gap = (abs(single_bid - stats_bid) / stats_bid * 100) if single_bid > 0 else None
+            single_ask_gap = (abs(single_ask - stats_ask) / stats_ask * 100) if single_ask > 0 else None
+            single_checks += 1
+            print("WALLEX_BULK_SINGLE_GUARD_DIAGNOSTIC " + json.dumps({
+                "symbol": symbol,
+                "bulk_bid": bulk_bid, "bulk_ask": bulk_ask,
+                "stats_bid": stats_bid, "stats_ask": stats_ask,
+                "bulk_bid_gap_pct": round(bid_gap, 4),
+                "bulk_ask_gap_pct": round(ask_gap, 4),
+                "single_bid": single_bid, "single_ask": single_ask,
+                "single_bid_gap_pct": None if single_bid_gap is None else round(single_bid_gap, 4),
+                "single_ask_gap_pct": None if single_ask_gap is None else round(single_ask_gap, 4),
+                "single_book_valid": bool(single_bid > 0 and single_ask > single_bid),
+                "interpretation": "single_matches_stats" if single_bid_gap is not None and single_ask_gap is not None and max(single_bid_gap, single_ask_gap) <= 20 else "inconclusive_or_both_diverge"
+            }, ensure_ascii=False))
+            time.sleep(0.12)
+        except Exception as exc:
+            print("WALLEX_BULK_SINGLE_GUARD_ERROR " + json.dumps({
+                "symbol": symbol, "error_type": type(exc).__name__,
+                "error": str(exc)[:160]
+            }, ensure_ascii=False))
+    print("WALLEX_BULK_SINGLE_GUARD_SUMMARY " + json.dumps({
+        "bulk_markets": len(w_books), "markets_over_20pct_gap": mismatch_count,
+        "single_endpoint_checks": single_checks
+    }))
+
     results = []
     for symbol in SYMBOLS:
         row = {"symbol": symbol, "quote_unit": "Toman"}
