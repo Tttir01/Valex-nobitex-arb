@@ -51,17 +51,77 @@ def px(level):
         return 0.0
 
 
-def top(book):
-    bids = book.get("bids") or book.get("bid") or []
-    asks = book.get("asks") or book.get("ask") or []
-    if isinstance(bids, dict):
-        bids = [bids]
-    if isinstance(asks, dict):
-        asks = [asks]
-    bid = max((px(x) for x in bids), default=0.0)
-    asks_valid = [px(x) for x in asks if px(x) > 0]
-    ask = min(asks_valid, default=0.0)
-    return bid, ask
+def levels(book, side, rial_to_toman=False):
+    raw = book.get(side) or []
+    if isinstance(raw, dict):
+        raw = [raw]
+    out = []
+    for item in raw if isinstance(raw, list) else []:
+        try:
+            if isinstance(item, dict):
+                price = float(item.get("price", item.get("rate", 0)) or 0)
+                qty = float(item.get("quantity", item.get("amount", item.get("volume", item.get("qty", 0)))) or 0)
+            else:
+                price, qty = float(item[0]), float(item[1])
+            if rial_to_toman:
+                price /= 10.0
+            if price > 0 and qty > 0:
+                out.append((price, qty))
+        except (TypeError, ValueError, IndexError):
+            continue
+    return sorted(out, key=lambda x: x[0], reverse=(side == "bids"))
+
+
+def top(book, rial_to_toman=False):
+    bids = levels(book, "bids", rial_to_toman)
+    asks = levels(book, "asks", rial_to_toman)
+    return (bids[0][0] if bids else 0.0, asks[0][0] if asks else 0.0)
+
+
+def buy_quote(asks, budget):
+    remaining, qty, spent = budget, 0.0, 0.0
+    for price, available in asks:
+        take = min(available, remaining / price)
+        if take <= 0:
+            continue
+        cost = take * price
+        qty += take
+        spent += cost
+        remaining -= cost
+        if remaining <= max(1e-7, budget * 1e-10):
+            return {"filled": True, "spent_toman": spent, "base_qty": qty}
+    return {"filled": False, "spent_toman": spent, "base_qty": qty,
+            "unfilled_toman": max(0.0, remaining)}
+
+
+def sell_base(bids, qty):
+    remaining, proceeds = qty, 0.0
+    for price, available in bids:
+        take = min(available, remaining)
+        proceeds += take * price
+        remaining -= take
+        if remaining <= max(1e-12, qty * 1e-10):
+            return {"filled": True, "proceeds_toman": proceeds}
+    return {"filled": False, "proceeds_toman": proceeds,
+            "unfilled_base_qty": max(0.0, remaining)}
+
+
+def simulate_direction(buy_book, sell_book, rial_buy=False, rial_sell=False):
+    budget = 350000.0
+    buy = buy_quote(levels(buy_book, "asks", rial_buy), budget)
+    if not buy["filled"]:
+        return {"fully_executable": False, "buy": buy}
+    sell = sell_base(levels(sell_book, "bids", rial_sell), buy["base_qty"])
+    if not sell["filled"]:
+        return {"fully_executable": False, "buy": buy, "sell": sell}
+    spent, proceeds = buy["spent_toman"], sell["proceeds_toman"]
+    net = proceeds - spent - spent*0.0025 - proceeds*0.0025 - (spent+proceeds)*0.002 - spent*0.003
+    return {"fully_executable": True, "spent_toman": round(spent, 2),
+            "base_qty": round(buy["base_qty"], 8), "proceeds_toman": round(proceeds, 2),
+            "gross_profit_toman": round(proceeds-spent, 2),
+            "estimated_net_profit_toman": round(net, 2),
+            "estimated_net_profit_pct": round(net/spent*100, 4),
+            "assumptions": "0.25% fee per side, 0.20% slippage per side, 0.30% transfer cost"}
 
 
 def stamp_age(value):
@@ -100,7 +160,7 @@ def main():
         try:
             n_payload = get_json(NOBITEX + "/v3/orderbook/" + base + "IRT")
             n_book = unwrap(n_payload)
-            n_bid_raw, n_ask_raw = top(n_book)
+            n_bid_raw, n_ask_raw = top(n_book, rial_to_toman=True)
             n_bid, n_ask = n_bid_raw / 10.0, n_ask_raw / 10.0
             row["nobitex"] = {
                 "success": n_payload.get("status") == "ok",
@@ -145,6 +205,10 @@ def main():
                 "buy_wallex_sell_nobitex": round(w_to_n, 4),
                 "buy_nobitex_sell_wallex": round(n_to_w, 4),
                 "note": "Gross top-of-book spread only; excludes fees, slippage, transfer and depth."
+            }
+            row["paper_depth_simulation_350000_toman"] = {
+                "buy_wallex_sell_nobitex": simulate_direction(w_book, n_book),
+                "buy_nobitex_sell_wallex": simulate_direction(n_book, w_book, rial_buy=True),
             }
         results.append(row)
     print(json.dumps({"mode": "PUBLIC_READ_ONLY", "checked_at_utc":
