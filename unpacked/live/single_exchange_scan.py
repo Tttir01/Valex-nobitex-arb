@@ -103,7 +103,8 @@ def run(amount_toman: float) -> list:
                 )
             fresh_counts[name] = len(books)
             found = scan_exchange_triangles(name, books, capital_toman, MIN_PROFIT_PCT,
-                                            fee_buy=fee_buy, fee_sell=fee_sell)
+                                            fee_buy=fee_buy, fee_sell=fee_sell,
+                                            market_fee_rates=market_fee_rates)
             log.info("SINGLE-EXCHANGE TRIANGLES | venue=%s accepted_books=%d qualified=%d",
                      name, len(books), len(found))
             if not found:
@@ -112,7 +113,8 @@ def run(amount_toman: float) -> list:
                 # never promoted to opportunities or execution instructions.
                 candidates = scan_exchange_triangles(
                     name, books, capital_toman, min_profit_pct=-100.0,
-                    fee_buy=fee_buy, fee_sell=fee_sell
+                    fee_buy=fee_buy, fee_sell=fee_sell,
+                    market_fee_rates=market_fee_rates
                 )
                 near_misses[name] = candidates[:3]
                 for item in near_misses[name]:
