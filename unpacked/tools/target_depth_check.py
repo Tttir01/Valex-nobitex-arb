@@ -8,7 +8,7 @@ from urllib.error import URLError
 from urllib.parse import urlencode
 
 WALLEX = "https://api.wallex.ir"
-NOBITEX = "https://api.nobitex.ir"
+NOBITEX = "https://apiv2.nobitex.ir"
 SYMBOLS = ("XPLTMN", "ZILTMN")
 TIMEOUT = 12
 
