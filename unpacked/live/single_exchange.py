@@ -114,7 +114,7 @@ def _convert(amount: float, source: str, target: str, market: str, book: dict,
 
 def _fees_for_market(market: str, fee_buy: float, fee_sell: float,
                      market_fee_rates: dict[str, float] | None) -> tuple[float, float]:
-    \"\"\"Return market-specific buy/sell fees, falling back to venue defaults.\"\"\"
+    """Return market-specific buy/sell fees, falling back to venue defaults."""
     pair = _split_market(market)
     quote = pair[1] if pair else \"\"
     if market_fee_rates and quote in market_fee_rates:
