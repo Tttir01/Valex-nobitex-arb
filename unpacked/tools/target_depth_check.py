@@ -32,6 +32,18 @@ def get_json(url: str) -> dict:
     raise RuntimeError(f"GET failed after 3 attempts: {type(last_error).__name__}: {last_error}")
 
 
+def get_json_with_headers(url: str):
+    req = Request(url, headers={"Accept": "application/json",
+                                "User-Agent": "ValexNobitexReadOnlyDepthCheck/1.1",
+                                "Cache-Control": "no-cache", "Pragma": "no-cache"})
+    with urlopen(req, timeout=TIMEOUT) as response:
+        payload = json.loads(response.read())
+        headers = {key.lower(): response.headers.get(key) for key in
+                   ("Date", "Age", "ETag", "Last-Modified", "Cache-Control",
+                    "Via", "X-Cache", "CF-Cache-Status")}
+    return payload, headers
+
+
 def px_qty(level):
     try:
         if isinstance(level, dict):
@@ -129,8 +141,13 @@ def main():
     # Three independent public snapshots: repeatability is a diagnostic only,
     # not proof of freshness when the exchange supplies no book timestamp.
     wallex_samples = []
-    for sample_index in range(3):
-        payload = get_json(WALLEX + "/v2/depth/all")
+    wallex_http_headers = []
+    # Six independent GET snapshots over ~50 seconds. A changing book is
+    # evidence of live updates; unchanged books are inconclusive without a
+    # server-side sequence/timestamp. HTTP cache headers are logged separately.
+    for sample_index in range(6):
+        payload, response_headers = get_json_with_headers(WALLEX + "/v2/depth/all")
+        wallex_http_headers.append(response_headers)
         if payload.get("success") is not True or not isinstance(payload.get("result"), dict):
             raise RuntimeError("Wallex bulk depth response invalid")
         books = {str(k).upper().replace("-", "").replace("_", ""): v
@@ -151,8 +168,8 @@ def main():
         wallex_samples.append({"sample": sample_index + 1,
                                "checked_at_utc": datetime.now(timezone.utc).isoformat(),
                                "symbols": sample_rows})
-        if sample_index < 2:
-            time.sleep(5)
+        if sample_index < 5:
+            time.sleep(10)
     w_payload = get_json(WALLEX + "/v2/depth/all")
     if w_payload.get("success") is not True or not isinstance(w_payload.get("result"), dict):
         raise RuntimeError("Wallex bulk depth response invalid")
@@ -165,7 +182,8 @@ def main():
             "identical_book_snapshots": len(set(hashes)) == 1,
             "unique_book_snapshots": len(set(hashes)),
             "observations": [x["symbols"][symbol] for x in wallex_samples],
-            "note": "Identical snapshots do not prove freshness; this endpoint exposes no per-book timestamp."
+            "http_response_headers": wallex_http_headers,
+            "note": "Changed snapshots support activity but do not prove exact freshness; unchanged snapshots are inconclusive. HTTP Date is response time, not book time."
         }, ensure_ascii=False))
 
 
