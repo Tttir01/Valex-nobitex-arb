@@ -1,0 +1,27 @@
+name: Target market depth diagnostic (read-only)
+
+on:
+  push:
+    branches:
+      - diagnostic/target-depth-check-20261208
+    paths:
+      - "unpacked/tools/target_depth_check.py"
+      - ".github/workflows/target-depth-check.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  depth-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout diagnostic branch
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Fetch fresh public order books (GET only)
+        working-directory: unpacked
+        run: python tools/target_depth_check.py
