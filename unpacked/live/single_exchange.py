@@ -161,8 +161,9 @@ def find_toman_triangles(exchange: str, books: dict[str, dict], start_toman: flo
         base1, quote1 = parsed[first]
         if quote1 != "TMN" or base1 == "TMN":
             continue
+        first_buy_fee, first_sell_fee = _fees_for_market(first, fee_buy, fee_sell, market_fee_rates)
         mid1 = _convert(start_toman, "TMN", base1, first, normalized_books[first],
-                        fee_buy, fee_sell, slippage_bps)
+                        first_buy_fee, first_sell_fee, slippage_bps)
         if mid1 is None:
             continue
 
@@ -187,8 +188,9 @@ def find_toman_triangles(exchange: str, books: dict[str, dict], start_toman: flo
                 pair3 = parsed[third]
                 if "TMN" not in pair3 or asset2 not in pair3:
                     continue
+                third_buy_fee, third_sell_fee = _fees_for_market(third, fee_buy, fee_sell, market_fee_rates)
                 final = _convert(mid2, asset2, "TMN", third, normalized_books[third],
-                                 fee_buy, fee_sell, slippage_bps)
+                                 third_buy_fee, third_sell_fee, slippage_bps)
                 if final is None:
                     continue
                 pct = (final / start_toman - 1.0) * 100.0
