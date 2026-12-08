@@ -37,6 +37,27 @@ class SingleExchangeTriangleTests(unittest.TestCase):
         self.assertAlmostEqual(found[0].final_toman, 1089.1089108910892)
         self.assertAlmostEqual(found[0].net_profit_toman, 89.1089108910892)
 
+    def test_uses_quote_market_specific_taker_fees(self):
+        books = {
+            \"USDTTMN\": {\"bids\": [[\"99\", \"1000\"]], \"asks\": [[\"100\", \"1000\"]]},
+            \"BTCUSDT\": {\"bids\": [[\"10\", \"100\"]], \"asks\": [[\"10.1\", \"100\"]]},
+            \"BTCTMN\": {\"bids\": [[\"1100\", \"100\"]], \"asks\": [[\"1110\", \"100\"]]},
+        }
+        baseline = find_toman_triangles(
+            \"nobitex\", books, 1000, fee_buy=0, fee_sell=0,
+            slippage_bps=0, min_profit_pct=-100
+        )[0]
+        market_rates = {\"TMN\": 0.0025, \"USDT\": 0.0013}
+        adjusted = find_toman_triangles(
+            \"nobitex\", books, 1000, fee_buy=0, fee_sell=0,
+            slippage_bps=0, min_profit_pct=-100,
+            market_fee_rates=market_rates
+        )[0]
+        self.assertLess(adjusted.final_toman, baseline.final_toman)
+        # The two Toman legs each charge 0.25%; the USDT leg charges 0.13%.
+        expected = baseline.final_toman * (1 - 0.0025) ** 2 * (1 - 0.0013)
+        self.assertAlmostEqual(adjusted.final_toman, expected)
+
     def test_finds_reverse_direction_for_second_and_third_legs(self):
         books = {
             "BTCTMN": {"bids": [["1020", "2"]], "asks": [["1030", "2"]]},
