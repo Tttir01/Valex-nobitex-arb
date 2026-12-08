@@ -4,6 +4,7 @@ import json
 import time
 from datetime import datetime, timezone
 from urllib.request import Request, urlopen
+from urllib.error import URLError
 from urllib.parse import urlencode
 
 WALLEX = "https://api.wallex.ir"
@@ -15,8 +16,16 @@ TIMEOUT = 12
 def get_json(url: str) -> dict:
     req = Request(url, headers={"Accept": "application/json",
                                 "User-Agent": "ValexNobitexReadOnlyDepthCheck/1.0"})
-    with urlopen(req, timeout=TIMEOUT) as response:
-        return json.loads(response.read())
+    last_error = None
+    for attempt in range(3):
+        try:
+            with urlopen(req, timeout=TIMEOUT) as response:
+                return json.loads(response.read())
+        except (URLError, TimeoutError, OSError) as exc:
+            last_error = exc
+            if attempt < 2:
+                time.sleep(1.5 * (attempt + 1))
+    raise RuntimeError(f"GET failed after 3 attempts: {type(last_error).__name__}: {last_error}")
 
 
 def unwrap(payload):
