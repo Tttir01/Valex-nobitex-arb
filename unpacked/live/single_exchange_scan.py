@@ -59,6 +59,7 @@ def run(amount_toman: float) -> list:
             log.info("TRIANGLE CAPITAL | venue=%s requested=%.0f free_balance=available sized_to_request=%s",
                      name, amount_toman, capital_toman >= float(amount_toman))
             fee_buy, fee_sell = FEE_BUY, FEE_SELL
+            market_fee_rates = None
             if name == "wallex":
                 try:
                     fee_ceiling, fee_markets = account.taker_fee_ceiling()
@@ -70,9 +71,12 @@ def run(amount_toman: float) -> list:
                                 "reason=%s fee_buy=%.6f fee_sell=%.6f",
                                 type(fee_exc).__name__, fee_buy, fee_sell)
             else:
-                log.info("TRIANGLE FEES | venue=nobitex source=base_tier_assumption "
-                         "taker_fee_buy=%.6f taker_fee_sell=%.6f",
-                         fee_buy, fee_sell)
+                # Official Nobitex base-tier taker schedule differs by quote market.
+                # The user's account-specific tier is not exposed by this public schedule.
+                market_fee_rates = {"TMN": 0.0025, "USDT": 0.0013}
+                log.info("TRIANGLE FEES | venue=nobitex source=official_base_tier_schedule "
+                         "tier=unverified toman_taker=%.6f usdt_taker=%.6f",
+                         market_fee_rates["TMN"], market_fee_rates["USDT"])
             books = client.get_all_depths()
             scan_successes += 1
             now = time.time()
