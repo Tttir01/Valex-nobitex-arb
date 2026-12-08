@@ -161,11 +161,11 @@ def main():
             n_payload = get_json(NOBITEX + "/v3/orderbook/" + base + "IRT")
             n_book = unwrap(n_payload)
             n_bid_raw, n_ask_raw = top(n_book, rial_to_toman=True)
-            n_bid, n_ask = n_bid_raw / 10.0, n_ask_raw / 10.0
+            n_bid, n_ask = n_bid_raw, n_ask_raw
             row["nobitex"] = {
                 "success": n_payload.get("status") == "ok",
                 "bid_toman": n_bid, "ask_toman": n_ask,
-                "bid_raw_rial": n_bid_raw, "ask_raw_rial": n_ask_raw,
+                "bid_raw_rial": n_bid_raw * 10.0, "ask_raw_rial": n_ask_raw * 10.0,
                 "book_valid": bool(n_bid > 0 and n_ask > n_bid),
                 "lastUpdate": n_book.get("lastUpdate"),
                 "book_age_seconds": stamp_age(n_book.get("lastUpdate")),
