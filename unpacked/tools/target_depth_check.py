@@ -168,6 +168,49 @@ def main():
             "note": "Identical snapshots do not prove freshness; this endpoint exposes no per-book timestamp."
         }, ensure_ascii=False))
 
+
+    # Compare the documented single-market endpoint with bulk depth. Report
+    # only structure/metadata keys and top-of-book values, never credentials.
+    for symbol in SYMBOLS:
+        try:
+            single = get_json(WALLEX + "/v1/depth?symbol=" + symbol)
+            def key_paths(value, prefix=""):
+                found = []
+                if isinstance(value, dict):
+                    for key, child in value.items():
+                        path = f"{prefix}.{key}" if prefix else str(key)
+                        found.append(path)
+                        if isinstance(child, (dict, list)):
+                            found.extend(key_paths(child, path))
+                elif isinstance(value, list) and value and isinstance(value[0], dict):
+                    found.extend(key_paths(value[0], prefix + "[]"))
+                return found
+            paths = key_paths(single)
+            time_keys = [p for p in paths if any(t in p.lower() for t in
+                         ("time", "timestamp", "update", "sequence", "nonce", "version"))]
+            # Wallex's single endpoint may wrap the book in result; identify
+            # the first object containing bid/ask arrays.
+            candidates = [single]
+            if isinstance(single, dict):
+                candidates.extend(v for v in single.values() if isinstance(v, dict))
+            book = next((v for v in candidates if isinstance(v, dict)
+                         and ("bid" in v or "bids" in v)
+                         and ("ask" in v or "asks" in v)), {})
+            def first_level(side):
+                levels = book.get(side) or book.get(side + "s") or []
+                return levels[0] if isinstance(levels, list) and levels else None
+            print("WALLEX_SINGLE_DEPTH " + json.dumps({
+                "symbol": symbol, "response_keys": sorted(single.keys()) if isinstance(single, dict) else [],
+                "book_keys": sorted(book.keys()), "timestamp_or_sequence_paths": time_keys,
+                "best_bid": first_level("bid"), "best_ask": first_level("ask"),
+                "note": "No timestamp/sequence field means freshness cannot be proven from this response."
+            }, ensure_ascii=False))
+        except Exception as exc:
+            print("WALLEX_SINGLE_DEPTH_ERROR " + json.dumps({
+                "symbol": symbol, "error_type": type(exc).__name__,
+                "error": str(exc)[:180]
+            }, ensure_ascii=False))
+
     n_payload = get_json(NOBITEX + "/v3/orderbook/all")
     if n_payload.get("status") != "ok":
         raise RuntimeError("Nobitex bulk depth response invalid")
