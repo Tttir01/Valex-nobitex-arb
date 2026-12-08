@@ -182,7 +182,7 @@ def main():
                 "buy_wallex_sell_nobitex": round((n_bid / w_ask - 1) * 100, 4),
                 "buy_nobitex_sell_wallex": round((w_bid / n_ask - 1) * 100, 4)}
             row["paper_depth_simulation_350000_toman"] = {
-                "buy_wallex_sell_nobitex": simulate_direction(w_book, n_book),
+                "buy_wallex_sell_nobitex": simulate_direction(w_book, n_book, rial_sell=True),
                 "buy_nobitex_sell_wallex": simulate_direction(n_book, w_book, rial_buy=True)}
         results.append(row)
 
