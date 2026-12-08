@@ -1,16 +1,19 @@
-"""Read-only fresh single-market depth diagnostic for XPLTMN and ZILTMN."""
+"""Production-path read-only bulk depth diagnostic for XPLTMN and ZILTMN."""
 from __future__ import annotations
 import json
 import time
 from datetime import datetime, timezone
 from urllib.request import Request, urlopen
 from urllib.error import URLError
-from urllib.parse import urlencode
 
 WALLEX = "https://api.wallex.ir"
 NOBITEX = "https://apiv2.nobitex.ir"
 SYMBOLS = ("XPLTMN", "ZILTMN")
-TIMEOUT = 12
+TIMEOUT = 15
+PAPER_BUDGET_TOMAN = 350_000.0
+FEE = 0.0025
+SLIPPAGE_BPS = 20
+TRANSFER_COST = 0.003
 
 
 def get_json(url: str) -> dict:
@@ -28,47 +31,29 @@ def get_json(url: str) -> dict:
     raise RuntimeError(f"GET failed after 3 attempts: {type(last_error).__name__}: {last_error}")
 
 
-def unwrap(payload):
-    cur = payload
-    for _ in range(4):
-        if isinstance(cur, dict) and any(k in cur for k in ("bids", "asks", "bid", "ask")):
-            return cur
-        if isinstance(cur, dict):
-            nxt = cur.get("result", cur.get("data"))
-            if isinstance(nxt, dict):
-                cur = nxt
-                continue
-        break
-    return cur if isinstance(cur, dict) else {}
-
-
-def px(level):
+def px_qty(level):
     try:
         if isinstance(level, dict):
-            return float(level.get("price", level.get("rate", 0)) or 0)
-        return float(level[0]) if isinstance(level, (list, tuple)) else float(level)
+            price = float(level.get("price", level.get("rate", 0)) or 0)
+            qty = float(level.get("quantity", level.get("amount", level.get("volume", level.get("qty", 0)))) or 0)
+        else:
+            price, qty = float(level[0]), float(level[1])
+        return price, qty
     except (TypeError, ValueError, IndexError):
-        return 0.0
+        return 0.0, 0.0
 
 
 def levels(book, side, rial_to_toman=False):
-    raw = book.get(side) or []
+    raw = book.get(side) or book.get(side[:-1]) or []
     if isinstance(raw, dict):
         raw = [raw]
     out = []
     for item in raw if isinstance(raw, list) else []:
-        try:
-            if isinstance(item, dict):
-                price = float(item.get("price", item.get("rate", 0)) or 0)
-                qty = float(item.get("quantity", item.get("amount", item.get("volume", item.get("qty", 0)))) or 0)
-            else:
-                price, qty = float(item[0]), float(item[1])
-            if rial_to_toman:
-                price /= 10.0
-            if price > 0 and qty > 0:
-                out.append((price, qty))
-        except (TypeError, ValueError, IndexError):
-            continue
+        price, qty = px_qty(item)
+        if rial_to_toman:
+            price /= 10.0
+        if price > 0 and qty > 0:
+            out.append((price, qty))
     return sorted(out, key=lambda x: x[0], reverse=(side == "bids"))
 
 
@@ -107,21 +92,21 @@ def sell_base(bids, qty):
 
 
 def simulate_direction(buy_book, sell_book, rial_buy=False, rial_sell=False):
-    budget = 350000.0
-    buy = buy_quote(levels(buy_book, "asks", rial_buy), budget)
+    buy = buy_quote(levels(buy_book, "asks", rial_buy), PAPER_BUDGET_TOMAN)
     if not buy["filled"]:
         return {"fully_executable": False, "buy": buy}
     sell = sell_base(levels(sell_book, "bids", rial_sell), buy["base_qty"])
     if not sell["filled"]:
         return {"fully_executable": False, "buy": buy, "sell": sell}
     spent, proceeds = buy["spent_toman"], sell["proceeds_toman"]
-    net = proceeds - spent - spent*0.0025 - proceeds*0.0025 - (spent+proceeds)*0.002 - spent*0.003
+    net = (proceeds - spent - spent*FEE - proceeds*FEE
+           - (spent+proceeds)*SLIPPAGE_BPS/10000 - spent*TRANSFER_COST)
     return {"fully_executable": True, "spent_toman": round(spent, 2),
             "base_qty": round(buy["base_qty"], 8), "proceeds_toman": round(proceeds, 2),
             "gross_profit_toman": round(proceeds-spent, 2),
             "estimated_net_profit_toman": round(net, 2),
             "estimated_net_profit_pct": round(net/spent*100, 4),
-            "assumptions": "0.25% fee per side, 0.20% slippage per side, 0.30% transfer cost"}
+            "assumptions": "0.25% fee per side, 0.20% slippage allowance per side, 0.30% transfer cost"}
 
 
 def stamp_age(value):
@@ -140,80 +125,71 @@ def stamp_age(value):
 
 
 def main():
+    w_payload = get_json(WALLEX + "/v2/depth/all")
+    if w_payload.get("success") is not True or not isinstance(w_payload.get("result"), dict):
+        raise RuntimeError("Wallex bulk depth response invalid")
+    w_books = {str(k).upper().replace("-", "").replace("_", ""): v
+               for k, v in w_payload["result"].items() if isinstance(v, dict)}
+
+    n_payload = get_json(NOBITEX + "/v3/orderbook/all")
+    if n_payload.get("status") != "ok":
+        raise RuntimeError("Nobitex bulk depth response invalid")
+    n_books = {}
+    for key, book in n_payload.items():
+        if key in ("status", "lastUpdate", "lastTradePrice") or not isinstance(book, dict):
+            continue
+        sym = str(key).upper().replace("-", "").replace("_", "")
+        if sym.endswith("IRT"):
+            sym = sym[:-3] + "TMN"
+        if isinstance(book.get("bids"), list) and isinstance(book.get("asks"), list):
+            normalized = dict(book)
+            if normalized.get("lastUpdate") is None:
+                normalized["lastUpdate"] = n_payload.get("lastUpdate")
+            n_books[sym] = normalized
+
+    markets = get_json(WALLEX + "/v1/markets")
+    w_markets = (markets.get("result") or {}).get("symbols") or {}
     results = []
     for symbol in SYMBOLS:
-        base = symbol[:-3]
         row = {"symbol": symbol, "quote_unit": "Toman"}
+        w_book = w_books.get(symbol) or {}
+        n_book = n_books.get(symbol) or {}
+        w_bid, w_ask = top(w_book)
+        n_bid, n_ask = top(n_book, rial_to_toman=True)
+        row["wallex"] = {"book_found": bool(w_book), "bid": w_bid, "ask": w_ask,
+                         "book_valid": bool(w_bid > 0 and w_ask > w_bid),
+                         "keys": sorted(w_book.keys())[:20]}
+        row["nobitex"] = {"book_found": bool(n_book), "bid_toman": n_bid, "ask_toman": n_ask,
+                          "book_valid": bool(n_bid > 0 and n_ask > n_bid),
+                          "lastUpdate": n_book.get("lastUpdate"),
+                          "book_age_seconds": stamp_age(n_book.get("lastUpdate"))}
+        stats = ((w_markets.get(symbol) or {}).get("stats") or {})
+        row["wallex_market_stats"] = {"bid": stats.get("bidPrice"),
+                                      "ask": stats.get("askPrice"),
+                                      "last": stats.get("lastPrice")}
         try:
-            w_payload = get_json(WALLEX + "/v1/depth?" + urlencode({"symbol": symbol}))
-            w_book = unwrap(w_payload)
-            w_bid, w_ask = top(w_book)
-            row["wallex"] = {
-                "success": w_payload.get("success") is True,
-                "bid": w_bid, "ask": w_ask,
-                "book_valid": bool(w_bid > 0 and w_ask > w_bid),
-                "book_timestamp": w_book.get("lastUpdate"),
-            }
-        except Exception as exc:
-            row["wallex_error"] = type(exc).__name__ + ": " + str(exc)[:180]
-
-        try:
-            n_payload = get_json(NOBITEX + "/v3/orderbook/" + base + "IRT")
-            n_book = unwrap(n_payload)
-            n_bid_raw, n_ask_raw = top(n_book, rial_to_toman=True)
-            n_bid, n_ask = n_bid_raw, n_ask_raw
-            row["nobitex"] = {
-                "success": n_payload.get("status") == "ok",
-                "bid_toman": n_bid, "ask_toman": n_ask,
-                "bid_raw_rial": n_bid_raw * 10.0, "ask_raw_rial": n_ask_raw * 10.0,
-                "book_valid": bool(n_bid > 0 and n_ask > n_bid),
-                "lastUpdate": n_book.get("lastUpdate"),
-                "book_age_seconds": stamp_age(n_book.get("lastUpdate")),
-            }
-        except Exception as exc:
-            row["nobitex_error"] = type(exc).__name__ + ": " + str(exc)[:180]
-
-        try:
-            trades = get_json(WALLEX + "/v1/trades?" + urlencode({"symbol": symbol}))
+            trades = get_json(WALLEX + "/v1/trades?symbol=" + symbol)
             trade_rows = ((trades.get("result") or {}).get("latestTrades") or [])
-            trade_stamps = [x.get("timestamp") for x in trade_rows
-                            if isinstance(x, dict) and x.get("timestamp")]
-            ages = [stamp_age(x) for x in trade_stamps]
+            ages = [stamp_age(x.get("timestamp")) for x in trade_rows
+                    if isinstance(x, dict) and x.get("timestamp")]
             ages = [x for x in ages if x is not None]
             row["wallex_latest_trade_age_seconds"] = min(ages) if ages else None
         except Exception as exc:
             row["wallex_trade_error"] = type(exc).__name__ + ": " + str(exc)[:160]
 
-        try:
-            markets = get_json(WALLEX + "/v1/markets")
-            symbols_map = (markets.get("result") or {}).get("symbols") or {}
-            market = symbols_map.get(symbol) if isinstance(symbols_map, dict) else None
-            stats = (market or {}).get("stats") or {}
-            row["wallex_market_stats"] = {
-                "bid": stats.get("bidPrice"), "ask": stats.get("askPrice"),
-                "last": stats.get("lastPrice"),
-            }
-        except Exception as exc:
-            row["wallex_stats_error"] = type(exc).__name__ + ": " + str(exc)[:160]
-
-        w = row.get("wallex") or {}
-        n = row.get("nobitex") or {}
-        if w.get("book_valid") and n.get("book_valid"):
-            w_to_n = (n["bid_toman"] / w["ask"] - 1) * 100
-            n_to_w = (w["bid"] / n["ask_toman"] - 1) * 100
+        if row["wallex"]["book_valid"] and row["nobitex"]["book_valid"]:
             row["raw_top_spread_pct"] = {
-                "buy_wallex_sell_nobitex": round(w_to_n, 4),
-                "buy_nobitex_sell_wallex": round(n_to_w, 4),
-                "note": "Gross top-of-book spread only; excludes fees, slippage, transfer and depth."
-            }
+                "buy_wallex_sell_nobitex": round((n_bid / w_ask - 1) * 100, 4),
+                "buy_nobitex_sell_wallex": round((w_bid / n_ask - 1) * 100, 4)}
             row["paper_depth_simulation_350000_toman"] = {
                 "buy_wallex_sell_nobitex": simulate_direction(w_book, n_book),
-                "buy_nobitex_sell_wallex": simulate_direction(n_book, w_book, rial_buy=True),
-            }
+                "buy_nobitex_sell_wallex": simulate_direction(n_book, w_book, rial_buy=True)}
         results.append(row)
-    print(json.dumps({"mode": "PUBLIC_READ_ONLY", "checked_at_utc":
-                      datetime.now(timezone.utc).isoformat(), "results": results},
-                     ensure_ascii=False, indent=2))
+
+    print(json.dumps({"mode": "PUBLIC_READ_ONLY_BULK_ENDPOINTS",
+                      "wallex_book_count": len(w_books), "nobitex_book_count": len(n_books),
+                      "checked_at_utc": datetime.now(timezone.utc).isoformat(),
+                      "results": results}, ensure_ascii=False, indent=2))
 
 
 if __name__ == "__main__":
