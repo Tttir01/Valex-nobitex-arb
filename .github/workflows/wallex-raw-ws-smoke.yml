@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - diagnostic/wallex-raw-ws-20261208
+      - diagnostic/wallex-ws-payload-metadata-20261209
     paths:
       - "unpacked/tools/wallex_raw_ws_smoke.py"
       - ".github/workflows/wallex-raw-ws-smoke.yml"
