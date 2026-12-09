@@ -1,4 +1,5 @@
 import json
+# Five-minute, concurrent, read-only receive-gap diagnostic.
 import statistics
 import threading
 import time
