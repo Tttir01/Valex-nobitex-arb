@@ -5,15 +5,54 @@ from collections import Counter
 from websocket import create_connection
 
 URL = "wss://api.wallex.ir/ws"
-# BTCUSDT is the known-good control; the TMN pairs test whether the issue
-# is specific to XPLTMN or affects Toman-denominated market channels.
 SYMBOLS = ("BTCUSDT", "BTCTMN", "ETHTMN", "XPLTMN")
 SIDES = ("buyDepth", "sellDepth")
 WINDOW_SECONDS = 12
+META_WORDS = ("timestamp", "time", "ts", "sequence", "seq", "nonce", "updateid")
+
+
+def inspect_payload_metadata(data):
+    """Return structure and timestamp/sequence fields without logging prices or sizes."""
+    kinds = set()
+    top_keys = []
+    metadata = []
+    stack = [("data", data)]
+    visited = 0
+
+    while stack and visited < 100:
+        path, value = stack.pop()
+        visited += 1
+        kinds.add(type(value).__name__)
+
+        if isinstance(value, dict):
+            if path == "data":
+                top_keys = sorted(str(key) for key in value.keys())[:30]
+            for key, child in value.items():
+                key_text = str(key)
+                key_lower = key_text.lower()
+                child_path = f"{path}.{key_text}"
+                if any(word in key_lower for word in META_WORDS):
+                    safe_value = str(child)[:100]
+                    age = ""
+                    if isinstance(child, (int, float)) and not isinstance(child, bool):
+                        numeric = float(child)
+                        epoch = numeric / 1000 if numeric > 10_000_000_000 else numeric
+                        if 1_500_000_000 <= epoch <= 4_000_000_000:
+                            age = f" age_seconds={time.time() - epoch:.1f}"
+                    metadata.append(f"{child_path}={safe_value}{age}")
+                if isinstance(child, (dict, list)):
+                    stack.append((child_path, child))
+        elif isinstance(value, list):
+            for index, child in enumerate(value[:20]):
+                if isinstance(child, (dict, list)):
+                    stack.append((f"{path}[{index}]", child))
+
+    return ",".join(sorted(kinds)), ",".join(top_keys) or "none", ";".join(metadata[:20]) or "none"
 
 
 def test_symbol(symbol):
     counts = Counter()
+    sampled_channels = set()
     other_messages = 0
     started = time.monotonic()
     ws = create_connection(URL, timeout=10, enable_multithread=False)
@@ -41,15 +80,24 @@ def test_symbol(symbol):
 
             try:
                 payload = json.loads(message)
-                if isinstance(payload, list) and payload and isinstance(payload[0], str):
-                    channel = payload[0]
-                    if channel in (f"{symbol}@buyDepth", f"{symbol}@sellDepth"):
-                        counts[channel] += 1
-                    else:
-                        other_messages += 1
+            except (ValueError, TypeError):
+                other_messages += 1
+                continue
+
+            if isinstance(payload, list) and len(payload) >= 2 and isinstance(payload[0], str):
+                channel = payload[0]
+                if channel in (f"{symbol}@buyDepth", f"{symbol}@sellDepth"):
+                    counts[channel] += 1
+                    if channel not in sampled_channels:
+                        kinds, keys, metadata = inspect_payload_metadata(payload[1])
+                        print(
+                            f"WALLEX_RAW_WS_PAYLOAD_META symbol={symbol} channel={channel} "
+                            f"data_types={kinds} top_keys={keys} metadata={metadata}"
+                        )
+                        sampled_channels.add(channel)
                 else:
                     other_messages += 1
-            except (ValueError, TypeError):
+            else:
                 other_messages += 1
     finally:
         ws.close()
@@ -66,7 +114,7 @@ def test_symbol(symbol):
 
 def main():
     print(
-        "WALLEX_RAW_WS_MARKET_MATRIX "
+        "WALLEX_RAW_WS_METADATA_TEST "
         f"url={URL} symbols={','.join(SYMBOLS)} window_per_symbol={WINDOW_SECONDS}s"
     )
     results = {}
