@@ -31,6 +31,7 @@ def test_symbol(symbol):
     last_received = {}
     gaps = defaultdict(list)
     other_messages = 0
+    other_shapes = []
     errors = 0
     started = time.monotonic()
     deadline = started + WINDOW_SECONDS
@@ -81,6 +82,20 @@ def test_symbol(symbol):
                     other_messages += 1
             else:
                 other_messages += 1
+                if len(other_shapes) < 5:
+                    descriptor = {"payload_type": type(payload).__name__}
+                    if isinstance(payload, list):
+                        descriptor["list_length"] = len(payload)
+                        descriptor["first_type"] = type(payload[0]).__name__ if payload else "empty"
+                        if payload and isinstance(payload[0], str):
+                            descriptor["first_token"] = payload[0][:80]
+                        if len(payload) > 1:
+                            descriptor["second_type"] = type(payload[1]).__name__
+                            if isinstance(payload[1], dict):
+                                descriptor["second_keys"] = sorted(str(k) for k in payload[1].keys())[:20]
+                    elif isinstance(payload, dict):
+                        descriptor["keys"] = sorted(str(k) for k in payload.keys())[:20]
+                    other_shapes.append(descriptor)
     except Exception as exc:
         errors += 1
         print(f"WALLEX_RAW_WS_CONNECT_ERROR symbol={symbol} type={type(exc).__name__}", flush=True)
@@ -124,7 +139,7 @@ def test_symbol(symbol):
     print(
         f"WALLEX_RAW_WS_SUMMARY symbol={symbol} elapsed_s={elapsed:.1f} "
         f"buyDepth={counts[f'{symbol}@buyDepth']} sellDepth={counts[f'{symbol}@sellDepth']} "
-        f"other_messages={other_messages} connection_errors={errors} "
+        f"other_messages={other_messages} other_shapes={json.dumps(other_shapes, separators=(",", ":"))} connection_errors={errors} "
         f"min_messages_per_side={MIN_MESSAGES_PER_SIDE} "
         f"max_gap_limit_s={MAX_GAP_ACTIVE_SECONDS:.1f} "
         f"p95_gap_limit_s={P95_GAP_ACTIVE_SECONDS:.1f} result={status}",
