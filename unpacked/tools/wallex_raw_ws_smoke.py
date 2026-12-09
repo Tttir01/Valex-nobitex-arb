@@ -14,7 +14,7 @@ META_WORDS = ("timestamp", "time", "ts", "sequence", "seq", "nonce", "updateid")
 def inspect_payload_metadata(data):
     """Return structure and timestamp/sequence fields without logging prices or sizes."""
     kinds = set()
-    top_keys = []
+    dict_shapes = []
     metadata = []
     stack = [("data", data)]
     visited = 0
@@ -25,8 +25,8 @@ def inspect_payload_metadata(data):
         kinds.add(type(value).__name__)
 
         if isinstance(value, dict):
-            if path == "data":
-                top_keys = sorted(str(key) for key in value.keys())[:30]
+            if len(dict_shapes) < 6:
+                dict_shapes.append(f"{path}:[{','.join(sorted(str(key) for key in value.keys())[:20])}]")
             for key, child in value.items():
                 key_text = str(key)
                 key_lower = key_text.lower()
@@ -47,7 +47,7 @@ def inspect_payload_metadata(data):
                 if isinstance(child, (dict, list)):
                     stack.append((f"{path}[{index}]", child))
 
-    return ",".join(sorted(kinds)), ",".join(top_keys) or "none", ";".join(metadata[:20]) or "none"
+    return ",".join(sorted(kinds)), ";".join(dict_shapes) or "none", ";".join(metadata[:20]) or "none"
 
 
 def test_symbol(symbol):
@@ -92,7 +92,7 @@ def test_symbol(symbol):
                         kinds, keys, metadata = inspect_payload_metadata(payload[1])
                         print(
                             f"WALLEX_RAW_WS_PAYLOAD_META symbol={symbol} channel={channel} "
-                            f"data_types={kinds} top_keys={keys} metadata={metadata}"
+                            f"data_types={kinds} dict_shapes={keys} metadata={metadata}"
                         )
                         sampled_channels.add(channel)
                 else:
