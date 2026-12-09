@@ -1,6 +1,7 @@
 name: Wallex raw WebSocket smoke test (read-only)
 
 on:
+  workflow_dispatch:
   push:
     branches:
       - diagnostic/wallex-raw-ws-20261208
