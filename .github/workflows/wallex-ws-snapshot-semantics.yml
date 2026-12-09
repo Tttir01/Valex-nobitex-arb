@@ -28,3 +28,4 @@ jobs:
       - name: Probe snapshot semantics
         working-directory: unpacked
         run: python tools/wallex_ws_snapshot_semantics.py
+# Diagnostic-only workflow; no trading actions.\n
