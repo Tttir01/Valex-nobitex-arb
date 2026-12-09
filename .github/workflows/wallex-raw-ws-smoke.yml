@@ -15,7 +15,7 @@ permissions:
 jobs:
   raw-ws-stability:
     runs-on: ubuntu-latest
-    timeout-minutes: 8
+    timeout-minutes: 20
     steps:
       - name: Checkout diagnostic branch
         uses: actions/checkout@v4
@@ -25,6 +25,6 @@ jobs:
           python-version: "3.11"
       - name: Install WebSocket client
         run: python -m pip install --disable-pip-version-check "websocket-client>=1.8,<2"
-      - name: Run five-minute public WebSocket stability test
+      - name: Run extended public WebSocket stability test
         working-directory: unpacked
         run: python tools/wallex_raw_ws_smoke.py
