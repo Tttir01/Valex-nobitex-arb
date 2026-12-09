@@ -1,4 +1,4 @@
-"""Read-only probe of public Wallex raw WebSocket depth payload shapes."""
+"""Read-only probe of public Wallex raw WebSocket depth payload shapes. Diagnostic only."""
 import json
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
