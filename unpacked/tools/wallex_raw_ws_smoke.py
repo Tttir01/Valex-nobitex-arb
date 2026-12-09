@@ -1,5 +1,5 @@
 import json
-# Five-minute, concurrent, read-only receive-gap diagnostic.
+# Fifteen-minute, concurrent, read-only receive-gap diagnostic.
 import statistics
 import threading
 import time
@@ -11,7 +11,7 @@ from websocket import WebSocketTimeoutException, create_connection
 URL = "wss://api.wallex.ir/ws"
 SYMBOLS = ("BTCUSDT", "BTCTMN", "ETHTMN", "XPLTMN", "ZILTMN")
 SIDES = ("buyDepth", "sellDepth")
-WINDOW_SECONDS = 300
+WINDOW_SECONDS = 900
 RECV_TIMEOUT_SECONDS = 5
 MIN_MESSAGES_PER_SIDE = 20
 MAX_GAP_ACTIVE_SECONDS = 30.0
