@@ -139,7 +139,7 @@ def test_symbol(symbol):
     print(
         f"WALLEX_RAW_WS_SUMMARY symbol={symbol} elapsed_s={elapsed:.1f} "
         f"buyDepth={counts[f'{symbol}@buyDepth']} sellDepth={counts[f'{symbol}@sellDepth']} "
-        f"other_messages={other_messages} other_shapes={json.dumps(other_shapes, separators=(",", ":"))} connection_errors={errors} "
+        f"other_messages={other_messages} other_shapes={other_shapes} connection_errors={errors} "
         f"min_messages_per_side={MIN_MESSAGES_PER_SIDE} "
         f"max_gap_limit_s={MAX_GAP_ACTIVE_SECONDS:.1f} "
         f"p95_gap_limit_s={P95_GAP_ACTIVE_SECONDS:.1f} result={status}",
