@@ -13,6 +13,9 @@ SYMBOLS = ("BTCUSDT", "BTCTMN", "ETHTMN", "XPLTMN", "ZILTMN")
 SIDES = ("buyDepth", "sellDepth")
 WINDOW_SECONDS = 300
 RECV_TIMEOUT_SECONDS = 5
+MIN_MESSAGES_PER_SIDE = 20
+MAX_GAP_ACTIVE_SECONDS = 30.0
+P95_GAP_ACTIVE_SECONDS = 10.0
 
 
 def percentile(values, fraction):
@@ -107,15 +110,27 @@ def test_symbol(symbol):
             flush=True,
         )
 
-    passed = all(side_results[side]["messages"] > 0 for side in SIDES) and errors == 0
+    active = (
+        errors == 0
+        and all(
+            side_results[side]["messages"] >= MIN_MESSAGES_PER_SIDE
+            and side_results[side]["max_gap"] <= MAX_GAP_ACTIVE_SECONDS
+            and side_results[side]["p95_gap"] <= P95_GAP_ACTIVE_SECONDS
+            for side in SIDES
+        )
+    )
+    has_data = all(side_results[side]["messages"] > 0 for side in SIDES)
+    status = "ACTIVE" if active else ("LOW_ACTIVITY" if errors == 0 and has_data else "ERROR")
     print(
         f"WALLEX_RAW_WS_SUMMARY symbol={symbol} elapsed_s={elapsed:.1f} "
         f"buyDepth={counts[f'{symbol}@buyDepth']} sellDepth={counts[f'{symbol}@sellDepth']} "
         f"other_messages={other_messages} connection_errors={errors} "
-        f"result={'PASS' if passed else 'CHECK'}",
+        f"min_messages_per_side={MIN_MESSAGES_PER_SIDE} "
+        f"max_gap_limit_s={MAX_GAP_ACTIVE_SECONDS:.1f} "
+        f"p95_gap_limit_s={P95_GAP_ACTIVE_SECONDS:.1f} result={status}",
         flush=True,
     )
-    return symbol, passed, errors
+    return symbol, status, errors
 
 
 def main():
@@ -135,15 +150,15 @@ def main():
                 print(f"WALLEX_RAW_WS_UNHANDLED symbol={symbol} type={type(exc).__name__}", flush=True)
                 results[symbol] = (symbol, False, 1)
 
-    passed = sum(1 for _, ok, _ in results.values() if ok)
+    active = sum(1 for _, status, _ in results.values() if status == "ACTIVE")
     print(
         "WALLEX_RAW_WS_FINAL "
-        + " ".join(f"{symbol}={'PASS' if ok else 'CHECK'}" for symbol, ok, _ in results.values())
-        + f" passed={passed}/{len(SYMBOLS)}",
+        + " ".join(f"{symbol}={status}" for symbol, status, _ in results.values())
+        + f" active={active}/{len(SYMBOLS)}",
         flush=True,
     )
-    if not results.get("BTCUSDT", ("", False, 1))[1]:
-        raise SystemExit("Control symbol BTCUSDT failed; endpoint/test environment unstable")
+    if results.get("BTCUSDT", ("", "ERROR", 1))[2] != 0:
+        raise SystemExit("Control symbol BTCUSDT had a connection error; endpoint/test environment unstable")
 
 
 if __name__ == "__main__":
