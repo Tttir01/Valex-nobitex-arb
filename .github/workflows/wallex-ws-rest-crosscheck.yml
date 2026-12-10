@@ -28,3 +28,5 @@ jobs:
       - name: Compare WS and REST
         working-directory: unpacked
         run: python tools/wallex_ws_rest_crosscheck.py
+
+# Diagnostic only: never submits, cancels, or modifies exchange orders.
