@@ -7,7 +7,7 @@ on:
       - diagnostic/wallex-ws-rest-stability-15m-20261210
     paths:
       - "unpacked/tools/wallex_ws_rest_stability_15m.py"
-      - ".github/workflows/wallex-ws-rest-crosscheck.yml"
+      - ".github/workflows/wallex-ws-rest-stability-15m.yml"
 
 permissions:
   contents: read
