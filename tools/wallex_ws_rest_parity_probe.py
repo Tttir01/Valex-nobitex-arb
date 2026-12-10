@@ -20,7 +20,7 @@ SIDES = ("buyDepth", "sellDepth")
 def get_json(url):
     req = urllib.request.Request(url, headers={
         "Accept": "application/json",
-        "User-Agent": "wallex-readonly-parity-probe/1.0",
+        "User-Agent": "wallex-readonly-parity-probe/1.1",
         "Cache-Control": "no-cache",
         "Pragma": "no-cache",
     })
@@ -28,13 +28,22 @@ def get_json(url):
         return json.loads(response.read().decode("utf-8"))
 
 
+def is_level_array(value):
+    return (isinstance(value, list) and len(value) >= 2
+            and isinstance(value[0], (int, float, str))
+            and isinstance(value[1], (int, float, str)))
+
+
 def find_levels(obj, depth=0):
-    """Find a list of price/quantity rows without assuming a fixed envelope."""
-    if depth > 8:
+    """Find dict rows or [price, quantity, ...] rows in nested payloads."""
+    if depth > 10:
         return None
     if isinstance(obj, list):
-        if obj and all(isinstance(x, dict) and "price" in x and
-                       ("quantity" in x or "amount" in x) for x in obj):
+        if obj and all(
+            (isinstance(x, dict) and "price" in x and
+             ("quantity" in x or "amount" in x)) or is_level_array(x)
+            for x in obj
+        ):
             return obj
         for item in obj:
             found = find_levels(item, depth + 1)
@@ -58,34 +67,30 @@ def normalize(rows, reverse):
     out = []
     for row in (rows or []):
         try:
-            price = float(row["price"])
-            qty = float(row.get("quantity", row.get("amount")))
+            if isinstance(row, dict):
+                price = float(row["price"])
+                qty = float(row.get("quantity", row.get("amount")))
+            else:
+                price, qty = float(row[0]), float(row[1])
             if price > 0 and qty >= 0:
                 out.append((price, qty))
-        except (TypeError, ValueError, KeyError):
+        except (TypeError, ValueError, KeyError, IndexError):
             continue
     return sorted(out, key=lambda x: x[0], reverse=reverse)
 
 
 def extract_ws_levels(message):
     obj = json.loads(message)
-    candidates = []
-    if isinstance(obj, list):
-        candidates.extend(obj)
-    else:
-        candidates.append(obj)
-    for candidate in candidates:
-        rows = find_levels(candidate)
-        if rows is not None:
-            return rows
-    return None
+    return find_levels(obj)
 
 
 def rest_side(payload, keys, reverse):
-    for key in keys:
-        rows = find_levels(payload.get(key)) if isinstance(payload, dict) and key in payload else None
-        if rows is not None:
-            return normalize(rows, reverse)
+    if isinstance(payload, dict):
+        for key in keys:
+            if key in payload:
+                rows = find_levels(payload[key])
+                if rows is not None:
+                    return normalize(rows, reverse)
     return normalize(find_levels(payload), reverse)
 
 
@@ -122,8 +127,9 @@ def main():
 
     try:
         for side in SIDES:
-            ws = websocket.create_connection(WS_URL, timeout=8,
-                                             origin="https://wallex.ir")
+            ws = websocket.create_connection(
+                WS_URL, timeout=8, origin="https://wallex.ir"
+            )
             ws.send(json.dumps(["subscribe", {"channel": f"{SYMBOL}@{side}"}]))
             sockets[side] = ws
         print(f"PARITY_START symbol={SYMBOL} window={WINDOW_SECONDS}s rest_interval={REST_INTERVAL_SECONDS}s")
@@ -137,14 +143,14 @@ def main():
                         continue
                     rows = extract_ws_levels(raw)
                     if rows is not None:
-                        reverse = side == "buyDepth"
-                        levels = normalize(rows, reverse=reverse)
+                        levels = normalize(rows, reverse=(side == "buyDepth"))
                         if levels:
                             ws_books[side] = levels
                             ws_counts[side] += 1
-                            ws_hashes[side].add(hashlib.sha256(
+                            digest = hashlib.sha256(
                                 json.dumps(levels, separators=(",", ":")).encode()
-                            ).hexdigest())
+                            ).hexdigest()
+                            ws_hashes[side].add(digest)
                 except websocket.WebSocketTimeoutException:
                     pass
                 except Exception as exc:
@@ -156,7 +162,6 @@ def main():
                 try:
                     url = REST_URL + "?" + urllib.parse.urlencode({"symbol": SYMBOL})
                     payload = get_json(url)
-                    # Wallex orderbook side aliases: bids/bid and asks/ask.
                     bid = rest_side(payload, ("bid", "bids", "buy", "buyDepth"), True)
                     ask = rest_side(payload, ("ask", "asks", "sell", "sellDepth"), False)
                     check = {
@@ -181,7 +186,7 @@ def main():
                 for side in SIDES
             },
             "errors": errors[:20],
-            "note": "No timestamp/sequence in WS payload; comparisons are receive-time snapshots, not atomic exchange snapshots."
+            "note": "WS payloads have no exchange timestamp/sequence; comparisons are receive-time snapshots, not atomic exchange snapshots."
         }, separators=(",", ":")))
     finally:
         for ws in sockets.values():
