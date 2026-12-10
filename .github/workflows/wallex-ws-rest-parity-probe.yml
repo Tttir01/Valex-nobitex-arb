@@ -1,0 +1,35 @@
+name: Wallex WS REST depth parity probe (read-only)
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - diagnostic/wallex-ws-rest-parity-20261210
+    paths:
+      - tools/wallex_ws_rest_parity_probe.py
+      - .github/workflows/wallex-ws-rest-parity-probe.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: wallex-ws-rest-parity-probe
+  cancel-in-progress: false
+
+jobs:
+  parity-probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Checkout diagnostic branch
+        uses: actions/checkout@v4
+        with:
+          ref: diagnostic/wallex-ws-rest-parity-20261210
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install WebSocket client
+        run: python -m pip install --disable-pip-version-check "websocket-client>=1.8,<2"
+      - name: Compare live WS and REST books
+        run: python tools/wallex_ws_rest_parity_probe.py
