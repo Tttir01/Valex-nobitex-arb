@@ -11,7 +11,7 @@ from websocket import WebSocketTimeoutException, create_connection
 
 WS_URL = "wss://api.wallex.ir/ws"
 REST_URL = "https://api.wallex.ir/v1/depth?symbol="
-SYMBOLS = ("BTCTMN", "XPLTMN")
+SYMBOLS = ("BTCTMN", "ETHTMN", "BTCUSDT", "XPLTMN")
 WINDOW_SECONDS = 300
 REST_INTERVAL_SECONDS = 30
 WS_TIMEOUT_SECONDS = 3
