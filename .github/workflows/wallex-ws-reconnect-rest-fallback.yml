@@ -15,7 +15,7 @@ permissions:
 jobs:
   failover:
     runs-on: ubuntu-latest
-    timeout-minutes: 12
+    timeout-minutes: 22
     steps:
       - name: Checkout diagnostic branch
         uses: actions/checkout@v4
