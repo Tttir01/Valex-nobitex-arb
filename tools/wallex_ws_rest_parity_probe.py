@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Read-only parity probe: Wallex raw WS depth versus REST depth."""
+"""Read-only diagnostic: compare Wallex WS depth channels with REST envelope."""
 import hashlib
 import json
 import time
@@ -20,7 +20,7 @@ SIDES = ("buyDepth", "sellDepth")
 def get_json(url):
     req = urllib.request.Request(url, headers={
         "Accept": "application/json",
-        "User-Agent": "wallex-readonly-parity-probe/1.1",
+        "User-Agent": "wallex-readonly-parity-probe/1.2",
         "Cache-Control": "no-cache",
         "Pragma": "no-cache",
     })
@@ -28,39 +28,27 @@ def get_json(url):
         return json.loads(response.read().decode("utf-8"))
 
 
-def is_level_array(value):
+def is_row(value):
+    if isinstance(value, dict):
+        return "price" in value and ("quantity" in value or "amount" in value)
     return (isinstance(value, list) and len(value) >= 2
-            and isinstance(value[0], (int, float, str))
-            and isinstance(value[1], (int, float, str)))
+            and all(isinstance(v, (int, float, str)) for v in value[:2]))
 
 
-def find_levels(obj, depth=0):
-    """Find dict rows or [price, quantity, ...] rows in nested payloads."""
+def find_level_arrays(obj, path="$", depth=0):
+    found = []
     if depth > 10:
-        return None
+        return found
     if isinstance(obj, list):
-        if obj and all(
-            (isinstance(x, dict) and "price" in x and
-             ("quantity" in x or "amount" in x)) or is_level_array(x)
-            for x in obj
-        ):
-            return obj
-        for item in obj:
-            found = find_levels(item, depth + 1)
-            if found is not None:
-                return found
+        if obj and all(is_row(x) for x in obj):
+            found.append((path, obj))
+        else:
+            for i, value in enumerate(obj[:30]):
+                found.extend(find_level_arrays(value, f"{path}[{i}]", depth + 1))
     elif isinstance(obj, dict):
-        for key in ("bid", "bids", "ask", "asks", "buy", "sell",
-                    "buyDepth", "sellDepth", "result", "data"):
-            if key in obj:
-                found = find_levels(obj[key], depth + 1)
-                if found is not None:
-                    return found
-        for value in obj.values():
-            found = find_levels(value, depth + 1)
-            if found is not None:
-                return found
-    return None
+        for key, value in obj.items():
+            found.extend(find_level_arrays(value, f"{path}.{key}", depth + 1))
+    return found
 
 
 def normalize(rows, reverse):
@@ -81,17 +69,8 @@ def normalize(rows, reverse):
 
 def extract_ws_levels(message):
     obj = json.loads(message)
-    return find_levels(obj)
-
-
-def rest_side(payload, keys, reverse):
-    if isinstance(payload, dict):
-        for key in keys:
-            if key in payload:
-                rows = find_levels(payload[key])
-                if rows is not None:
-                    return normalize(rows, reverse)
-    return normalize(find_levels(payload), reverse)
+    candidates = find_level_arrays(obj)
+    return candidates[0][1] if candidates else None
 
 
 def compact(levels):
@@ -115,15 +94,29 @@ def compare(ws_levels, rest_levels):
     }
 
 
+def schema_summary(payload):
+    candidates = find_level_arrays(payload)
+    return {
+        "top_keys": list(payload.keys()) if isinstance(payload, dict) else type(payload).__name__,
+        "level_array_paths": [
+            {"path": path, "count": len(rows),
+             "first3": rows[:3]}
+            for path, rows in candidates[:20]
+        ],
+    }
+
+
 def main():
     ws_books = {}
     ws_counts = defaultdict(int)
     ws_hashes = defaultdict(set)
+    ws_paths = {}
     errors = []
     rest_checks = []
     start = time.monotonic()
     last_rest = 0.0
     sockets = {}
+    schema_printed = False
 
     try:
         for side in SIDES:
@@ -141,11 +134,14 @@ def main():
                     raw = ws.recv()
                     if not raw:
                         continue
-                    rows = extract_ws_levels(raw)
-                    if rows is not None:
+                    obj = json.loads(raw)
+                    candidates = find_level_arrays(obj)
+                    if candidates:
+                        path, rows = candidates[0]
                         levels = normalize(rows, reverse=(side == "buyDepth"))
                         if levels:
                             ws_books[side] = levels
+                            ws_paths[side] = path
                             ws_counts[side] += 1
                             digest = hashlib.sha256(
                                 json.dumps(levels, separators=(",", ":")).encode()
@@ -162,10 +158,25 @@ def main():
                 try:
                     url = REST_URL + "?" + urllib.parse.urlencode({"symbol": SYMBOL})
                     payload = get_json(url)
-                    bid = rest_side(payload, ("bid", "bids", "buy", "buyDepth"), True)
-                    ask = rest_side(payload, ("ask", "asks", "sell", "sellDepth"), False)
+                    candidates = find_level_arrays(payload)
+                    if not schema_printed:
+                        print("REST_SCHEMA " + json.dumps(schema_summary(payload), separators=(",", ":")))
+                        schema_printed = True
+                    # Keep candidate paths explicit in each sample to reveal envelope ambiguity.
+                    by_path = {path: normalize(rows, reverse=("bid" in path.lower() or "buy" in path.lower()))
+                               for path, rows in candidates}
+                    bid_candidates = [(p, v) for p, v in by_path.items()
+                                      if any(k in p.lower() for k in ("bid", "buy"))]
+                    ask_candidates = [(p, v) for p, v in by_path.items()
+                                      if any(k in p.lower() for k in ("ask", "sell"))]
+                    bid_path, bid = bid_candidates[0] if bid_candidates else ("", [])
+                    ask_path, ask = ask_candidates[0] if ask_candidates else ("", [])
                     check = {
                         "elapsed_s": round(now - start, 2),
+                        "rest_bid_path": bid_path,
+                        "rest_ask_path": ask_path,
+                        "ws_buy_path": ws_paths.get("buyDepth", ""),
+                        "ws_sell_path": ws_paths.get("sellDepth", ""),
                         "buyDepth": compare(ws_books.get("buyDepth"), bid),
                         "sellDepth": compare(ws_books.get("sellDepth"), ask),
                     }
@@ -180,13 +191,14 @@ def main():
             "elapsed_s": round(time.monotonic() - start, 2),
             "ws_messages": dict(ws_counts),
             "ws_unique_books": {k: len(v) for k, v in ws_hashes.items()},
+            "ws_payload_paths": ws_paths,
             "rest_samples": len(rest_checks),
             "ws_rest_comparable_samples": {
                 side: sum(1 for c in rest_checks if c[side].get("comparable"))
                 for side in SIDES
             },
             "errors": errors[:20],
-            "note": "WS payloads have no exchange timestamp/sequence; comparisons are receive-time snapshots, not atomic exchange snapshots."
+            "note": "Receive-time comparison only; no exchange timestamp/sequence. No trading actions."
         }, separators=(",", ":")))
     finally:
         for ws in sockets.values():
