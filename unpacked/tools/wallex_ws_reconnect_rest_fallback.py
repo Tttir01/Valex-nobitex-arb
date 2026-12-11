@@ -13,6 +13,7 @@ REST_INTERVAL_SECONDS = 10
 WS_TIMEOUT_SECONDS = 2
 MAX_WS_AGE_SECONDS = 10
 FORCED_DISCONNECT_AT = 60
+FORCED_OUTAGE_SECONDS = 22
 
 
 def price_qty(row):
@@ -88,7 +89,9 @@ def probe(symbol):
     errors = []
     reconnects = 0
     forced = False
+    forced_reconnect_at = None
     fallback_samples = 0
+    fallback_during_forced_outage = 0
     ws_samples = 0
     gaps = []
     ws = None
@@ -105,9 +108,10 @@ def probe(symbol):
                     pass
             ws = None
             forced = True
-            print(f"FORCED_DISCONNECT symbol={symbol} elapsed={elapsed:.1f}s", flush=True)
+            forced_reconnect_at = time.monotonic() + FORCED_OUTAGE_SECONDS
+            print(f"FORCED_DISCONNECT symbol={symbol} elapsed={elapsed:.1f}s outage_s={FORCED_OUTAGE_SECONDS}", flush=True)
 
-        if ws is None:
+        if ws is None and (forced_reconnect_at is None or time.monotonic() >= forced_reconnect_at):
             try:
                 ws = connect(symbol)
                 reconnects += 1
@@ -135,6 +139,8 @@ def probe(symbol):
                     else:
                         chosen[side], modes[side] = rest_price, "REST_FALLBACK"
                         fallback_samples += 1
+                        if forced_reconnect_at is not None and now < forced_reconnect_at:
+                            fallback_during_forced_outage += 1
                 print("FAILOVER_SAMPLE " + json.dumps({
                     "symbol": symbol, "elapsed_s": round(elapsed, 1),
                     "modes": modes, "selected_best_prices": chosen,
@@ -169,6 +175,8 @@ def probe(symbol):
                 except Exception:
                     pass
                 ws = None
+        else:
+            time.sleep(0.2)
 
     if ws is not None:
         try:
@@ -179,12 +187,14 @@ def probe(symbol):
     summary = {
         "symbol": symbol, "duration_s": round(time.monotonic() - started, 1),
         "ws_messages": counts, "reconnects_including_initial": reconnects,
-        "forced_disconnect_exercised": forced, "fallback_side_samples": fallback_samples,
+        "forced_disconnect_exercised": forced, "forced_outage_seconds": FORCED_OUTAGE_SECONDS,
+        "fallback_side_samples": fallback_samples,
+        "fallback_during_forced_outage_side_samples": fallback_during_forced_outage,
         "fresh_ws_side_samples": ws_samples,
         "median_ws_rest_gap_pct": round(statistics.median(gaps), 6) if gaps else None,
         "max_ws_rest_gap_pct": round(max(gaps), 6) if gaps else None,
         "errors": errors,
-        "interpretation": "diagnostic_only; fallback selection tested, no orders submitted",
+        "interpretation": "diagnostic_only; controlled WS blackout tests REST fallback before reconnect; no orders submitted",
     }
     print("FAILOVER_SUMMARY " + json.dumps(summary, separators=(",", ":")), flush=True)
     return errors, forced
