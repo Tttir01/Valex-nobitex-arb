@@ -1,0 +1,31 @@
+name: Wallex WS REST adapter isolated tests
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - feature/wallex-ws-rest-adapter-paper
+    paths:
+      - "unpacked/live/wallex_ws_rest_adapter.py"
+      - "unpacked/tests/test_wallex_ws_rest_adapter.py"
+      - ".github/workflows/wallex-ws-rest-adapter-tests.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  adapter-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Compile adapter and tests
+        run: |
+          python -m py_compile unpacked/live/wallex_ws_rest_adapter.py
+          python -m py_compile unpacked/tests/test_wallex_ws_rest_adapter.py
+      - name: Run isolated failover unit tests
+        env:
+          PYTHONPATH: unpacked
+        run: python -m unittest unpacked.tests.test_wallex_ws_rest_adapter -v
