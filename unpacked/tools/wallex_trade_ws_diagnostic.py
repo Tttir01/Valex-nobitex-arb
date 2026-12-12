@@ -1,70 +1,50 @@
-"""Read-only diagnostic for Wallex raw WebSocket trade channels.
+"""Read-only Wallex trade diagnostic using the documented Socket.IO protocol.
 
-Protocol is based on observed diagnostic traffic and an unofficial client.
-This tool only counts matching trade messages; it never places orders and
-never stores or prints trade payload contents.
+The official Wallex example uses socket.io-client, emits "subscribe" with a
+channel object, and receives "Broadcaster" events. This tool counts matching
+events only; it never places orders or stores/prints trade payloads.
 """
 from __future__ import annotations
-
 import argparse
 import json
 import threading
 import time
 from typing import Any, Callable
 
-WS_URL = "wss://api.wallex.ir/ws"
+WS_URL = "https://api.wallex.ir"
 DEFAULT_SYMBOLS = ("FETTMN", "FILTMN", "XPLTMN")
 
 
-class WallexTradeWsDiagnostic:
-    def __init__(
-        self,
-        symbols: list[str] | tuple[str, ...],
-        ws_factory: Callable[..., Any] | None = None,
-        ws_url: str = WS_URL,
-        socket_timeout: float = 2.0,
-        clock: Callable[[], float] = time.monotonic,
-    ) -> None:
+class WallexTradeSocketIODiagnostic:
+    def __init__(self, symbols: list[str] | tuple[str, ...],
+                 client_factory: Callable[[], Any] | None = None,
+                 ws_url: str = WS_URL,
+                 clock: Callable[[], float] = time.monotonic,
+                 sleeper: Callable[[float], None] = time.sleep) -> None:
         normalized = tuple(dict.fromkeys(str(s).strip().upper() for s in symbols if str(s).strip()))
-        if not normalized or socket_timeout <= 0:
-            raise ValueError("at least one symbol and positive socket_timeout are required")
+        if not normalized:
+            raise ValueError("at least one symbol is required")
         self.symbols = normalized
         self.ws_url = ws_url
-        self.socket_timeout = float(socket_timeout)
         self.clock = clock
-        self.ws_factory = ws_factory or self._default_factory
+        self.sleeper = sleeper
+        self.client_factory = client_factory or self._default_factory
         self.stats = {s: {"messages": 0, "first_received_monotonic": None,
                           "last_received_monotonic": None} for s in normalized}
 
     @staticmethod
-    def _default_factory(url: str, timeout: float) -> Any:
+    def _default_factory() -> Any:
         try:
-            from websocket import create_connection
+            import socketio
         except ImportError as exc:
-            raise RuntimeError("websocket-client is required for this diagnostic") from exc
-        return create_connection(url, timeout=timeout, enable_multithread=True)
+            raise RuntimeError("python-socketio[client] is required") from exc
+        return socketio.Client(reconnection=False, logger=False, engineio_logger=False)
 
-    def subscribe(self, ws: Any) -> None:
-        for symbol in self.symbols:
-            ws.send(json.dumps(
-                ["subscribe", {"channel": f"{symbol}@trade"}],
-                separators=(",", ":"),
-            ))
-
-    def handle_message(self, raw: Any) -> bool:
-        try:
-            if isinstance(raw, bytes):
-                raw = raw.decode("utf-8", errors="strict")
-            payload = json.loads(raw) if isinstance(raw, str) else None
-        except (UnicodeDecodeError, TypeError, ValueError):
-            return False
-        if not isinstance(payload, list) or len(payload) != 2:
-            return False
-        channel, _data = payload
+    def handle_broadcaster(self, channel: Any, data: Any) -> bool:
         if not isinstance(channel, str) or not channel.endswith("@trade"):
             return False
         symbol = channel[:-6].upper()
-        if symbol not in self.stats:
+        if symbol not in self.stats or not isinstance(data, (dict, list)):
             return False
         now = self.clock()
         item = self.stats[symbol]
@@ -78,31 +58,33 @@ class WallexTradeWsDiagnostic:
             stop_event: threading.Event | None = None) -> dict:
         if duration_seconds <= 0 or duration_seconds > 300:
             raise ValueError("duration_seconds must be between 0 and 300")
-        ws = None
-        started = self.clock()
-        deadline = started + duration_seconds
+        client = self.client_factory()
         errors = 0
+        started = self.clock()
+        connected = False
+
+        def on_connect() -> None:
+            nonlocal connected
+            connected = True
+            for symbol in self.symbols:
+                client.emit("subscribe", {"channel": f"{symbol}@trade"})
+
+        client.on("connect", on_connect)
+        client.on("Broadcaster", self.handle_broadcaster)
         try:
-            ws = self.ws_factory(self.ws_url, self.socket_timeout)
-            self.subscribe(ws)
+            client.connect(self.ws_url, transports=["websocket"], wait_timeout=10)
+            deadline = started + duration_seconds
             while self.clock() < deadline and (stop_event is None or not stop_event.is_set()):
-                try:
-                    raw = ws.recv()
-                except Exception as exc:
-                    if exc.__class__.__name__ in {"WebSocketTimeoutException", "TimeoutError"}:
-                        continue
-                    errors += 1
-                    break
-                if raw in (None, "", b""):
-                    errors += 1
-                    break
-                self.handle_message(raw)
+                self.sleeper(min(0.1, max(0.0, deadline - self.clock())))
+        except Exception:
+            errors += 1
         finally:
-            if ws is not None:
-                try:
-                    ws.close()
-                except Exception:
-                    errors += 1
+            try:
+                if getattr(client, "connected", connected):
+                    client.disconnect()
+            except Exception:
+                errors += 1
+
         ended = self.clock()
         results = {}
         for symbol, item in self.stats.items():
@@ -111,30 +93,24 @@ class WallexTradeWsDiagnostic:
                 "trade_messages": item["messages"],
                 "first_message_after_seconds": (
                     round(item["first_received_monotonic"] - started, 3)
-                    if item["first_received_monotonic"] is not None else None
-                ),
-                "last_message_age_seconds": (
-                    round(ended - last, 3) if last is not None else None
-                ),
+                    if item["first_received_monotonic"] is not None else None),
+                "last_message_age_seconds": round(ended - last, 3) if last is not None else None,
             }
-        return {
-            "mode": "READ_ONLY_DIAGNOSTIC",
-            "duration_seconds": round(ended - started, 3),
-            "symbols": results,
-            "socket_errors": errors,
-            "payloads_logged": False,
-            "orders_submitted": 0,
-            "protocol_status": "UNOFFICIAL_OBSERVED_PROTOCOL_NOT_FORMALLY_VERIFIED",
-        }
+        return {"mode": "READ_ONLY_DIAGNOSTIC",
+                "protocol": "DOCUMENTED_SOCKET_IO_BROADCASTER",
+                "duration_seconds": round(ended - started, 3),
+                "connected": bool(connected), "symbols": results,
+                "socket_errors": errors, "payloads_logged": False,
+                "orders_submitted": 0}
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Read-only Wallex trade WS diagnostic")
+    parser = argparse.ArgumentParser(description="Read-only Wallex Socket.IO trade diagnostic")
     parser.add_argument("--symbols", nargs="+", default=list(DEFAULT_SYMBOLS))
     parser.add_argument("--duration", type=float, default=120.0)
     args = parser.parse_args()
-    diagnostic = WallexTradeWsDiagnostic(args.symbols)
-    print(json.dumps(diagnostic.run(args.duration), ensure_ascii=False, sort_keys=True))
+    print(json.dumps(WallexTradeSocketIODiagnostic(args.symbols).run(args.duration),
+                     ensure_ascii=False, sort_keys=True))
     return 0
 
 
