@@ -2,6 +2,13 @@ name: Wallex trade WebSocket read-only diagnostic
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - diagnostic/wallex-trade-ws-paper-20261212
+    paths:
+      - ".github/workflows/wallex-trade-ws-diagnostic.yml"
+      - "unpacked/tools/wallex_trade_ws_diagnostic.py"
+      - "unpacked/tests/test_wallex_trade_ws_diagnostic.py"
 
 permissions:
   contents: read
