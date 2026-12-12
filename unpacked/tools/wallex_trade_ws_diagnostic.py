@@ -15,6 +15,25 @@ WS_URL = "https://api.wallex.ir"
 DEFAULT_SYMBOLS = ("FETTMN", "FILTMN", "XPLTMN")
 
 
+
+def _safe_exception_chain(exc: BaseException, limit: int = 3) -> list[dict[str, str]]:
+    chain = []
+    seen = set()
+    current = exc
+    while current is not None and len(chain) < limit and id(current) not in seen:
+        seen.add(id(current))
+        message = " ".join(str(current).splitlines())
+        lower = message.lower()
+        for marker in ("token=", "api_key=", "authorization:", "bearer "):
+            if marker in lower:
+                message = message[:lower.index(marker)] + "[redacted]"
+                break
+        chain.append({"type": type(current).__name__,
+                      "message": message[:200] or "(empty exception message)"})
+        current = current.__cause__ or current.__context__
+    return chain
+
+
 class WallexTradeSocketIODiagnostic:
     def __init__(self, symbols: list[str] | tuple[str, ...],
                  client_factory: Callable[[], Any] | None = None,
@@ -63,6 +82,7 @@ class WallexTradeSocketIODiagnostic:
         error_type = None
         error_message = None
         error_stage = None
+        error_chain = []
         started = self.clock()
         connected = False
 
@@ -82,6 +102,7 @@ class WallexTradeSocketIODiagnostic:
         except Exception as exc:
             errors += 1
             error_type = type(exc).__name__
+            error_chain = _safe_exception_chain(exc)
             # Keep diagnostic text short and redact likely credentials/tokens.
             safe_message = " ".join(str(exc).splitlines())
             for marker in ("token=", "api_key=", "authorization:", "bearer "):
@@ -119,6 +140,7 @@ class WallexTradeSocketIODiagnostic:
                 "connected": bool(connected), "symbols": results,
                 "socket_errors": errors, "socket_error_type": error_type,
                 "socket_error_message": error_message, "socket_error_stage": error_stage,
+                "socket_error_chain": error_chain,
                 "payloads_logged": False, "orders_submitted": 0}
 
 
