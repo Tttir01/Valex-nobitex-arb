@@ -56,7 +56,10 @@ class WallexTradeSocketIODiagnosticTests(unittest.TestCase):
             def on(self, event, handler):
                 pass
             def connect(self, url, **kwargs):
-                raise ConnectionError("handshake rejected\\napi_key=secret-value")
+                try:
+                    raise OSError("TLS handshake failed")
+                except OSError as cause:
+                    raise ConnectionError("handshake rejected\\napi_key=secret-value") from cause
             def disconnect(self):
                 pass
 
@@ -69,6 +72,8 @@ class WallexTradeSocketIODiagnosticTests(unittest.TestCase):
         self.assertIn("handshake rejected", result["socket_error_message"])
         self.assertNotIn("secret-value", result["socket_error_message"])
         self.assertEqual(result["socket_error_stage"], "connect_or_receive")
+        self.assertEqual(result["socket_error_chain"][1]["type"], "OSError")
+        self.assertIn("TLS handshake failed", result["socket_error_chain"][1]["message"])
         self.assertEqual(result["orders_submitted"], 0)
 
     def test_rejects_invalid_duration(self):
