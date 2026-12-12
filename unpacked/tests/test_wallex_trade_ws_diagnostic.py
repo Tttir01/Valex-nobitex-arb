@@ -50,6 +50,27 @@ class WallexTradeSocketIODiagnosticTests(unittest.TestCase):
         self.assertFalse(diagnostic.handle_broadcaster(None, {}))
         self.assertTrue(diagnostic.handle_broadcaster("FETTMN@trade", {}))
 
+
+    def test_reports_sanitized_connection_exception(self):
+        class FailingSocketIO:
+            def on(self, event, handler):
+                pass
+            def connect(self, url, **kwargs):
+                raise ConnectionError("handshake rejected\\napi_key=secret-value")
+            def disconnect(self):
+                pass
+
+        diagnostic = WallexTradeSocketIODiagnostic(
+            ["FETTMN"], client_factory=FailingSocketIO)
+        result = diagnostic.run(1.0)
+        self.assertFalse(result["connected"])
+        self.assertEqual(result["socket_errors"], 1)
+        self.assertEqual(result["socket_error_type"], "ConnectionError")
+        self.assertIn("handshake rejected", result["socket_error_message"])
+        self.assertNotIn("secret-value", result["socket_error_message"])
+        self.assertEqual(result["socket_error_stage"], "connect_or_receive")
+        self.assertEqual(result["orders_submitted"], 0)
+
     def test_rejects_invalid_duration(self):
         diagnostic = WallexTradeSocketIODiagnostic(["FETTMN"])
         with self.assertRaises(ValueError):
