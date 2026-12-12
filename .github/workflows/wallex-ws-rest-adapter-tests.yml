@@ -7,7 +7,9 @@ on:
       - feature/wallex-ws-rest-adapter-paper
     paths:
       - "unpacked/live/wallex_ws_rest_adapter.py"
+      - "unpacked/live/wallex_ws_transport.py"
       - "unpacked/tests/test_wallex_ws_rest_adapter.py"
+      - "unpacked/tests/test_wallex_ws_transport.py"
       - ".github/workflows/wallex-ws-rest-adapter-tests.yml"
 
 permissions:
@@ -21,11 +23,15 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      - name: Compile adapter and tests
+      - name: Compile adapter, transport and tests
         run: |
           python -m py_compile unpacked/live/wallex_ws_rest_adapter.py
+          python -m py_compile unpacked/live/wallex_ws_transport.py
           python -m py_compile unpacked/tests/test_wallex_ws_rest_adapter.py
-      - name: Run isolated failover unit tests
+          python -m py_compile unpacked/tests/test_wallex_ws_transport.py
+      - name: Run isolated adapter and mock transport tests
         env:
           PYTHONPATH: unpacked
-        run: python -m unittest unpacked.tests.test_wallex_ws_rest_adapter -v
+        run: |
+          python -m unittest unpacked.tests.test_wallex_ws_rest_adapter -v
+          python -m unittest unpacked.tests.test_wallex_ws_transport -v
