@@ -83,7 +83,7 @@ class WallexTradeSocketIODiagnostic:
             errors += 1
             error_type = type(exc).__name__
             # Keep diagnostic text short and redact likely credentials/tokens.
-            safe_message = str(exc).replace("\\n", " ").replace("\\r", " ")
+            safe_message = " ".join(str(exc).splitlines())
             for marker in ("token=", "api_key=", "authorization:", "bearer "):
                 if marker in safe_message.lower():
                     safe_message = safe_message[:safe_message.lower().index(marker)] + "[redacted]"
@@ -98,7 +98,7 @@ class WallexTradeSocketIODiagnostic:
                 errors += 1
                 if error_type is None:
                     error_type = type(exc).__name__
-                    error_message = (str(exc).replace("\\n", " ").replace("\\r", " ")[:240]
+                    error_message = (" ".join(str(exc).splitlines())[:240]
                                      or "(empty exception message)")
                     error_stage = "disconnect"
 
