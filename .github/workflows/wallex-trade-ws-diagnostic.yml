@@ -1,0 +1,38 @@
+name: Wallex trade WebSocket read-only diagnostic
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  trade-ws-diagnostic:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install diagnostic dependency
+        run: python -m pip install --disable-pip-version-check websocket-client
+      - name: Compile and test diagnostic
+        env:
+          PYTHONPATH: unpacked
+        run: |
+          python -m py_compile unpacked/tools/wallex_trade_ws_diagnostic.py
+          python -m unittest unpacked.tests.test_wallex_trade_ws_diagnostic -v
+      - name: Observe Wallex trade channels (read-only, 120 seconds)
+        env:
+          PYTHONPATH: unpacked
+        run: |
+          python unpacked/tools/wallex_trade_ws_diagnostic.py --symbols FETTMN FILTMN XPLTMN --duration 120 | tee wallex-trade-ws-diagnostic.json
+      - name: Upload diagnostic summary
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: wallex-trade-ws-diagnostic-${{ github.run_id }}
+          path: wallex-trade-ws-diagnostic.json
+          if-no-files-found: ignore
+          retention-days: 7
