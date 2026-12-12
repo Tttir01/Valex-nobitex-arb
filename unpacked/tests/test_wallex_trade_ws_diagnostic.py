@@ -1,79 +1,57 @@
-import json
 import unittest
-
-from tools.wallex_trade_ws_diagnostic import WallexTradeWsDiagnostic
+from tools.wallex_trade_ws_diagnostic import WallexTradeSocketIODiagnostic
 
 
 class Clock:
-    def __init__(self):
-        self.value = 10.0
-
-    def __call__(self):
-        return self.value
+    def __init__(self): self.value = 10.0
+    def __call__(self): return self.value
+    def sleep(self, seconds): self.value += seconds
 
 
-class FakeSocket:
-    def __init__(self, messages):
-        self.messages = list(messages)
-        self.sent = []
-        self.closed = False
-
-    def send(self, message):
-        self.sent.append(message)
-
-    def recv(self):
-        if self.messages:
-            return self.messages.pop(0)
-        raise ConnectionError("mock socket end")
-
-    def close(self):
-        self.closed = True
+class FakeSocketIO:
+    def __init__(self): self.handlers = {}; self.emitted = []; self.connected = False; self.disconnected = False
+    def on(self, event, handler): self.handlers[event] = handler
+    def connect(self, url, **kwargs):
+        self.connected = True
+        self.handlers["connect"]()
+        self.handlers["Broadcaster"]("FETTMN@trade", {"price": "123", "private": "never-output"})
+        self.handlers["Broadcaster"]("FILTMN@trade", {"price": "456"})
+        self.handlers["Broadcaster"]("ETHTMN@trade", {"price": "ignored"})
+    def emit(self, event, data): self.emitted.append((event, data))
+    def disconnect(self): self.disconnected = True; self.connected = False
 
 
-class WallexTradeWsDiagnosticTests(unittest.TestCase):
-    def test_subscribes_only_trade_channels_and_counts_without_exposing_payload(self):
+class WallexTradeSocketIODiagnosticTests(unittest.TestCase):
+    def test_documented_socketio_subscription_and_safe_counting(self):
         clock = Clock()
-        sock = FakeSocket([
-            json.dumps(["FETTMN@trade", {"price": "123", "secret": "must-not-be-returned"}]),
-            json.dumps(["XPLTMN@trade", [{"price": "456"}]]),
-            json.dumps(["FETTMN@buyDepth", [[100, 1]]]),
-        ])
-        diagnostic = WallexTradeWsDiagnostic(
+        client = FakeSocketIO()
+        diagnostic = WallexTradeSocketIODiagnostic(
             ["FETTMN", "FILTMN", "XPLTMN"],
-            ws_factory=lambda *_: sock,
-            clock=clock,
-        )
-        result = diagnostic.run(20)
-        self.assertEqual(
-            [json.loads(x) for x in sock.sent],
-            [["subscribe", {"channel": "FETTMN@trade"}],
-             ["subscribe", {"channel": "FILTMN@trade"}],
-             ["subscribe", {"channel": "XPLTMN@trade"}]],
-        )
-        self.assertTrue(sock.closed)
+            client_factory=lambda: client, clock=clock, sleeper=clock.sleep)
+        result = diagnostic.run(1.0)
+        self.assertEqual(client.emitted, [
+            ("subscribe", {"channel": "FETTMN@trade"}),
+            ("subscribe", {"channel": "FILTMN@trade"}),
+            ("subscribe", {"channel": "XPLTMN@trade"}),
+        ])
         self.assertEqual(result["symbols"]["FETTMN"]["trade_messages"], 1)
-        self.assertEqual(result["symbols"]["XPLTMN"]["trade_messages"], 1)
-        self.assertEqual(result["symbols"]["FILTMN"]["trade_messages"], 0)
-        self.assertNotIn("secret", json.dumps(result))
+        self.assertEqual(result["symbols"]["FILTMN"]["trade_messages"], 1)
+        self.assertEqual(result["symbols"]["XPLTMN"]["trade_messages"], 0)
+        self.assertTrue(client.disconnected)
+        self.assertEqual(result["protocol"], "DOCUMENTED_SOCKET_IO_BROADCASTER")
+        self.assertNotIn("private", str(result))
         self.assertEqual(result["orders_submitted"], 0)
         self.assertFalse(result["payloads_logged"])
 
-    def test_ignores_malformed_unknown_and_non_trade_messages(self):
-        diagnostic = WallexTradeWsDiagnostic(["FETTMN"], clock=Clock())
-        self.assertFalse(diagnostic.handle_message("not-json"))
-        self.assertFalse(diagnostic.handle_message(
-            json.dumps(["ETHTMN@trade", {"price": 1}])
-        ))
-        self.assertFalse(diagnostic.handle_message(
-            json.dumps(["FETTMN@buyDepth", [[100, 1]]])
-        ))
-        self.assertTrue(diagnostic.handle_message(
-            json.dumps(["FETTMN@trade", {"price": 1}]).encode()
-        ))
-        self.assertEqual(diagnostic.stats["FETTMN"]["messages"], 1)
+    def test_rejects_malformed_unknown_and_non_trade(self):
+        diagnostic = WallexTradeSocketIODiagnostic(["FETTMN"])
+        self.assertFalse(diagnostic.handle_broadcaster("FETTMN@buyDepth", {}))
+        self.assertFalse(diagnostic.handle_broadcaster("ETHTMN@trade", {}))
+        self.assertFalse(diagnostic.handle_broadcaster(None, {}))
+        self.assertTrue(diagnostic.handle_broadcaster("FETTMN@trade", {}))
 
     def test_rejects_invalid_duration(self):
-        diagnostic = WallexTradeWsDiagnostic(["FETTMN"], clock=Clock())
+        diagnostic = WallexTradeSocketIODiagnostic(["FETTMN"])
         with self.assertRaises(ValueError):
             diagnostic.run(301)
 
