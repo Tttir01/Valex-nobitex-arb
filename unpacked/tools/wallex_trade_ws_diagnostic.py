@@ -60,6 +60,9 @@ class WallexTradeSocketIODiagnostic:
             raise ValueError("duration_seconds must be between 0 and 300")
         client = self.client_factory()
         errors = 0
+        error_type = None
+        error_message = None
+        error_stage = None
         started = self.clock()
         connected = False
 
@@ -76,14 +79,28 @@ class WallexTradeSocketIODiagnostic:
             deadline = started + duration_seconds
             while self.clock() < deadline and (stop_event is None or not stop_event.is_set()):
                 self.sleeper(min(0.1, max(0.0, deadline - self.clock())))
-        except Exception:
+        except Exception as exc:
             errors += 1
+            error_type = type(exc).__name__
+            # Keep diagnostic text short and redact likely credentials/tokens.
+            safe_message = str(exc).replace("\\n", " ").replace("\\r", " ")
+            for marker in ("token=", "api_key=", "authorization:", "bearer "):
+                if marker in safe_message.lower():
+                    safe_message = safe_message[:safe_message.lower().index(marker)] + "[redacted]"
+                    break
+            error_message = safe_message[:240] or "(empty exception message)"
+            error_stage = "connect_or_receive"
         finally:
             try:
                 if getattr(client, "connected", connected):
                     client.disconnect()
-            except Exception:
+            except Exception as exc:
                 errors += 1
+                if error_type is None:
+                    error_type = type(exc).__name__
+                    error_message = (str(exc).replace("\\n", " ").replace("\\r", " ")[:240]
+                                     or "(empty exception message)")
+                    error_stage = "disconnect"
 
         ended = self.clock()
         results = {}
@@ -100,8 +117,9 @@ class WallexTradeSocketIODiagnostic:
                 "protocol": "DOCUMENTED_SOCKET_IO_BROADCASTER",
                 "duration_seconds": round(ended - started, 3),
                 "connected": bool(connected), "symbols": results,
-                "socket_errors": errors, "payloads_logged": False,
-                "orders_submitted": 0}
+                "socket_errors": errors, "socket_error_type": error_type,
+                "socket_error_message": error_message, "socket_error_stage": error_stage,
+                "payloads_logged": False, "orders_submitted": 0}
 
 
 def main() -> int:
