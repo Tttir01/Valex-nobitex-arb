@@ -177,13 +177,13 @@ def run(amount_toman: float) -> list:
                     near_misses[name] = candidates[:3]
             log.info("SINGLE-EXCHANGE TRIANGLES | venue=%s accepted_books=%d qualified=%d",
                      name, len(books), len(found))
-                for item in near_misses[name]:
-                    log.info(
-                        "TRIANGLE NEAR-MISS | venue=%s path=%s markets=%s "
-                        "net=%.0f TOMAN pct=%.4f threshold=%.4f",
-                        name, " -> ".join(item.path), " / ".join(item.markets),
-                        item.net_profit_toman, item.net_profit_pct, MIN_PROFIT_PCT,
-                    )
+            for item in near_misses.get(name, []):
+                log.info(
+                    "TRIANGLE NEAR-MISS | venue=%s path=%s markets=%s "
+                    "net=%.0f TOMAN pct=%.4f threshold=%.4f",
+                    name, " -> ".join(item.path), " / ".join(item.markets),
+                    item.net_profit_toman, item.net_profit_pct, MIN_PROFIT_PCT,
+                )
             for item in found[:15]:
                 log.info("TRIANGLE | venue=%s path=%s markets=%s start=%.0f final=%.0f net=%.0f TOMAN pct=%.4f",
                          name, " -> ".join(item.path), " / ".join(item.markets),
