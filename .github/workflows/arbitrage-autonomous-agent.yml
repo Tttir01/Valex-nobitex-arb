@@ -3,6 +3,8 @@ name: Arbitrage autonomous READ-ONLY scanner
 on:
   workflow_dispatch:
   push:
+    branches:
+      - main
     paths:
       - ".github/workflows/arbitrage-autonomous-agent.yml"
       - "unpacked/live/single_exchange.py"
@@ -78,9 +80,9 @@ jobs:
           TRADE_AMOUNT_USDT: "12"
           TRADE_AMOUNT_TOMAN: "350000"
           MAX_DAILY_LOSS: "5"
-          MAX_DAILY_LOSS_TOMAN: "50000"        # 🔴 کاهش از 100000 به 50000
+          MAX_DAILY_LOSS_TOMAN: "50000"
           MAX_CONCURRENT_ORDERS: "1"
-          COOLDOWN_SECONDS: "60"               # 🔴 افزایش از 30 به 60
+          COOLDOWN_SECONDS: "60"
           TELEGRAM_ALERT_COOLDOWN_SECONDS: "3600"
         run: |
           set -o pipefail
