@@ -7,6 +7,7 @@ events only; it never places orders or stores/prints trade payloads.
 from __future__ import annotations
 import argparse
 import json
+import re
 import threading
 import time
 from typing import Any, Callable
@@ -23,6 +24,10 @@ def _safe_exception_chain(exc: BaseException, limit: int = 3) -> list[dict[str, 
     while current is not None and len(chain) < limit and id(current) not in seen:
         seen.add(id(current))
         message = " ".join(str(current).splitlines())
+        if type(current).__name__ == "WebSocketBadStatusException":
+            match = re.search(r"Handshake status (\\d{3}) ([A-Za-z ]+)", message)
+            message = (f"HTTP {match.group(1)} {match.group(2).strip()}"
+                       if match else "WebSocket handshake rejected")
         lower = message.lower()
         for marker in ("token=", "api_key=", "authorization:", "bearer "):
             if marker in lower:
