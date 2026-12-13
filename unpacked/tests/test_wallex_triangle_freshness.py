@@ -1,0 +1,78 @@
+import unittest
+from unittest.mock import patch
+
+from live.single_exchange import Triangle
+from live.single_exchange_scan import _filter_fresh_wallex_triangles
+
+
+class FakeWallex:
+    def __init__(self, stamps):
+        self.stamps = stamps
+        self.calls = []
+
+    def get_latest_trade_timestamp(self, symbol):
+        self.calls.append(symbol)
+        value = self.stamps[symbol]
+        if isinstance(value, Exception):
+            raise value
+        return value
+
+
+def triangle(markets):
+    return Triangle(
+        exchange="wallex", path=("TMN", "USDT", "BTC", "TMN"),
+        markets=tuple(markets), start_toman=1000, final_toman=1100,
+        net_profit_toman=100, net_profit_pct=10,
+    )
+
+
+class WallexTriangleFreshnessTests(unittest.TestCase):
+    @patch("live.single_exchange_scan.time.time", return_value=1_700_000_100)
+    def test_accepts_only_when_all_three_legs_are_fresh(self, _clock):
+        client = FakeWallex({"USDTTMN": 1_700_000_090,
+                             "BTCUSDT": 1_700_000_080,
+                             "BTCTMN": 1_700_000_070})
+        accepted, rejected = _filter_fresh_wallex_triangles(
+            [triangle(("USDTTMN", "BTCUSDT", "BTCTMN"))], client)
+        self.assertEqual(len(accepted), 1)
+        self.assertEqual(rejected, [])
+        self.assertEqual(len(client.calls), 3)
+
+    @patch("live.single_exchange_scan.time.time", return_value=1_700_000_300)
+    def test_rejects_triangle_if_any_leg_is_older_than_180_seconds(self, _clock):
+        client = FakeWallex({"USDTTMN": 1_700_000_290,
+                             "BTCUSDT": 1_700_000_100,
+                             "BTCTMN": 1_700_000_290})
+        accepted, rejected = _filter_fresh_wallex_triangles(
+            [triangle(("USDTTMN", "BTCUSDT", "BTCTMN"))], client)
+        self.assertEqual(accepted, [])
+        self.assertEqual(len(rejected), 1)
+        self.assertIn("age_seconds=200.0", rejected[0][1])
+
+    @patch("live.single_exchange_scan.time.time", return_value=1_700_000_100)
+    def test_fails_closed_when_trade_timestamp_is_unavailable(self, _clock):
+        client = FakeWallex({"USDTTMN": 1_700_000_090,
+                             "BTCUSDT": RuntimeError("unavailable"),
+                             "BTCTMN": 1_700_000_090})
+        accepted, rejected = _filter_fresh_wallex_triangles(
+            [triangle(("USDTTMN", "BTCUSDT", "BTCTMN"))], client)
+        self.assertEqual(accepted, [])
+        self.assertEqual(rejected[0][1], "BTCUSDT:timestamp_unavailable")
+
+    @patch("live.single_exchange_scan.time.time", return_value=1_700_000_100)
+    def test_reuses_symbol_timestamp_across_candidate_triangles(self, _clock):
+        client = FakeWallex({"USDTTMN": 1_700_000_090,
+                             "BTCUSDT": 1_700_000_090,
+                             "BTCTMN": 1_700_000_090,
+                             "ETHTMN": 1_700_000_090})
+        candidates = [triangle(("USDTTMN", "BTCUSDT", "BTCTMN")),
+                      triangle(("USDTTMN", "BTCUSDT", "ETHTMN"))]
+        accepted, rejected = _filter_fresh_wallex_triangles(candidates, client)
+        self.assertEqual(len(accepted), 2)
+        self.assertEqual(rejected, [])
+        self.assertEqual(client.calls.count("USDTTMN"), 1)
+        self.assertEqual(client.calls.count("BTCUSDT"), 1)
+
+
+if __name__ == "__main__":
+    unittest.main()
