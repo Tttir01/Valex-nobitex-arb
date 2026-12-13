@@ -15,6 +15,50 @@ from live.telegram_notify import send_message
 log = logging.getLogger("live.single_exchange_scan")
 
 
+WALLEX_MAX_TRADE_AGE_SECONDS = 180
+
+
+def _filter_fresh_wallex_triangles(candidates, wallex, max_age_seconds=WALLEX_MAX_TRADE_AGE_SECONDS):
+    """Keep only triangles whose three Wallex legs have recent, valid public trades.
+
+    A bulk order-book response has no exchange timestamp, so its local receipt
+    time is not sufficient evidence of freshness. Missing/invalid trade data
+    fails closed. Per-symbol timestamps are cached within this scan.
+    """
+    trade_stamps = {}
+    accepted = []
+    rejected = []
+    for item in candidates:
+        stale_reason = None
+        for symbol in item.markets:
+            if symbol not in trade_stamps:
+                try:
+                    trade_stamps[symbol] = wallex.get_latest_trade_timestamp(symbol)
+                except Exception as exc:
+                    trade_stamps[symbol] = None
+                    log.warning("WALLEX TRIANGLE FRESHNESS UNAVAILABLE %s: %s",
+                                symbol, type(exc).__name__)
+            stamp = trade_stamps[symbol]
+            if stamp is None:
+                stale_reason = f"{symbol}:timestamp_unavailable"
+                break
+            try:
+                age = time.time() - float(stamp)
+            except (TypeError, ValueError, OverflowError):
+                stale_reason = f"{symbol}:invalid_timestamp"
+                break
+            if age < -30 or age > max_age_seconds:
+                stale_reason = f"{symbol}:age_seconds={age:.1f}"
+                break
+        if stale_reason is None:
+            accepted.append(item)
+        else:
+            rejected.append((item, stale_reason))
+            log.warning("STALE WALLEX TRIANGLE SUPPRESSED | markets=%s reason=%s",
+                        " / ".join(item.markets), stale_reason)
+    return accepted, rejected
+
+
 def _fresh_nobitex(book: dict, now: float) -> bool:
     """Accept Nobitex Unix seconds/milliseconds or ISO-8601 timestamps."""
     from datetime import datetime, timezone
@@ -102,19 +146,37 @@ def run(amount_toman: float) -> list:
                     now, len(books),
                 )
             fresh_counts[name] = len(books)
-            found = scan_exchange_triangles(name, books, capital_toman, MIN_PROFIT_PCT,
-                                            fee_buy=fee_buy, fee_sell=fee_sell)
-            log.info("SINGLE-EXCHANGE TRIANGLES | venue=%s accepted_books=%d qualified=%d",
-                     name, len(books), len(found))
-            if not found:
-                # Diagnostic-only pass: surface the best executable three-leg
-                # cycles even below the configured profit threshold. These are
-                # never promoted to opportunities or execution instructions.
+            if name == "wallex":
+                # The bulk depth endpoint has no exchange timestamp. Validate
+                # each leg of every candidate triangle against recent public
+                # trade timestamps before it can appear as an opportunity.
                 candidates = scan_exchange_triangles(
                     name, books, capital_toman, min_profit_pct=-100.0,
                     fee_buy=fee_buy, fee_sell=fee_sell
                 )
-                near_misses[name] = candidates[:3]
+                fresh_candidates, stale_candidates = _filter_fresh_wallex_triangles(
+                    candidates, client
+                )
+                found = [item for item in fresh_candidates
+                         if item.net_profit_pct >= MIN_PROFIT_PCT][:15]
+                if not found:
+                    near_misses[name] = [item for item in fresh_candidates
+                                         if item.net_profit_pct < MIN_PROFIT_PCT][:3]
+                log.info("WALLEX TRIANGLE FRESHNESS | candidates=%d fresh=%d stale=%d max_age_seconds=%d",
+                         len(candidates), len(fresh_candidates), len(stale_candidates),
+                         WALLEX_MAX_TRADE_AGE_SECONDS)
+            else:
+                found = scan_exchange_triangles(name, books, capital_toman, MIN_PROFIT_PCT,
+                                                fee_buy=fee_buy, fee_sell=fee_sell)
+                if not found:
+                    # Diagnostic-only pass: never promoted to opportunities.
+                    candidates = scan_exchange_triangles(
+                        name, books, capital_toman, min_profit_pct=-100.0,
+                        fee_buy=fee_buy, fee_sell=fee_sell
+                    )
+                    near_misses[name] = candidates[:3]
+            log.info("SINGLE-EXCHANGE TRIANGLES | venue=%s accepted_books=%d qualified=%d",
+                     name, len(books), len(found))
                 for item in near_misses[name]:
                     log.info(
                         "TRIANGLE NEAR-MISS | venue=%s path=%s markets=%s "
