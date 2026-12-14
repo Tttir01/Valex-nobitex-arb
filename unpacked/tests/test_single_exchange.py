@@ -195,7 +195,7 @@ class SingleExchangeTriangleTests(unittest.TestCase):
         )
         self.assertEqual(len(lines), 1)
         self.assertIn("WALLEX", lines[0])
-        self.assertIn("8966 تومان", lines[0])
+        self.assertIn("8,966 تومان", lines[0])
         self.assertIn("2.562٪", lines[0])
         self.assertIn("BTCUSDT:age_seconds=12286.4", lines[0])
         self.assertIn("غیرقابل معامله", lines[0])
