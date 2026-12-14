@@ -2,7 +2,7 @@ import unittest
 from unittest.mock import patch
 
 from live.single_exchange import Triangle, scan_exchange_triangles
-from live.single_exchange_scan import _filter_fresh_wallex_triangles, _fresh_nobitex
+from live.single_exchange_scan import (\n    _filter_fresh_wallex_triangles, _fresh_nobitex, _scan_fresh_wallex_triangles\n)
 
 
 class FakeWallex:
@@ -32,6 +32,31 @@ class WallexTriangleFreshnessTests(unittest.TestCase):
         scan_mock.return_value = []
         scan_exchange_triangles("wallex", {}, 1000, max_results=5000)
         self.assertEqual(scan_mock.call_args.kwargs["max_results"], 5000)
+
+    @patch("live.single_exchange_scan._filter_fresh_wallex_triangles")
+    @patch("live.single_exchange_scan.scan_exchange_triangles")
+    def test_expands_candidate_window_past_stale_first_5000(
+        self, scan_mock, freshness_mock
+    ):
+        stale = [triangle((f"STALE{i}", "BTCUSDT", "BTCTMN")) for i in range(5000)]
+        fresh = triangle(("USDTTMN", "BTCUSDT", "BTCTMN"))
+        scan_mock.side_effect = [stale, stale + [fresh]]
+        freshness_mock.side_effect = [
+            ([], [(item, "stale") for item in stale]),
+            ([fresh], []),
+        ]
+
+        found, candidate_count, stale_count = _scan_fresh_wallex_triangles(
+            "wallex", {}, 1000, 0.001, 0.001, FakeWallex({}), target_count=1
+        )
+
+        self.assertEqual(found, [fresh])
+        self.assertEqual(candidate_count, 5001)
+        self.assertEqual(stale_count, 5000)
+        self.assertEqual(
+            [call.kwargs["max_results"] for call in scan_mock.call_args_list],
+            [5000, 10000],
+        )
 
     @patch("live.single_exchange_scan.time.time", return_value=1_700_000_100)
     def test_accepts_only_when_all_three_legs_are_fresh(self, _clock):
