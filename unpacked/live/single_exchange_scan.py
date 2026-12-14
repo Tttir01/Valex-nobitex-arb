@@ -191,7 +191,7 @@ def run(amount_toman: float) -> list:
                         fee_buy=fee_buy, fee_sell=fee_sell, max_results=3
                     )
                 log.info("WALLEX TRIANGLE FRESHNESS | profit_candidates=%d fresh=%d stale=%d max_age_seconds=%d",
-                         len(candidates), len(fresh_candidates), len(stale_candidates),
+                         len(candidates), len(fresh_candidates), stale_count,
                          WALLEX_MAX_TRADE_AGE_SECONDS)
             else:
                 found = scan_exchange_triangles(name, books, capital_toman, MIN_PROFIT_PCT,
