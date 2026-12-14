@@ -58,8 +58,8 @@ jobs:
                   "markets_count":len(result) if isinstance(result,dict) else 0,
                   "sample_market_keys":list(result)[:5] if isinstance(result,dict) else [],
                   "usdttmn_book_keys":list(book)[:20] if isinstance(book,dict) else None,
-                  "usdttmn_bids_count":len(book.get("buy",book.get("bids",[]))) if isinstance(book,dict) else None,
-                  "usdttmn_asks_count":len(book.get("sell",book.get("asks",[]))) if isinstance(book,dict) else None
+                  "usdttmn_bid_count":len(book.get("bid",book.get("bids",[]))) if isinstance(book,dict) else None,
+                  "usdttmn_ask_count":len(book.get("ask",book.get("asks",[]))) if isinstance(book,dict) else None,\n                  "sample_bid":(book.get("bid") or book.get("bids") or [None])[0] if isinstance(book,dict) else None,\n                  "sample_ask":(book.get("ask") or book.get("asks") or [None])[0] if isinstance(book,dict) else None
               },ensure_ascii=False))
           except Exception as e:
               print("depth_json_error",type(e).__name__,str(e)[:160])
