@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 "use strict";
 
-const { io } = require("socket.io-client");
+const io = require("socket.io-client");
 
 const SYMBOL = (process.env.WALLEX_PROBE_SYMBOL || "USDTTMN").trim().toUpperCase();
 const WAIT_MS = Math.max(5000, Math.min(20000, Number(process.env.WALLEX_PROBE_WAIT_MS || 15000)));
