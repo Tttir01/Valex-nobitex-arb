@@ -109,7 +109,9 @@ class ScannerTests(unittest.TestCase):
             def __exit__(self, *args): return False
             def read(self): return json.dumps(payload).encode()
         client = WallexClient()
-        with patch("live.exchanges.urlopen", return_value=Response()) as mocked:
+        with patch("live.exchanges.urlopen", return_value=Response()) as mocked, \
+             patch("live.exchanges.time.time", side_effect=[1797273024.5, 1797273025.25, 1797273025.5]), \
+             patch("live.exchanges.time.monotonic", side_effect=[10.0, 10.5]):
             books = client.get_all_depths()
         request = mocked.call_args.args[0]
         self.assertEqual(request.get_header("Cache-control"), "no-cache, max-age=0")
@@ -119,6 +121,11 @@ class ScannerTests(unittest.TestCase):
         self.assertEqual(meta["cache_status"], "MISS")
         self.assertEqual(meta["cache_control"], "max-age=1")
         self.assertEqual(meta["age_header_seconds"], 0.0)
+        self.assertEqual(meta["date_delta_seconds"], 1.25)
+        self.assertEqual(meta["response_age_lower_bound_seconds"], 1.25)
+        self.assertEqual(meta["response_age_upper_bound_seconds"], 2.25)
+        self.assertEqual(meta["request_elapsed_seconds"], 0.5)
+        self.assertEqual(meta["response_status"], 200)
         self.assertIsNotNone(meta["date_epoch"])
         self.assertGreaterEqual(meta["books_count"], 1)
         self.assertIsNone(meta["exchange_timestamp"])
