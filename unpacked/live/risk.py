@@ -5,6 +5,7 @@ import json
 import os
 import tempfile
 import time
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -14,6 +15,34 @@ from config import MAX_DAILY_LOSS, MAX_CONCURRENT_ORDERS, COOLDOWN_SECONDS, STOP
 
 def _utc_day() -> str:
     return datetime.now(timezone.utc).date().isoformat()
+
+
+@contextmanager
+def _process_lock(path: Path):
+    """Cross-process advisory lock; the lock file is intentionally persistent."""
+    lock_path = path.with_name(path.name + ".lock")
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    with open(lock_path, "a+b") as stream:
+        if os.name == "nt":
+            import msvcrt
+            stream.seek(0, os.SEEK_END)
+            if stream.tell() == 0:
+                stream.write(b"0")
+                stream.flush()
+            stream.seek(0)
+            msvcrt.locking(stream.fileno(), msvcrt.LK_LOCK, 1)
+            try:
+                yield
+            finally:
+                stream.seek(0)
+                msvcrt.locking(stream.fileno(), msvcrt.LK_UNLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(stream.fileno(), fcntl.LOCK_EX)
+            try:
+                yield
+            finally:
+                fcntl.flock(stream.fileno(), fcntl.LOCK_UN)
 
 
 @dataclass
@@ -40,12 +69,14 @@ class RiskManager:
         self.stop_on_loss = bool(stop_on_loss)
         self.path = Path(state_path or os.getenv("RISK_STATE_PATH", "data/risk-state.json"))
         self.state = RiskState(day=_utc_day())
-        self._load()
+        with _process_lock(self.path):
+            self._load()
 
     def _load(self):
         try:
             raw = json.loads(self.path.read_text(encoding="utf-8"))
         except FileNotFoundError:
+            self.state = RiskState(day=_utc_day())
             return
         if not isinstance(raw, dict) or raw.get("mode") != "paper-risk":
             raise ValueError("Invalid persisted risk state")
@@ -54,14 +85,25 @@ class RiskManager:
             self.state = RiskState(day=today)
             self._save()
             return
+        try:
+            daily_pnl = float(raw.get("daily_pnl", 0.0))
+            trade_count = raw.get("trade_count", 0)
+            last_trade_ts = float(raw.get("last_trade_ts", 0.0))
+            stopped = raw.get("stopped", False)
+            stop_reason = raw.get("stop_reason", "")
+        except (TypeError, ValueError, OverflowError) as exc:
+            raise ValueError("Invalid persisted risk state") from exc
+        if (not __import__("math").isfinite(daily_pnl)
+                or not __import__("math").isfinite(last_trade_ts) or last_trade_ts < 0
+                or isinstance(trade_count, bool) or not isinstance(trade_count, int)
+                or trade_count < 0 or not isinstance(stopped, bool)
+                or not isinstance(stop_reason, str)
+                or last_trade_ts > time.time() + 60):
+            raise ValueError("Invalid persisted risk state")
         self.state = RiskState(
-            daily_pnl=float(raw.get("daily_pnl", 0.0)),
-            trade_count=int(raw.get("trade_count", 0)),
-            last_trade_ts=float(raw.get("last_trade_ts", 0.0)),
-            active_orders=0,
-            stopped=bool(raw.get("stopped", False)),
-            stop_reason=str(raw.get("stop_reason", "")),
-            day=today,
+            daily_pnl=daily_pnl, trade_count=trade_count,
+            last_trade_ts=last_trade_ts, active_orders=0,
+            stopped=stopped, stop_reason=stop_reason, day=today,
         )
 
     def _save(self):
@@ -75,7 +117,7 @@ class RiskManager:
         fd, tmp = tempfile.mkstemp(prefix=self.path.name, dir=str(self.path.parent))
         try:
             with os.fdopen(fd, "w", encoding="utf-8") as stream:
-                json.dump(payload, stream, ensure_ascii=False, sort_keys=True)
+                json.dump(payload, stream, ensure_ascii=False, sort_keys=True, allow_nan=False)
                 stream.flush()
                 os.fsync(stream.fileno())
             os.replace(tmp, self.path)
@@ -84,37 +126,46 @@ class RiskManager:
                 os.unlink(tmp)
 
     def can_trade(self):
-        if self.state.day != _utc_day():
-            self.state = RiskState(day=_utc_day())
-            self._save()
-        if self.state.stopped:
-            return False, f"auto-stop active: {self.state.stop_reason}"
-        if self.state.active_orders >= self.max_concurrent:
-            return False, f"max concurrent orders ({self.max_concurrent}) reached"
-        remaining = self.cooldown_s - (time.time() - self.state.last_trade_ts)
-        if self.state.last_trade_ts and remaining > 0:
-            return False, f"cooldown active ({int(remaining)}s left)"
-        if self.stop_on_loss and self.state.daily_pnl <= -self.max_daily_loss:
-            self.state.stopped = True
-            self.state.stop_reason = f"daily loss cap hit ({self.state.daily_pnl:.4f} USDT)"
-            self._save()
-            return False, self.state.stop_reason
-        return True, "ok"
+        with _process_lock(self.path):
+            self._load()
+            if self.state.stopped:
+                return False, f"auto-stop active: {self.state.stop_reason}"
+            if self.state.active_orders >= self.max_concurrent:
+                return False, f"max concurrent orders ({self.max_concurrent}) reached"
+            remaining = self.cooldown_s - (time.time() - self.state.last_trade_ts)
+            if self.state.last_trade_ts and remaining > 0:
+                return False, f"cooldown active ({int(remaining)}s left)"
+            if self.stop_on_loss and self.state.daily_pnl <= -self.max_daily_loss:
+                self.state.stopped = True
+                self.state.stop_reason = f"daily loss cap hit ({self.state.daily_pnl:.4f} USDT)"
+                self._save()
+                return False, self.state.stop_reason
+            return True, "ok"
 
     def on_trade_opened(self):
-        self.state.active_orders += 1
-        self.state.last_trade_ts = time.time()
+        with _process_lock(self.path):
+            self._load()
+            self.state.active_orders += 1
+            self.state.last_trade_ts = time.time()
+            self._save()
 
     def on_trade_closed(self, pnl):
-        self.state.active_orders = max(0, self.state.active_orders - 1)
-        self.state.trade_count += 1
-        self.state.daily_pnl += float(pnl)
-        if self.stop_on_loss and self.state.daily_pnl <= -self.max_daily_loss:
-            self.state.stopped = True
-            self.state.stop_reason = f"daily loss cap hit ({self.state.daily_pnl:.4f} USDT)"
-        self._save()
+        value = float(pnl)
+        if not __import__("math").isfinite(value):
+            raise ValueError("pnl must be finite")
+        with _process_lock(self.path):
+            self._load()
+            self.state.active_orders = max(0, self.state.active_orders - 1)
+            self.state.trade_count += 1
+            self.state.daily_pnl += value
+            if self.stop_on_loss and self.state.daily_pnl <= -self.max_daily_loss:
+                self.state.stopped = True
+                self.state.stop_reason = f"daily loss cap hit ({self.state.daily_pnl:.4f} USDT)"
+            self._save()
 
     def force_stop(self, reason):
-        self.state.stopped = True
-        self.state.stop_reason = str(reason)
-        self._save()
+        with _process_lock(self.path):
+            self._load()
+            self.state.stopped = True
+            self.state.stop_reason = str(reason)
+            self._save()
