@@ -804,17 +804,23 @@ class NobitexClient:
             raise RuntimeError("Nobitex order history response is malformed")
         return orders
 
-    def list_trades(self, symbol: str | None = None) -> list[dict]:
-        """Read the authenticated user's recent spot trades (GET only).
+    def list_trades(self, symbol: str | None = None,
+                    from_id: int | None = None) -> list[dict]:
+        """Read one bounded page of the authenticated user's recent spot trades.
 
-        Nobitex documents this endpoint as returning trades from the recent
-        three-day window. The raw fee and currency fields are preserved; callers
-        must not assume a fee currency or infer a tier from a single trade.
+        Nobitex documents a three-day window and a fromId lower-bound cursor.
+        Raw fee and currency fields are preserved; callers must not assume a
+        fee currency or infer a tier from a single trade. This method performs
+        one GET only; pagination is controlled explicitly by the caller.
         """
         params = {}
         if symbol:
             src_currency, dst_currency = self._split_symbol(symbol)
-            params = {"srcCurrency": src_currency, "dstCurrency": dst_currency}
+            params.update({"srcCurrency": src_currency, "dstCurrency": dst_currency})
+        if from_id is not None:
+            if isinstance(from_id, bool) or not isinstance(from_id, int) or from_id < 1:
+                raise ValueError("from_id must be a positive integer")
+            params["fromId"] = from_id
         query = urlencode(params)
         path = "/market/trades/list" + (("?" + query) if query else "")
         response = self._request("GET", path)
