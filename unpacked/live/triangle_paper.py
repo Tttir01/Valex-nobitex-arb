@@ -145,19 +145,45 @@ def simulate_triangle_paper(triangle: Any, books: dict[str, dict], *,
     risk_path = Path(os.getenv("TRIANGLE_PAPER_RISK_STATE_PATH", "data/triangle-paper-risk.json"))
     try:
         risk = json.loads(risk_path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        risk = None
+    if risk is not None:
         if not isinstance(risk, dict) or risk.get("mode") != "triangle-paper-risk":
             raise ValueError("invalid triangle paper risk state")
-    except FileNotFoundError:
-        risk = {}
+        try:
+            risk_day = datetime.strptime(risk["day"], "%Y-%m-%d").date()
+            daily = float(risk["daily_pnl_toman"])
+            trade_count = risk["trade_count"]
+            last = float(risk["last_trade_ts"])
+            recorded_ids = risk["recorded_execution_ids"]
+        except (KeyError, TypeError, ValueError, OverflowError) as exc:
+            raise ValueError("invalid triangle paper risk state") from exc
+        if (not math.isfinite(daily) or not math.isfinite(last) or last < 0
+                or isinstance(trade_count, bool) or not isinstance(trade_count, int)
+                or trade_count < 0 or not isinstance(recorded_ids, list)
+                or any(not isinstance(item, str) or not item for item in recorded_ids)
+                or len(recorded_ids) != len(set(recorded_ids))):
+            raise ValueError("invalid triangle paper risk state")
+        if last > time.time() + 60:
+            raise ValueError("invalid future triangle paper risk timestamp")
+        risk = {"mode": "triangle-paper-risk", "day": risk_day.isoformat(),
+                "daily_pnl_toman": daily, "trade_count": trade_count,
+                "last_trade_ts": last, "recorded_execution_ids": recorded_ids}
+    else:
+        risk = {"mode": "triangle-paper-risk", "day": "",
+                "daily_pnl_toman": 0.0, "trade_count": 0,
+                "last_trade_ts": 0.0, "recorded_execution_ids": []}
+
     today = datetime.now(timezone.utc).date().isoformat()
     if risk.get("day") != today:
         risk = {"mode": "triangle-paper-risk", "day": today,
-                "daily_pnl_toman": 0.0, "trade_count": 0, "last_trade_ts": 0.0}
+                "daily_pnl_toman": 0.0, "trade_count": 0,
+                "last_trade_ts": 0.0, "recorded_execution_ids": []}
     if not duplicate:
-        daily = float(risk.get("daily_pnl_toman", 0.0))
-        if not math.isfinite(daily) or daily <= -float(MAX_DAILY_LOSS_TOMAN):
+        daily = risk["daily_pnl_toman"]
+        if daily <= -float(MAX_DAILY_LOSS_TOMAN):
             return {"executed": False, "error": "TRIANGLE_PAPER_DAILY_LOSS_LIMIT"}
-        last = float(risk.get("last_trade_ts", 0.0))
+        last = risk["last_trade_ts"]
         remaining = float(COOLDOWN_SECONDS) - (time.time() - last)
         if last and remaining > 0:
             return {"executed": False, "error": f"TRIANGLE_PAPER_COOLDOWN:{int(remaining)}s"}
