@@ -94,6 +94,35 @@ class ScannerTests(unittest.TestCase):
         self.assertIn("USDTTMN", books)
         self.assertTrue(mocked.call_args.args[0].full_url.endswith("/v2/depth/all"))
 
+    def test_wallex_bulk_snapshot_records_http_freshness_headers(self):
+        payload = {"success": True, "result": {
+            "USDTTMN": {"bid": [["60000", "4"]], "ask": [["61000", "5"]]},
+        }}
+        class Response:
+            headers = {
+                "Date": "Mon, 14 Dec 2026 18:30:24 GMT",
+                "Age": "0",
+                "Cache-Control": "max-age=1",
+                "X-Cache-Status": "MISS",
+            }
+            def __enter__(self): return self
+            def __exit__(self, *args): return False
+            def read(self): return json.dumps(payload).encode()
+        client = WallexClient()
+        with patch("live.exchanges.urlopen", return_value=Response()) as mocked:
+            books = client.get_all_depths()
+        request = mocked.call_args.args[0]
+        self.assertEqual(request.get_header("Cache-control"), "no-cache, max-age=0")
+        self.assertEqual(request.get_header("Pragma"), "no-cache")
+        self.assertIn("USDTTMN", books)
+        meta = client.last_depth_snapshot_meta
+        self.assertEqual(meta["cache_status"], "MISS")
+        self.assertEqual(meta["cache_control"], "max-age=1")
+        self.assertEqual(meta["age_header_seconds"], 0.0)
+        self.assertIsNotNone(meta["date_epoch"])
+        self.assertGreaterEqual(meta["books_count"], 1)
+        self.assertIsNone(meta["exchange_timestamp"])
+
     def test_nobitex_bulk_orderbooks_map_irt_to_tmn(self):
         payload = {"status": "ok",
             "BTCIRT": {"bids": [["1000000", "2"]], "asks": [["1010000", "3"]], "lastUpdate": 123},
