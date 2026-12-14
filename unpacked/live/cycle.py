@@ -464,7 +464,11 @@ def scan_opportunities(wallex:WallexClient,nobitex:NobitexClient,
                         if diagnostics is not None:
                             diagnostics.append({"symbol":symbol,"reason":"زمان آخرین معامله والکس قابل تأیید نیست",
                                 "estimated_net_pct":net,"estimated_net_quote":net_quote,
-                                "quote_currency":quote_currency})
+                                "quote_currency":quote_currency,"age_seconds":None,
+                                "freshness_status":"unavailable",
+                                "buy_exchange":buy_ex,"sell_exchange":sell_ex,
+                                "buy_price":buy_avg,"sell_price":sell_avg,
+                                "quote_amount":spent})
                         bump("stale_wallex")
                         log.warning("WALLEX TRADE FRESHNESS UNAVAILABLE %s; opportunity suppressed: %s",
                                     symbol,type(freshness_exc).__name__)
