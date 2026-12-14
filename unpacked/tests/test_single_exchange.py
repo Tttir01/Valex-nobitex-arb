@@ -88,7 +88,7 @@ class SingleExchangeTriangleTests(unittest.TestCase):
 
     def test_buy_conversion_consumes_multiple_ask_levels(self):
         book = {
-            "asks": [["100", "5"], ["101", "10"]],
+            "asks": [["101", "10"], ["100", "5"]],
             "bids": [["99", "20"]],
         }
         # 600 quote buys 5 at 100 and 0.990099 at 101.
@@ -98,7 +98,7 @@ class SingleExchangeTriangleTests(unittest.TestCase):
     def test_sell_conversion_consumes_multiple_bid_levels(self):
         book = {
             "asks": [["102", "20"]],
-            "bids": [["100", "2"], ["99", "5"]],
+            "bids": [["99", "5"], ["100", "2"]],
         }
         # Selling 4 units consumes 2 at 100 and 2 at 99.
         result = _convert(4, "BTC", "USDT", "BTCUSDT", book, 0, 0, 0)
@@ -111,6 +111,20 @@ class SingleExchangeTriangleTests(unittest.TestCase):
         }
         self.assertIsNone(_convert(500, "TMN", "USD", "USDTMN", book, 0, 0, 0))
         self.assertIsNone(_convert(4, "BTC", "USDT", "BTCUSDT", book, 0, 0, 0))
+
+    def test_non_finite_depth_levels_are_ignored(self):
+        book = {
+            "asks": [["100", "5"], ["inf", "100"]],
+            "bids": [["99", "5"], ["98", "inf"]],
+        }
+        self.assertIsNone(_convert(600, "TMN", "USD", "USDTMN", book, 0, 0, 0))
+        self.assertIsNone(_convert(6, "BTC", "USDT", "BTCUSDT", book, 0, 0, 0))
+
+    def test_invalid_fee_or_slippage_inputs_fail_closed(self):
+        book = {"asks": [["100", "10"]], "bids": [["99", "10"]]}
+        self.assertIsNone(_convert(100, "TMN", "USD", "USDTMN", book, -0.01, 0, 0))
+        self.assertIsNone(_convert(100, "TMN", "USD", "USDTMN", book, 0, 0, float("nan")))
+        self.assertIsNone(_convert(100, "TMN", "USD", "USDTMN", book, 1, 0, 0))
 
 
 if __name__ == "__main__":
