@@ -42,7 +42,7 @@ jobs:
           head -c 350 /tmp/rest_body.json
           echo
           echo "=== REST bulk depth endpoint headers ==="
-          curl -sS -D /tmp/depth_headers.txt --max-time 15 "https://api.wallex.ir/v2/depth/all" -o /tmp/depth_body.json
+          curl -sS -H "Cache-Control: no-cache, max-age=0" -D /tmp/depth_headers.txt --max-time 15 "https://api.wallex.ir/v2/depth/all" -o /tmp/depth_body.json
           echo "Depth curl exit: $?"
           grep -iE '^(HTTP/|date:|age:|cache-control:|etag:|last-modified:|server:|x-cache-status:|x-envoy-upstream-service-time:)' /tmp/depth_headers.txt || true
           python - <<'PY'
@@ -65,7 +65,7 @@ jobs:
               print("depth_json_error",type(e).__name__,str(e)[:160])
           PY
           echo "=== REST latest trades endpoint ==="
-          curl -sS -D /tmp/trades_headers.txt --max-time 12 "https://api.wallex.ir/v1/trades?symbol=USDTTMN" -o /tmp/trades_body.json
+          curl -sS -H "Cache-Control: no-cache, max-age=0" -D /tmp/trades_headers.txt --max-time 12 "https://api.wallex.ir/v1/trades?symbol=USDTTMN" -o /tmp/trades_body.json
           echo "Trades curl exit: $?"
           grep -iE '^(HTTP/|date:|age:|cache-control:|etag:|last-modified:|server:|x-cache-status:|x-envoy-upstream-service-time:)' /tmp/trades_headers.txt || true
           python - <<'PY'
