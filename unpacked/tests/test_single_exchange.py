@@ -71,6 +71,15 @@ class SingleExchangeTriangleTests(unittest.TestCase):
                 )
                 self.assertIsNone(result)
 
+    def test_unknown_quote_asset_fee_tier_fails_closed(self):
+        book = {"bids": [["99", "1000"]], "asks": [["100", "1000"]]}
+        result = _convert(
+            100, "BTC", "ETH", "ETHBTC", book,
+            0.0025, 0.0025, 0,
+            fee_schedule={"TMN": (0.0025, 0.0025), "USDT": (0.0013, 0.0013)},
+        )
+        self.assertIsNone(result)
+
     def test_non_finite_market_specific_fee_schedule_fails_closed(self):
         book = {"bids": [["99", "1000"]], "asks": [["100", "1000"]]}
         result = _convert(
