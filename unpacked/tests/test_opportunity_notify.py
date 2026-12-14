@@ -1,4 +1,5 @@
 """Tests for Telegram opportunity report visibility and cooldown behavior."""
+# Regression coverage: unavailable freshness and untruncated multipart Telegram diagnostics.
 import json
 import tempfile
 import unittest
