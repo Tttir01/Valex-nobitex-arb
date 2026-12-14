@@ -52,6 +52,15 @@ class SingleExchangeTriangleTests(unittest.TestCase):
         self.assertAlmostEqual(found[0].final_toman, 1082.2614020420797)
         self.assertAlmostEqual(found[0].net_profit_pct, 8.226140204207976)
 
+    def test_non_finite_market_specific_fee_schedule_fails_closed(self):
+        book = {"bids": [["99", "1000"]], "asks": [["100", "1000"]]}
+        result = _convert(
+            100, "TMN", "USDT", "USDTTMN", book,
+            0.0025, 0.0025, 0,
+            fee_schedule={"TMN": (float("nan"), 0.0025)},
+        )
+        self.assertIsNone(result)
+
     def test_finds_reverse_direction_for_second_and_third_legs(self):
         books = {
             "BTCTMN": {"bids": [["1020", "2"]], "asks": [["1030", "2"]]},
