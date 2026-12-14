@@ -1,0 +1,88 @@
+#!/usr/bin/env node
+"use strict";
+
+const { io } = require("socket.io-client");
+
+const SYMBOL = (process.env.WALLEX_PROBE_SYMBOL || "USDTTMN").trim().toUpperCase();
+const WAIT_MS = Math.max(5000, Math.min(20000, Number(process.env.WALLEX_PROBE_WAIT_MS || 15000)));
+const channels = ["buyDepth", "sellDepth", "marketCap"].map((suffix) => `${SYMBOL}@${suffix}`);
+const received = new Map(channels.map((channel) => [channel, null]));
+let finished = false;
+let timer;
+
+function summarize(channel, data) {
+  const keys = data && typeof data === "object" ? Object.keys(data) : [];
+  let levels = 0;
+  if (channel.endsWith("@buyDepth") || channel.endsWith("@sellDepth")) {
+    levels = keys.filter((key) => /^\\d+$/.test(key)).length;
+    if (Array.isArray(data)) levels = data.length;
+  }
+  return {
+    channel,
+    received_at: new Date().toISOString(),
+    payload_type: Array.isArray(data) ? "array" : typeof data,
+    top_level_keys: keys.slice(0, 12),
+    levels,
+    valid: channel.endsWith("@marketCap")
+      ? Boolean(data && typeof data === "object" && data.symbol)
+      : levels > 0
+  };
+}
+
+function finish(socket, reason) {
+  if (finished) return;
+  finished = true;
+  clearTimeout(timer);
+  const results = channels.map((channel) => received.get(channel) || { channel, received: false });
+  console.log(JSON.stringify({
+    probe: "wallex_socketio_depth_initial_snapshot",
+    symbol: SYMBOL,
+    socketio_client_version: "2.5.0",
+    finish_reason: reason,
+    results,
+    buy_depth_ok: Boolean(received.get(channels[0])?.valid),
+    sell_depth_ok: Boolean(received.get(channels[1])?.valid),
+    market_cap_received: Boolean(received.get(channels[2])?.valid)
+  }, null, 2));
+  socket.close();
+  if (!received.get(channels[0])?.valid || !received.get(channels[1])?.valid) process.exitCode = 1;
+}
+
+const socket = io("https://api.wallex.ir", {
+  transports: ["websocket"],
+  timeout: 10000,
+  reconnection: false
+});
+
+socket.on("connect", () => {
+  console.log(JSON.stringify({ event: "connected", socket_id: socket.id, at: new Date().toISOString() }));
+  for (const channel of channels) {
+    socket.emit("subscribe", { channel });
+    console.log(JSON.stringify({ event: "subscribed", channel, at: new Date().toISOString() }));
+  }
+  timer = setTimeout(() => finish(socket, "observation_window_elapsed"), WAIT_MS);
+});
+
+socket.on("Broadcaster", (channel, data) => {
+  if (!received.has(channel)) return;
+  const summary = summarize(channel, data);
+  if (!received.get(channel) || (!received.get(channel).valid && summary.valid)) {
+    received.set(channel, summary);
+    console.log(JSON.stringify({ event: "broadcaster_data", ...summary }));
+  }
+  if (received.get(channels[0])?.valid && received.get(channels[1])?.valid) {
+    finish(socket, "both_depth_channels_received");
+  }
+});
+
+socket.on("connect_error", (error) => {
+  console.error(JSON.stringify({ event: "connect_error", message: error?.message || String(error) }));
+  finish(socket, "connect_error");
+});
+
+socket.on("disconnect", (reason) => {
+  console.log(JSON.stringify({ event: "disconnect", reason }));
+  if (!finished) finish(socket, "disconnected_before_probe_complete");
+});
+
+process.on("SIGINT", () => finish(socket, "interrupted"));
