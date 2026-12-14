@@ -180,5 +180,29 @@ class TrianglePaperTests(unittest.TestCase):
         self.assertEqual(recovered["trade_count"], 1)
 
 
+    def test_concurrent_distinct_executions_preserve_risk_counters(self):
+        from concurrent.futures import ThreadPoolExecutor
+
+        with patch("live.triangle_paper.COOLDOWN_SECONDS", 0):
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                results = list(pool.map(
+                    lambda execution_id: simulate_triangle_paper(
+                        self.triangle, self.books, fee_buy=0, fee_sell=0,
+                        slippage_bps=0, execution_id=execution_id,
+                    ),
+                    ("parallel-run-a", "parallel-run-b"),
+                ))
+
+        self.assertTrue(all(result["executed"] for result in results))
+        with open(self.risk_path, encoding="utf-8") as stream:
+            risk = json.load(stream)
+        self.assertEqual(risk["trade_count"], 2)
+        self.assertEqual(len(risk["recorded_execution_ids"]), 2)
+        self.assertAlmostEqual(
+            risk["daily_pnl_toman"],
+            sum(result["paper_pnl_toman"] for result in results),
+        )
+
+
 if __name__ == "__main__":
     unittest.main()
