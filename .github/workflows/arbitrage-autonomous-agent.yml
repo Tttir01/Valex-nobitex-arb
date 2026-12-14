@@ -6,6 +6,7 @@ on:
     paths:
       - ".github/workflows/arbitrage-autonomous-agent.yml"
       - "unpacked/live/single_exchange.py"
+      - "unpacked/live/triangle_paper.py"
       - "unpacked/live/single_exchange_scan.py"
       - "unpacked/live/cycle.py"
       - "unpacked/live/run_live.py"
@@ -136,5 +137,7 @@ jobs:
             single-exchange-scan.log
             unpacked/data/risk-state.json
             unpacked/data/telegram-alert-history.json
+            unpacked/data/triangle-paper-orders.json
+            unpacked/data/triangle-paper-risk.json
           if-no-files-found: ignore
           retention-days: 14
