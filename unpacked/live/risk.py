@@ -129,6 +129,39 @@ class RiskManager:
             if os.path.exists(tmp):
                 os.unlink(tmp)
 
+    @contextmanager
+    def execution_guard(self):
+        """Serialize a complete local paper execution across processes."""
+        with _process_lock(self.path):
+            self._load()
+            if self.state.stopped:
+                yield False, f"auto-stop active: {self.state.stop_reason}"
+                return
+            if self.stop_on_loss and self.state.daily_pnl <= -self.max_daily_loss:
+                self.state.stopped = True
+                self.state.stop_reason = f"daily loss cap hit ({self.state.daily_pnl:.4f} USDT)"
+                self._save()
+                yield False, self.state.stop_reason
+                return
+            remaining = self.cooldown_s - (time.time() - self.state.last_trade_ts)
+            if self.state.last_trade_ts and remaining > 0:
+                yield False, f"cooldown active ({int(remaining)}s left)"
+                return
+            yield True, "ok"
+
+    def record_trade_locked(self, pnl):
+        """Record a completed paper trade while execution_guard owns the process lock."""
+        value = float(pnl)
+        if not __import__("math").isfinite(value):
+            raise ValueError("pnl must be finite")
+        self.state.daily_pnl += value
+        self.state.trade_count += 1
+        self.state.last_trade_ts = time.time()
+        if self.stop_on_loss and self.state.daily_pnl <= -self.max_daily_loss:
+            self.state.stopped = True
+            self.state.stop_reason = f"daily loss cap hit ({self.state.daily_pnl:.4f} USDT)"
+        self._save()
+
     def can_trade(self):
         with _process_lock(self.path):
             self._load()
