@@ -115,6 +115,7 @@ def _convert(amount: float, source: str, target: str, market: str, book: dict,
         return None
     base, quote = pair
     bids, asks = _levels(book, "bids"), _levels(book, "asks")
+    buy_fee, sell_fee = fee_buy, fee_sell
     slip = slippage_bps / 10000.0
 
     # Quote -> base: consume all required quote across asks, not only level one.
