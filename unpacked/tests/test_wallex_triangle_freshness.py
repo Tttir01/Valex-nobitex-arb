@@ -2,7 +2,7 @@ import unittest
 from unittest.mock import patch
 
 from live.single_exchange import Triangle, scan_exchange_triangles
-from live.single_exchange_scan import _filter_fresh_wallex_triangles
+from live.single_exchange_scan import _filter_fresh_wallex_triangles, _fresh_nobitex
 
 
 class FakeWallex:
@@ -64,6 +64,22 @@ class WallexTriangleFreshnessTests(unittest.TestCase):
             [triangle(("USDTTMN", "BTCUSDT", "BTCTMN"))], client)
         self.assertEqual(accepted, [])
         self.assertEqual(rejected[0][1], "BTCUSDT:timestamp_unavailable")
+
+
+    @patch("live.single_exchange_scan.time.time", return_value=1_700_000_100)
+    def test_rejects_non_finite_wallex_timestamps(self, _clock):
+        for invalid_stamp in (float("nan"), float("inf"), float("-inf")):
+            client = FakeWallex({"USDTTMN": invalid_stamp,
+                                 "BTCUSDT": 1_700_000_090,
+                                 "BTCTMN": 1_700_000_090})
+            accepted, rejected = _filter_fresh_wallex_triangles(
+                [triangle(("USDTTMN", "BTCUSDT", "BTCTMN"))], client)
+            self.assertEqual(accepted, [])
+            self.assertEqual(rejected[0][1], "USDTTMN:invalid_timestamp")
+
+    def test_rejects_non_finite_nobitex_book_timestamps(self):
+        for invalid_stamp in (float("nan"), float("inf"), float("-inf")):
+            self.assertFalse(_fresh_nobitex({"lastUpdate": invalid_stamp}, 1_700_000_100))
 
     @patch("live.single_exchange_scan.time.time", return_value=1_700_000_100)
     def test_reuses_symbol_timestamp_across_candidate_triangles(self, _clock):
