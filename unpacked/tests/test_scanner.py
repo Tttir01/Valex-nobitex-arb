@@ -370,6 +370,30 @@ class ScannerTests(unittest.TestCase):
         self.assertNotIn("nan", message.lower())
         self.assertNotIn("inf", message.lower())
 
+    def test_telegram_report_bounds_untrusted_diagnostic_reason_length(self):
+        oversized = {
+            "symbol": "LONGREASON",
+            "reason": "x" * 5000,
+            "estimated_net_pct": -1.0,
+            "estimated_net_quote": -0.1,
+            "quote_currency": "USDT",
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            with patch.dict("os.environ", {
+                "TELEGRAM_BOT_TOKEN": "test-token",
+                "TELEGRAM_CHAT_ID": "test-chat",
+                "TELEGRAM_ALERT_STATE": str(Path(tmp) / "alerts.json"),
+            }):
+                with patch.object(opportunity_notify, "PUBLIC_SCAN_ONLY", False):
+                    with patch.object(opportunity_notify, "send_message") as send:
+                        opportunity_notify.notify_opportunities(
+                            [], rejected_diagnostics=[oversized]
+                        )
+        message = send.call_args.args[0]
+        self.assertLessEqual(len(message), 3900)
+        self.assertIn("… ادامه فهرست", message)
+        self.assertNotIn("x" * 301, message)
+
     def test_scanner_reports_profitable_but_below_threshold_near_miss(self):
         class FakeExchange:
             def __init__(self, book):
