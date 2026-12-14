@@ -191,10 +191,20 @@ def run(amount_toman: float) -> list:
                 # the order book itself is stale. Record when this bulk snapshot
                 # was received, then let the triangle engine reject invalid,
                 # crossed, empty, wide-spread, or insufficient-depth books.
+                snapshot_meta = getattr(client, "last_depth_snapshot_meta", {}) or {}
+                response_age = snapshot_meta.get("response_age_seconds")
                 log.info(
                     "WALLEX BULK SNAPSHOT | received_at=%.3f books=%d "
-                    "exchange_timestamp=not_provided",
+                    "exchange_timestamp=not_provided date_header=%s age_header=%s "
+                    "response_age_seconds=%s cache_control=%s cache_status=%s "
+                    "request_cache_bypass=%s",
                     now, len(books),
+                    snapshot_meta.get("date_header") or "missing",
+                    snapshot_meta.get("age_header_seconds"),
+                    f"{response_age:.3f}" if isinstance(response_age, (int, float)) else "unknown",
+                    snapshot_meta.get("cache_control") or "missing",
+                    snapshot_meta.get("cache_status") or "missing",
+                    snapshot_meta.get("request_cache_bypass", False),
                 )
             fresh_counts[name] = len(books)
             if name == "wallex":
