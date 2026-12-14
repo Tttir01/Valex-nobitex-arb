@@ -207,10 +207,8 @@ def notify_opportunities(opportunities: Iterable[ArbitrageOpportunity], usdt_tom
         if len(items) > len(shown):
             lines.append(f"… و {len(items) - len(shown)} فرصت دیگر؛ برای جلوگیری از طولانی‌شدن پیام نمایش داده نشد.")
 
-    safety_rejected = [row for row in rejected if not (
-        float(row.get("required_net_pct", 0) or 0) > 0
-        and 0 < float(row.get("estimated_net_pct", 0) or 0) < float(row.get("required_net_pct", 0) or 0)
-    )]
+    near_miss_ids = {id(row) for row in below_threshold_near_misses}
+    safety_rejected = [row for row in rejected if id(row) not in near_miss_ids]
     if safety_rejected:
         lines.extend(["", "🧪 موارد ردشده در کنترل ایمنی (این‌ها فرصت تأییدشده نیستند):"])
         ranked = sorted(
