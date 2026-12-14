@@ -6,6 +6,7 @@ import math
 import os
 import tempfile
 import threading
+from contextlib import contextmanager
 import uuid
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -34,9 +35,42 @@ class PaperLedger:
         self._lock = threading.RLock()
         self._orders: dict[str, PaperOrder] = {}
         self._client_index: dict[str, str] = {}
-        self._load()
+        with self._guard():
+            pass
+
+    @contextmanager
+    def _guard(self):
+        """Serialize threads and processes, then refresh state while holding the file lock."""
+        with self._lock:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            lock_path = self.path.with_name(self.path.name + ".lock")
+            with lock_path.open("a+b") as lock_file:
+                if os.name == "nt":
+                    import msvcrt
+                    lock_file.seek(0, os.SEEK_END)
+                    if lock_file.tell() == 0:
+                        lock_file.write(b"\\0")
+                        lock_file.flush()
+                    lock_file.seek(0)
+                    msvcrt.locking(lock_file.fileno(), msvcrt.LK_LOCK, 1)
+                    try:
+                        self._load()
+                        yield
+                    finally:
+                        lock_file.seek(0)
+                        msvcrt.locking(lock_file.fileno(), msvcrt.LK_UNLCK, 1)
+                else:
+                    import fcntl
+                    fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX)
+                    try:
+                        self._load()
+                        yield
+                    finally:
+                        fcntl.flock(lock_file.fileno(), fcntl.LOCK_UN)
 
     def _load(self) -> None:
+        self._orders.clear()
+        self._client_index.clear()
         try:
             raw = json.loads(self.path.read_text(encoding="utf-8"))
         except FileNotFoundError:
@@ -70,7 +104,7 @@ class PaperLedger:
             raise ValueError("side must be buy or sell")
         if not math.isfinite(quantity) or not math.isfinite(limit_price) or quantity <= 0 or limit_price <= 0:
             raise ValueError("quantity and limit_price must be finite and positive")
-        with self._lock:
+        with self._guard():
             existing_id = self._client_index.get(client_order_id)
             if existing_id:
                 existing = self._orders[existing_id]
@@ -92,7 +126,7 @@ class PaperLedger:
     def apply_fill(self, order_id: str, quantity: float, price: float) -> PaperOrder:
         if not math.isfinite(quantity) or not math.isfinite(price) or quantity <= 0 or price <= 0:
             raise ValueError("fill quantity and price must be finite and positive")
-        with self._lock:
+        with self._guard():
             order = self._get(order_id)
             if order.status not in ("open", "partially_filled"):
                 raise ValueError("only open or partially filled orders can receive fills")
@@ -109,7 +143,7 @@ class PaperLedger:
             return PaperOrder(**asdict(order))
 
     def cancel_order(self, order_id: str) -> PaperOrder:
-        with self._lock:
+        with self._guard():
             order = self._get(order_id)
             if order.status not in ("open", "partially_filled"):
                 raise ValueError("only open or partially filled orders can be canceled")
@@ -118,16 +152,16 @@ class PaperLedger:
             return PaperOrder(**asdict(order))
 
     def get_order(self, order_id: str) -> PaperOrder:
-        with self._lock:
+        with self._guard():
             return PaperOrder(**asdict(self._get(order_id)))
 
     def list_orders(self) -> list[PaperOrder]:
-        with self._lock:
+        with self._guard():
             return [PaperOrder(**asdict(x)) for x in self._orders.values()]
 
     def reconcile(self) -> dict[str, Any]:
         """Validate local persisted invariants; no exchange API is called."""
-        with self._lock:
+        with self._guard():
             errors = []
             seen_clients = set()
             for order in self._orders.values():
