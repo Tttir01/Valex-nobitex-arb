@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import logging
+import math
 import time
 
 from config import TRADE_AMOUNT_TOMAN, MIN_PROFIT_PCT, FEE_BUY, FEE_SELL
@@ -43,8 +44,12 @@ def _filter_fresh_wallex_triangles(candidates, wallex, max_age_seconds=WALLEX_MA
                 stale_reason = f"{symbol}:timestamp_unavailable"
                 break
             try:
-                age = time.time() - float(stamp)
+                numeric_stamp = float(stamp)
+                age = time.time() - numeric_stamp
             except (TypeError, ValueError, OverflowError):
+                stale_reason = f"{symbol}:invalid_timestamp"
+                break
+            if not math.isfinite(numeric_stamp) or not math.isfinite(age):
                 stale_reason = f"{symbol}:invalid_timestamp"
                 break
             if age < -30 or age > max_age_seconds:
@@ -78,7 +83,8 @@ def _fresh_nobitex(book: dict, now: float) -> bool:
             stamp = parsed.timestamp()
         except (TypeError, ValueError, OverflowError):
             return False
-    return -30 <= now - stamp <= 180
+    age = now - stamp
+    return math.isfinite(stamp) and math.isfinite(age) and -30 <= age <= 180
 
 
 def run(amount_toman: float) -> list:
