@@ -64,5 +64,32 @@ class PersistentRiskTests(unittest.TestCase):
             self.assertEqual(final.state.trade_count, 20)
 
 
+    def test_active_orders_survive_restart_and_enforce_limit(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "risk.json"
+            first = RiskManager(max_concurrent=2, cooldown_s=0, state_path=path)
+            first.on_trade_opened()
+            second = RiskManager(max_concurrent=2, cooldown_s=0, state_path=path)
+            self.assertEqual(second.state.active_orders, 1)
+            second.on_trade_opened()
+            third = RiskManager(max_concurrent=2, cooldown_s=0, state_path=path)
+            self.assertEqual(third.state.active_orders, 2)
+            with self.assertRaisesRegex(RuntimeError, "max concurrent orders"):
+                third.on_trade_opened()
+            third.on_trade_closed(0.1)
+            fourth = RiskManager(max_concurrent=2, cooldown_s=0, state_path=path)
+            self.assertEqual(fourth.state.active_orders, 1)
+
+    def test_invalid_active_order_count_is_rejected(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "risk.json"
+            manager = RiskManager(max_concurrent=2, cooldown_s=0, state_path=path)
+            manager.on_trade_opened()
+            payload = path.read_text(encoding="utf-8").replace('"active_orders": 1', '"active_orders": -1')
+            path.write_text(payload, encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "Invalid persisted risk state"):
+                RiskManager(max_concurrent=2, cooldown_s=0, state_path=path)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
