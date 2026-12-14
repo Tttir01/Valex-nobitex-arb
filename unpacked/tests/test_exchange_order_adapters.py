@@ -193,6 +193,39 @@ class ExchangeOrderAdapterTests(unittest.TestCase):
         self.assertEqual(result["status"], "unresolved")
         self.assertEqual(result["clientOrderId"], "unknown-order")
 
+    def test_nobitex_recent_trades_are_read_only_and_preserve_actual_fee(self):
+        client = NobitexClient()
+        client.spot_token = "test-token"
+        trades = [{
+            "id": 123, "orderId": 456, "market": "USDT-RLS",
+            "type": "sell", "amount": "10", "total": "3000000",
+            "fee": "4500", "timestamp": "2026-12-14T10:00:00+00:00",
+        }]
+        with patch.object(client, "_request", return_value={
+            "status": "ok", "trades": trades, "hasNext": False
+        }) as request:
+            result = client.list_trades("USDT-TMN")
+        self.assertEqual(result, trades)
+        request.assert_called_once_with(
+            "GET", "/market/trades/list?srcCurrency=usdt&dstCurrency=rls"
+        )
+
+    def test_nobitex_recent_trades_rejects_malformed_payload(self):
+        client = NobitexClient()
+        client.spot_token = "test-token"
+        with patch.object(client, "_request", return_value={
+            "status": "ok", "trades": {"fee": "1"}
+        }):
+            with self.assertRaisesRegex(RuntimeError, "malformed"):
+                client.list_trades("BTCUSDT")
+
+    def test_nobitex_recent_trades_requires_success_status(self):
+        client = NobitexClient()
+        client.spot_token = "test-token"
+        with patch.object(client, "_request", return_value={"status": "failed"}):
+            with self.assertRaisesRegex(RuntimeError, "lookup failed"):
+                client.list_trades()
+
     def test_nobitex_get_requests_are_allowlisted_even_with_query_strings(self):
         client = NobitexClient()
         client.spot_token = "test-token"
