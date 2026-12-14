@@ -342,6 +342,34 @@ class ScannerTests(unittest.TestCase):
         self.assertNotIn("موارد ردشده در کنترل ایمنی", message)
         self.assertIn("وارد صف اجرا نمی‌شوند", message)
 
+    def test_telegram_report_ignores_malformed_non_finite_diagnostics_without_crashing(self):
+        malformed = {
+            "symbol": "BROKEN",
+            "reason": "diagnostic data incomplete",
+            "estimated_net_pct": "not-a-number",
+            "estimated_net_quote": "nan",
+            "required_net_pct": "inf",
+            "age_seconds": "invalid",
+            "buy_price": "bad",
+            "sell_price": "inf",
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            with patch.dict("os.environ", {
+                "TELEGRAM_BOT_TOKEN": "test-token",
+                "TELEGRAM_CHAT_ID": "test-chat",
+                "TELEGRAM_ALERT_STATE": str(Path(tmp) / "alerts.json"),
+            }):
+                with patch.object(opportunity_notify, "PUBLIC_SCAN_ONLY", False):
+                    with patch.object(opportunity_notify, "send_message") as send:
+                        opportunity_notify.notify_opportunities(
+                            [], rejected_diagnostics=[malformed]
+                        )
+        message = send.call_args.args[0]
+        self.assertIn("موارد ردشده در کنترل ایمنی", message)
+        self.assertIn("BROKEN", message)
+        self.assertNotIn("nan", message.lower())
+        self.assertNotIn("inf", message.lower())
+
     def test_scanner_reports_profitable_but_below_threshold_near_miss(self):
         class FakeExchange:
             def __init__(self, book):
