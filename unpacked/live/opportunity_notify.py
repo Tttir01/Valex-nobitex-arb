@@ -15,6 +15,14 @@ from config import PUBLIC_SCAN_ONLY
 log = logging.getLogger("live.telegram_alerts")
 
 
+def _finite_float(value: object) -> float | None:
+    try:
+        number = float(value)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    return number if __import__("math").isfinite(number) else None
+
+
 def _state_path() -> Path:
     return Path(os.getenv("TELEGRAM_ALERT_STATE", "data/telegram-alert-history.json"))
 
@@ -43,17 +51,16 @@ def notify_opportunities(opportunities: Iterable[ArbitrageOpportunity], usdt_tom
     positive_rejected: list[dict] = []
     below_threshold_near_misses: list[dict] = []
     for row in rejected:
-        try:
-            pct = float(row.get("estimated_net_pct", 0))
-            quote = float(row.get("estimated_net_quote", 0))
-            required = float(row.get("required_net_pct", 0))
-            is_near_miss = required > 0 and 0 < pct < required
-            if is_near_miss:
-                below_threshold_near_misses.append(row)
-            elif pct > 0 and quote > 0:
-                positive_rejected.append(row)
-        except (TypeError, ValueError, OverflowError):
+        pct = _finite_float(row.get("estimated_net_pct", 0))
+        quote = _finite_float(row.get("estimated_net_quote", 0))
+        required = _finite_float(row.get("required_net_pct", 0))
+        if pct is None or quote is None:
             continue
+        is_near_miss = required is not None and required > 0 and 0 < pct < required
+        if is_near_miss:
+            below_threshold_near_misses.append(row)
+        elif pct > 0 and quote > 0:
+            positive_rejected.append(row)
     now = int(time.time())
     cooldown = max(60, int(os.getenv("TELEGRAM_ALERT_COOLDOWN_SECONDS", "3600")))
     path = _state_path()
@@ -144,7 +151,7 @@ def notify_opportunities(opportunities: Iterable[ArbitrageOpportunity], usdt_tom
     if below_threshold_near_misses:
         ranked_near_misses = sorted(
             below_threshold_near_misses,
-            key=lambda row: float(row.get("estimated_net_pct", 0)),
+            key=lambda row: _finite_float(row.get("estimated_net_pct")) or 0.0,
             reverse=True,
         )
         lines.extend([
@@ -152,10 +159,12 @@ def notify_opportunities(opportunities: Iterable[ArbitrageOpportunity], usdt_tom
             "این مسیرها سود مثبت دارند اما به آستانه لازم نرسیده‌اند؛ وارد صف اجرا نمی‌شوند.",
         ])
         for index, row in enumerate(ranked_near_misses[:5], 1):
-            pct = float(row["estimated_net_pct"])
-            required = float(row["required_net_pct"])
+            pct = _finite_float(row.get("estimated_net_pct"))
+            required = _finite_float(row.get("required_net_pct"))
+            quote = _finite_float(row.get("estimated_net_quote"))
+            if pct is None or required is None or quote is None:
+                continue
             gap = required - pct
-            quote = float(row.get("estimated_net_quote", 0))
             currency = str(row.get("quote_currency", ""))
             symbol = str(row.get("symbol", "نامشخص"))
             route = ""
@@ -213,7 +222,7 @@ def notify_opportunities(opportunities: Iterable[ArbitrageOpportunity], usdt_tom
         lines.extend(["", "🧪 موارد ردشده در کنترل ایمنی (این‌ها فرصت تأییدشده نیستند):"])
         ranked = sorted(
             safety_rejected,
-            key=lambda row: float(row.get("estimated_net_pct", float("-inf"))),
+            key=lambda row: _finite_float(row.get("estimated_net_pct")) if _finite_float(row.get("estimated_net_pct")) is not None else float("-inf"),
             reverse=True,
         )
         for index, row in enumerate(ranked[:10], 1):
@@ -223,19 +232,23 @@ def notify_opportunities(opportunities: Iterable[ArbitrageOpportunity], usdt_tom
             quote = row.get("estimated_net_quote")
             currency = str(row.get("quote_currency", ""))
             detail = ""
-            if pct is not None and quote is not None:
-                detail = f" | برآورد قبل از رد: {float(pct):.3f}٪، {float(quote):,.0f} " + ("تومان" if currency == "TOMAN" else currency)
+            safe_pct = _finite_float(pct)
+            safe_quote = _finite_float(quote)
+            if safe_pct is not None and safe_quote is not None:
+                detail = f" | برآورد قبل از رد: {safe_pct:.3f}٪، {safe_quote:,.0f} " + ("تومان" if currency == "TOMAN" else currency)
                 if currency == "USDT" and usdt_toman_rate and usdt_toman_rate > 0:
-                    detail += f" ≈ {float(quote) * usdt_toman_rate:,.0f} تومان"
-            age = row.get("age_seconds")
+                    detail += f" ≈ {safe_quote * usdt_toman_rate:,.0f} تومان"
+            age = _finite_float(row.get("age_seconds"))
             if age is not None:
-                detail += f" | عمر داده: {float(age):.0f} ثانیه"
+                detail += f" | عمر داده: {age:.0f} ثانیه"
             route = ""
             if row.get("buy_exchange") and row.get("sell_exchange"):
                 route = f" | خرید {row['buy_exchange']} → فروش {row['sell_exchange']}"
             prices = ""
-            if row.get("buy_price") is not None and row.get("sell_price") is not None:
-                prices = f" | VWAP خرید {float(row['buy_price']):.10g} / فروش {float(row['sell_price']):.10g}"
+            buy_price = _finite_float(row.get("buy_price"))
+            sell_price = _finite_float(row.get("sell_price"))
+            if buy_price is not None and sell_price is not None:
+                prices = f" | VWAP خرید {buy_price:.10g} / فروش {sell_price:.10g}"
             lines.append(f"{index}) {symbol}{route} — رد شد: {reason}{detail}{prices}")
         if len(safety_rejected) > 10:
             lines.append(f"… {len(safety_rejected) - 10} مورد ردشده دیگر ثبت شد.")
