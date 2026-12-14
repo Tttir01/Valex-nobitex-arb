@@ -87,5 +87,39 @@ class TrianglePaperTests(unittest.TestCase):
         self.assertFalse(os.path.exists(self.ledger_path))
 
 
+    def test_restart_recovers_interrupted_three_leg_execution(self):
+        from live.paper_ledger import PaperLedger
+
+        original_apply = PaperLedger.apply_fill
+        calls = {"count": 0}
+
+        def interrupt_once(ledger, order_id, quantity, price):
+            calls["count"] += 1
+            if calls["count"] == 2:
+                raise RuntimeError("simulated process interruption")
+            return original_apply(ledger, order_id, quantity, price)
+
+        with patch.object(PaperLedger, "apply_fill", new=interrupt_once):
+            with self.assertRaisesRegex(RuntimeError, "simulated process interruption"):
+                simulate_triangle_paper(
+                    self.triangle, self.books, fee_buy=0, fee_sell=0,
+                    slippage_bps=0, execution_id="restart-recovery",
+                )
+
+        interrupted = PaperLedger(self.ledger_path).reconcile()
+        self.assertEqual(interrupted["filled"], 1)
+        self.assertEqual(interrupted["open"], 1)
+
+        recovered = simulate_triangle_paper(
+            self.triangle, self.books, fee_buy=0, fee_sell=0,
+            slippage_bps=0, execution_id="restart-recovery",
+        )
+        self.assertTrue(recovered["executed"])
+        self.assertTrue(recovered["reconciliation"]["ok"])
+        self.assertEqual(recovered["reconciliation"]["filled"], 3)
+        self.assertEqual(recovered["reconciliation"]["open"], 0)
+        self.assertEqual(recovered["trade_count"], 1)
+
+
 if __name__ == "__main__":
     unittest.main()
