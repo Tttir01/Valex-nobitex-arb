@@ -1,7 +1,29 @@
 import unittest
 from unittest.mock import Mock, patch
 
-from live.run_live import discover_common_symbols
+from live.run_live import discover_common_symbols, _paper_virtual_inventory_enabled
+
+
+class VirtualInventorySafetyTests(unittest.TestCase):
+    def test_virtual_inventory_is_disabled_by_default(self):
+        with patch.dict("os.environ", {}, clear=True):
+            with patch("live.run_live.PAPER_MODE", True), patch("live.run_live.ENABLE_LIVE_TRADING", False):
+                self.assertFalse(_paper_virtual_inventory_enabled())
+
+    def test_virtual_inventory_requires_explicit_opt_in_and_paper_mode(self):
+        with patch.dict("os.environ", {"PAPER_VIRTUAL_INVENTORY": "true"}):
+            with patch("live.run_live.PAPER_MODE", True), patch("live.run_live.ENABLE_LIVE_TRADING", False):
+                self.assertTrue(_paper_virtual_inventory_enabled())
+
+    def test_virtual_inventory_is_blocked_when_paper_mode_is_off(self):
+        with patch.dict("os.environ", {"PAPER_VIRTUAL_INVENTORY": "true"}):
+            with patch("live.run_live.PAPER_MODE", False), patch("live.run_live.ENABLE_LIVE_TRADING", False):
+                self.assertFalse(_paper_virtual_inventory_enabled())
+
+    def test_virtual_inventory_is_blocked_when_live_trading_flag_is_on(self):
+        with patch.dict("os.environ", {"PAPER_VIRTUAL_INVENTORY": "true"}):
+            with patch("live.run_live.PAPER_MODE", True), patch("live.run_live.ENABLE_LIVE_TRADING", True):
+                self.assertFalse(_paper_virtual_inventory_enabled())
 
 
 class MarketDiscoveryTests(unittest.TestCase):
