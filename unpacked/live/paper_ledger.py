@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import math
 import os
 import tempfile
 import threading
@@ -67,8 +68,8 @@ class PaperLedger:
             raise ValueError("client_order_id, symbol and exchange are required")
         if side.lower() not in ("buy", "sell"):
             raise ValueError("side must be buy or sell")
-        if quantity <= 0 or limit_price <= 0:
-            raise ValueError("quantity and limit_price must be positive")
+        if not math.isfinite(quantity) or not math.isfinite(limit_price) or quantity <= 0 or limit_price <= 0:
+            raise ValueError("quantity and limit_price must be finite and positive")
         with self._lock:
             existing_id = self._client_index.get(client_order_id)
             if existing_id:
@@ -89,8 +90,8 @@ class PaperLedger:
             return PaperOrder(**asdict(order))
 
     def apply_fill(self, order_id: str, quantity: float, price: float) -> PaperOrder:
-        if quantity <= 0 or price <= 0:
-            raise ValueError("fill quantity and price must be positive")
+        if not math.isfinite(quantity) or not math.isfinite(price) or quantity <= 0 or price <= 0:
+            raise ValueError("fill quantity and price must be finite and positive")
         with self._lock:
             order = self._get(order_id)
             if order.status not in ("open", "partially_filled"):
