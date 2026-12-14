@@ -34,6 +34,18 @@ class ScannerTests(unittest.TestCase):
         self.assertEqual(stamp,1796115660.0)
         self.assertTrue(mocked.call_args.args[0].full_url.endswith("/v1/trades?symbol=BTCUSDT"))
 
+    def test_wallex_recent_trades_accepts_symbol_filtered_payload_without_symbol_field(self):
+        payload={"success":True,"result":{"latestTrades":[
+            {"timestamp":"2026-12-01T09:01:00Z"},
+        ]}}
+        class Response:
+            def __enter__(self): return self
+            def __exit__(self,*args): return False
+            def read(self): return json.dumps(payload).encode()
+        with patch("live.exchanges.urlopen",return_value=Response()):
+            stamp=WallexClient().get_latest_trade_timestamp("BTCUSDT")
+        self.assertEqual(stamp,1796115660.0)
+
     def test_wallex_recent_trades_rejects_symbol_mismatch(self):
         payload={"success":True,"result":{"latestTrades":[
             {"symbol":"ETHUSDT","timestamp":"2026-12-01T09:01:00Z"},
