@@ -87,6 +87,65 @@ class TrianglePaperTests(unittest.TestCase):
         self.assertFalse(os.path.exists(self.ledger_path))
 
 
+    def test_malformed_persisted_risk_state_fails_closed(self):
+        valid = {
+            "mode": "triangle-paper-risk",
+            "day": "2026-12-14",
+            "daily_pnl_toman": 0.0,
+            "trade_count": 0,
+            "last_trade_ts": 0.0,
+            "recorded_execution_ids": [],
+        }
+        invalid_states = []
+        for field, value in (
+            ("daily_pnl_toman", float("nan")),
+            ("daily_pnl_toman", float("inf")),
+            ("last_trade_ts", float("nan")),
+            ("last_trade_ts", -1.0),
+            ("trade_count", True),
+            ("trade_count", -1),
+            ("recorded_execution_ids", ["duplicate", "duplicate"]),
+            ("recorded_execution_ids", [None]),
+        ):
+            state = dict(valid)
+            state[field] = value
+            invalid_states.append(state)
+        missing = dict(valid)
+        missing.pop("last_trade_ts")
+        invalid_states.append(missing)
+
+        for index, state in enumerate(invalid_states):
+            with self.subTest(index=index):
+                encoded = json.dumps(state, allow_nan=True)
+                with open(self.risk_path, "w", encoding="utf-8") as stream:
+                    stream.write(encoded)
+                with self.assertRaisesRegex(ValueError, "invalid triangle paper risk state"):
+                    simulate_triangle_paper(
+                        self.triangle, self.books, fee_buy=0, fee_sell=0,
+                        slippage_bps=0, execution_id=f"bad-risk-{index}",
+                    )
+                with open(self.risk_path, encoding="utf-8") as stream:
+                    self.assertEqual(stream.read(), encoded)
+                self.assertFalse(os.path.exists(self.ledger_path))
+
+    def test_future_risk_timestamp_fails_closed(self):
+        state = {
+            "mode": "triangle-paper-risk",
+            "day": "2026-12-14",
+            "daily_pnl_toman": 0.0,
+            "trade_count": 0,
+            "last_trade_ts": 4102444800.0,
+            "recorded_execution_ids": [],
+        }
+        with open(self.risk_path, "w", encoding="utf-8") as stream:
+            json.dump(state, stream)
+        with self.assertRaisesRegex(ValueError, "future triangle paper risk timestamp"):
+            simulate_triangle_paper(
+                self.triangle, self.books, fee_buy=0, fee_sell=0,
+                slippage_bps=0, execution_id="future-risk",
+            )
+        self.assertFalse(os.path.exists(self.ledger_path))
+
     def test_restart_recovers_interrupted_three_leg_execution(self):
         from live.paper_ledger import PaperLedger
 
