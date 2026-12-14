@@ -192,16 +192,23 @@ def run(amount_toman: float) -> list:
                 # was received, then let the triangle engine reject invalid,
                 # crossed, empty, wide-spread, or insufficient-depth books.
                 snapshot_meta = getattr(client, "last_depth_snapshot_meta", {}) or {}
-                response_age = snapshot_meta.get("response_age_seconds")
+                age_lower = snapshot_meta.get("response_age_lower_bound_seconds")
+                age_upper = snapshot_meta.get("response_age_upper_bound_seconds")
+                date_delta = snapshot_meta.get("date_delta_seconds")
+                elapsed = snapshot_meta.get("request_elapsed_seconds")
                 log.info(
                     "WALLEX BULK SNAPSHOT | received_at=%.3f books=%d "
-                    "exchange_timestamp=not_provided date_header=%s age_header=%s "
-                    "response_age_seconds=%s cache_control=%s cache_status=%s "
+                    "exchange_timestamp=not_provided status=%s date_header=%s "
+                    "date_delta_seconds=%s age_header=%s response_age_bounds=%s..%s "
+                    "request_elapsed_seconds=%s cache_control=%s cache_status=%s "
                     "request_cache_bypass=%s",
-                    now, len(books),
+                    now, len(books), snapshot_meta.get("response_status"),
                     snapshot_meta.get("date_header") or "missing",
+                    f"{date_delta:.3f}" if isinstance(date_delta, (int, float)) else "unknown",
                     snapshot_meta.get("age_header_seconds"),
-                    f"{response_age:.3f}" if isinstance(response_age, (int, float)) else "unknown",
+                    f"{age_lower:.3f}" if isinstance(age_lower, (int, float)) else "unknown",
+                    f"{age_upper:.3f}" if isinstance(age_upper, (int, float)) else "unknown",
+                    f"{elapsed:.3f}" if isinstance(elapsed, (int, float)) else "unknown",
                     snapshot_meta.get("cache_control") or "missing",
                     snapshot_meta.get("cache_status") or "missing",
                     snapshot_meta.get("request_cache_bypass", False),
