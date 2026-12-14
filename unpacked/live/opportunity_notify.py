@@ -227,7 +227,7 @@ def notify_opportunities(opportunities: Iterable[ArbitrageOpportunity], usdt_tom
         )
         for index, row in enumerate(ranked[:10], 1):
             symbol = str(row.get("symbol", "نامشخص"))
-            reason = str(row.get("reason", "علت نامشخص"))
+            reason = str(row.get("reason", "علت نامشخص"))[:300]
             pct = row.get("estimated_net_pct")
             quote = row.get("estimated_net_quote")
             currency = str(row.get("quote_currency", ""))
