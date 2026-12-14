@@ -65,8 +65,11 @@ def _filter_fresh_wallex_triangles(candidates, wallex, max_age_seconds=WALLEX_MA
 
 
 def _scan_fresh_wallex_triangles(name, books, capital_toman, fee_buy, fee_sell,
-                                 client, target_count=15, initial_limit=5000):
-    """Scan ranked profit candidates in expanding windows until fresh results are complete."""
+                                 client, target_count=15, initial_limit=5000,
+                                 max_limit=100000):
+    """Scan ranked profit candidates in expanding windows with a hard resource cap."""
+    if target_count <= 0 or initial_limit <= 0 or max_limit < initial_limit:
+        raise ValueError("invalid Wallex candidate scan limits")
     candidate_limit = initial_limit
     previous_count = 0
     fresh_candidates = []
@@ -82,8 +85,14 @@ def _scan_fresh_wallex_triangles(name, books, capital_toman, fee_buy, fee_sell,
         stale_count += len(stale_batch)
         if len(fresh_candidates) >= target_count or len(candidates) < candidate_limit:
             break
+        if candidate_limit >= max_limit:
+            log.warning(
+                "WALLEX TRIANGLE CANDIDATE CAP REACHED | cap=%d fresh=%d target=%d",
+                max_limit, len(fresh_candidates), target_count
+            )
+            break
         previous_count = len(candidates)
-        candidate_limit *= 2
+        candidate_limit = min(candidate_limit * 2, max_limit)
     return fresh_candidates[:target_count], len(candidates), stale_count
 
 
