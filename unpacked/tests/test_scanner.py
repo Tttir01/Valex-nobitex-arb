@@ -311,6 +311,37 @@ class ScannerTests(unittest.TestCase):
         self.assertIn("BALANCE_STATUS_UNKNOWN",message)
         self.assertIn("نامشخص=1",message)
 
+    def test_telegram_report_separates_near_misses_and_shows_threshold_gap(self):
+        diagnostic = {
+            "symbol": "TESTUSDT",
+            "reason": "سود خالص پس از کارمزد و لغزش کمتر از حداقل تعیین‌شده است",
+            "estimated_net_pct": 1.75,
+            "estimated_net_quote": 0.175,
+            "quote_currency": "USDT",
+            "buy_exchange": "wallex",
+            "sell_exchange": "nobitex",
+            "required_net_pct": 2.25,
+            "quote_amount": 10.0,
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            with patch.dict("os.environ", {
+                "TELEGRAM_BOT_TOKEN": "test-token",
+                "TELEGRAM_CHAT_ID": "test-chat",
+                "TELEGRAM_ALERT_STATE": str(Path(tmp) / "alerts.json"),
+            }):
+                with patch.object(opportunity_notify, "PUBLIC_SCAN_ONLY", False):
+                    with patch.object(opportunity_notify, "send_message") as send:
+                        opportunity_notify.notify_opportunities(
+                            [], rejected_diagnostics=[diagnostic]
+                        )
+        message = send.call_args.args[0]
+        self.assertIn("بهترین مسیرهای نزدیک به حداقل سود", message)
+        self.assertIn("فاصله تا حد: 0.500 واحد درصد", message)
+        self.assertIn("1.750٪", message)
+        self.assertIn("2.250٪", message)
+        self.assertNotIn("موارد ردشده در کنترل ایمنی", message)
+        self.assertIn("وارد صف اجرا نمی‌شوند", message)
+
     def test_scanner_reports_profitable_but_below_threshold_near_miss(self):
         class FakeExchange:
             def __init__(self, book):
