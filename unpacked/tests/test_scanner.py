@@ -436,3 +436,45 @@ class ScannerTests(unittest.TestCase):
         self.assertFalse(result["executed"])
 
 if __name__=="__main__": unittest.main()
+
+
+class ScanStatsTests(unittest.TestCase):
+    class FakeExchange:
+        def __init__(self, book, minimum=1.0):
+            self.book = book
+            self.minimum = minimum
+        def get_market_constraints(self, symbol):
+            return {"min_notional": self.minimum, "min_qty": 0.0,
+                    "stats_bid": None, "stats_ask": None}
+        def get_depth(self, symbol):
+            return self.book
+
+    def test_scan_stats_count_minimum_order_rejections_before_book_fetch(self):
+        book = {"bids": [["99", "5"]], "asks": [["100", "5"]]}
+        wallex = self.FakeExchange(book, minimum=100.0)
+        nobitex = self.FakeExchange(book, minimum=100.0)
+        stats = {}
+        result = scan_opportunities(wallex, nobitex, ["TESTUSDT"],
+                                    quote_amount=10.0, scan_stats=stats)
+        self.assertEqual(result, [])
+        self.assertEqual(stats["symbols_requested"], 1)
+        self.assertEqual(stats["minimum_blocked"], 1)
+        self.assertEqual(stats["orderbooks_attempted"], 0)
+        self.assertEqual(stats["orderbooks_received"], 0)
+
+    def test_scan_stats_count_valid_books_and_profit_rejections(self):
+        wallex = self.FakeExchange({
+            "bids": [["99", "5"]], "asks": [["100", "5"]],
+        })
+        nobitex = self.FakeExchange({
+            "bids": [["110", "5"]], "asks": [["111", "5"]],
+        })
+        stats = {}
+        result = scan_opportunities(wallex, nobitex, ["TESTUSDT"],
+                                    quote_amount=10.0, scan_stats=stats)
+        self.assertEqual(stats["symbols_requested"], 1)
+        self.assertEqual(stats["orderbooks_attempted"], 1)
+        self.assertEqual(stats["orderbooks_received"], 1)
+        self.assertEqual(stats["qualifying_opportunities"], len(result))
+        self.assertEqual(len(result), 1)
+        self.assertGreaterEqual(stats["below_min_profit"], 1)
