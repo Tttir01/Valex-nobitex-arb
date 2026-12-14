@@ -467,6 +467,7 @@ class NobitexClient:
             ("POST", "/market/orders/update-status"),
             ("POST", "/market/orders/status"),
             ("GET", "/market/orders/list"),
+            ("GET", "/market/trades/list"),
         }
         route = path.split("?", 1)[0]
         if (method, route) not in allowed:
@@ -802,6 +803,27 @@ class NobitexClient:
         if not isinstance(orders, list) or any(not isinstance(item, dict) for item in orders):
             raise RuntimeError("Nobitex order history response is malformed")
         return orders
+
+    def list_trades(self, symbol: str | None = None) -> list[dict]:
+        """Read the authenticated user's recent spot trades (GET only).
+
+        Nobitex documents this endpoint as returning trades from the recent
+        three-day window. The raw fee and currency fields are preserved; callers
+        must not assume a fee currency or infer a tier from a single trade.
+        """
+        params = {}
+        if symbol:
+            src_currency, dst_currency = self._split_symbol(symbol)
+            params = {"srcCurrency": src_currency, "dstCurrency": dst_currency}
+        query = urlencode(params)
+        path = "/market/trades/list" + (("?" + query) if query else "")
+        response = self._request("GET", path)
+        if not isinstance(response, dict) or response.get("status") != "ok":
+            raise RuntimeError("Nobitex recent trade lookup failed")
+        trades = response.get("trades")
+        if not isinstance(trades, list) or any(not isinstance(item, dict) for item in trades):
+            raise RuntimeError("Nobitex recent trade response is malformed")
+        return trades
 
     def order_status(self, order_id: int | str | None = None,
                      client_order_id: str | None = None) -> dict:
