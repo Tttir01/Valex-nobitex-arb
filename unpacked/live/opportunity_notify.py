@@ -27,6 +27,29 @@ def _state_path() -> Path:
     return Path(os.getenv("TELEGRAM_ALERT_STATE", "data/telegram-alert-history.json"))
 
 
+def _split_telegram_message(message: str, limit: int = 3800) -> list[str]:
+    """Split a report at line boundaries so every diagnostic remains visible."""
+    if len(message) <= limit:
+        return [message]
+    chunks: list[str] = []
+    current = ""
+    for line in message.splitlines():
+        candidate = line if not current else current + chr(10) + line
+        if len(candidate) <= limit:
+            current = candidate
+            continue
+        if current:
+            chunks.append(current)
+            current = ""
+        while len(line) > limit:
+            chunks.append(line[:limit])
+            line = line[limit:]
+        current = line
+    if current:
+        chunks.append(current)
+    return chunks
+
+
 def _load_state(path: Path) -> dict:
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
@@ -225,7 +248,7 @@ def notify_opportunities(opportunities: Iterable[ArbitrageOpportunity], usdt_tom
             key=lambda row: _finite_float(row.get("estimated_net_pct")) if _finite_float(row.get("estimated_net_pct")) is not None else float("-inf"),
             reverse=True,
         )
-        for index, row in enumerate(ranked[:10], 1):
+        for index, row in enumerate(ranked, 1):
             symbol = str(row.get("symbol", "نامشخص"))
             reason = str(row.get("reason", "علت نامشخص"))[:300]
             pct = row.get("estimated_net_pct")
@@ -240,7 +263,9 @@ def notify_opportunities(opportunities: Iterable[ArbitrageOpportunity], usdt_tom
                     detail += f" ≈ {safe_quote * usdt_toman_rate:,.0f} تومان"
             age = _finite_float(row.get("age_seconds"))
             if age is not None:
-                detail += f" | عمر داده: {age:.0f} ثانیه"
+                detail += f" | عمر آخرین معامله: {age:.0f} ثانیه"
+            elif str(row.get("freshness_status", "")).lower() == "unavailable":
+                detail += " | عمر آخرین معامله: نامشخص (timestamp دریافت نشد)"
             route = ""
             if row.get("buy_exchange") and row.get("sell_exchange"):
                 route = f" | خرید {row['buy_exchange']} → فروش {row['sell_exchange']}"
@@ -250,15 +275,15 @@ def notify_opportunities(opportunities: Iterable[ArbitrageOpportunity], usdt_tom
             if buy_price is not None and sell_price is not None:
                 prices = f" | VWAP خرید {buy_price:.10g} / فروش {sell_price:.10g}"
             lines.append(f"{index}) {symbol}{route} — رد شد: {reason}{detail}{prices}")
-        if len(safety_rejected) > 10:
-            lines.append(f"… {len(safety_rejected) - 10} مورد ردشده دیگر ثبت شد.")
         lines.append("⚠️ سودهای این بخش صرفاً محاسبه اولیه‌اند و به‌دلیل رد کنترل ایمنی، قابل معامله یا سود قطعی محسوب نمی‌شوند.")
 
-    message = "\n".join(lines)
-    if len(message) > 3900:
-        message = message[:3850] + "\n… ادامه فهرست به دلیل محدودیت طول پیام حذف شد."
+    message = "\\n".join(lines)
     try:
-        send_message(message)
+        parts = _split_telegram_message(message)
+        for part_index, part in enumerate(parts, 1):
+            if len(parts) > 1:
+                part = f"📄 بخش {part_index} از {len(parts)}\\n" + part
+            send_message(part)
     except Exception as exc:
         log.warning("Telegram scan report failed: %s", str(exc)[:180])
         return 0
