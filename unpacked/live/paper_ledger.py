@@ -6,8 +6,8 @@ import math
 import os
 import tempfile
 import threading
-from contextlib import contextmanager
 import uuid
+from contextlib import contextmanager
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
@@ -49,7 +49,7 @@ class PaperLedger:
                     import msvcrt
                     lock_file.seek(0, os.SEEK_END)
                     if lock_file.tell() == 0:
-                        lock_file.write(b"\\0")
+                        lock_file.write(b"\0")
                         lock_file.flush()
                     lock_file.seek(0)
                     msvcrt.locking(lock_file.fileno(), msvcrt.LK_LOCK, 1)
