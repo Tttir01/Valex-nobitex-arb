@@ -12,6 +12,7 @@ on:
       - "unpacked/live/run_live.py"
       - "unpacked/live/exchange_order_store.py"
       - "unpacked/live/exchange_order_store_postgres.py"
+      - "unpacked/live/paper_ledger.py"
       - "unpacked/tests/test_*.py"
       - "unpacked/live/exchanges.py"
       - "unpacked/config.py"
