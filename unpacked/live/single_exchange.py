@@ -7,6 +7,7 @@ are ever submitted from this module.
 from __future__ import annotations
 
 from dataclasses import dataclass
+import math
 
 from live.cycle import (
     _book_levels, _level_price_qty, _nobitex_rial_book_to_toman,
@@ -44,8 +45,16 @@ def _split_market(symbol: str) -> tuple[str, str] | None:
 
 
 def _levels(book: dict, side: str) -> list[tuple[float, float]]:
+    """Return finite executable levels in best-price-first order."""
     raw = _book_levels(book, side) or _book_levels(book, side[:-1])
-    return [(p, q) for p, q in (_level_price_qty(x) for x in raw) if p > 0 and q > 0]
+    levels = [
+        (price, quantity)
+        for price, quantity in (_level_price_qty(item) for item in raw)
+        if math.isfinite(price) and math.isfinite(quantity)
+        and price > 0 and quantity > 0
+    ]
+    # Do not rely on provider ordering: asks ascend, bids descend.
+    return sorted(levels, key=lambda level: level[0], reverse=(side.lower().startswith("bid")))
 
 
 def _buy_base_with_quote(asks: list[tuple[float, float]], quote_amount: float) -> float | None:
@@ -86,15 +95,27 @@ def _normalize_asset(asset: str) -> str:
 
 def _convert(amount: float, source: str, target: str, market: str, book: dict,
              fee_buy: float, fee_sell: float, slippage_bps: float) -> float | None:
+    try:
+        amount, fee_buy, fee_sell, slippage_bps = map(
+            float, (amount, fee_buy, fee_sell, slippage_bps)
+        )
+    except (TypeError, ValueError, OverflowError):
+        return None
+    if (
+        not all(math.isfinite(value) for value in (amount, fee_buy, fee_sell, slippage_bps))
+        or amount <= 0 or fee_buy < 0 or fee_sell < 0
+        or fee_buy >= 1 or fee_sell >= 1
+        or slippage_bps < 0 or slippage_bps >= 10000
+        or not isinstance(book, dict)
+    ):
+        return None
     source, target = _normalize_asset(source), _normalize_asset(target)
     pair = _split_market(market)
-    if pair is None or amount <= 0 or not isinstance(book, dict):
+    if pair is None:
         return None
     base, quote = pair
     bids, asks = _levels(book, "bids"), _levels(book, "asks")
-    slip = min(1.0, max(0.0, slippage_bps) / 10000.0)
-    buy_fee = min(1.0, max(0.0, fee_buy))
-    sell_fee = min(1.0, max(0.0, fee_sell))
+    slip = slippage_bps / 10000.0
 
     # Quote -> base: consume all required quote across asks, not only level one.
     if source == quote and target == base:
@@ -118,8 +139,8 @@ def find_toman_triangles(exchange: str, books: dict[str, dict], start_toman: flo
                          min_profit_pct: float = MIN_PROFIT_PCT,
                          max_results: int = 50) -> list[Triangle]:
     """Find connected 3-market cycles in O(V * degree²), not O(markets³)."""
-    if start_toman <= 0:
-        raise ValueError("start_toman must be positive")
+    if not math.isfinite(float(start_toman)) or start_toman <= 0:
+        raise ValueError("start_toman must be finite and positive")
     if max_results <= 0:
         return []
 
