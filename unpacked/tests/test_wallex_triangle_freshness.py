@@ -2,7 +2,9 @@ import unittest
 from unittest.mock import patch
 
 from live.single_exchange import Triangle, scan_exchange_triangles
-from live.single_exchange_scan import (\n    _filter_fresh_wallex_triangles, _fresh_nobitex, _scan_fresh_wallex_triangles\n)
+from live.single_exchange_scan import (
+    _filter_fresh_wallex_triangles, _fresh_nobitex, _scan_fresh_wallex_triangles
+)
 
 
 class FakeWallex:
