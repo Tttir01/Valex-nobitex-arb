@@ -174,6 +174,37 @@ class PaperLedgerTests(unittest.TestCase):
             PaperLedger(self.path)
         self.assertEqual(self.path.read_text(encoding="utf-8"), before)
 
+    def test_missing_or_invalid_orders_collection_fails_closed(self):
+        for payload in ('{"mode": "paper"}', '{"mode": "paper", "orders": {}}'):
+            with self.subTest(payload=payload):
+                self.path.write_text(payload, encoding="utf-8")
+                with self.assertRaisesRegex(ValueError, "Invalid paper ledger format"):
+                    PaperLedger(self.path)
+                self.assertEqual(self.path.read_text(encoding="utf-8"), payload)
+
+    def test_duplicate_order_identifiers_fail_closed(self):
+        order = self.order()
+        import json
+        record = json.loads(self.path.read_text(encoding="utf-8"))["orders"][0]
+        duplicate = dict(record)
+        duplicate["order_id"] = "paper-duplicate"
+        payload = json.dumps({"mode": "paper", "orders": [record, duplicate]})
+        self.path.write_text(payload, encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "Duplicate or empty"):
+            PaperLedger(self.path)
+        self.assertEqual(self.path.read_text(encoding="utf-8"), payload)
+
+    def test_invalid_persisted_order_values_fail_closed(self):
+        import json
+        order = self.order()
+        payload = json.loads(self.path.read_text(encoding="utf-8"))
+        payload["orders"][0]["filled_quantity"] = 3.0
+        encoded = json.dumps(payload)
+        self.path.write_text(encoded, encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "Invalid paper ledger order values"):
+            PaperLedger(self.path)
+        self.assertEqual(self.path.read_text(encoding="utf-8"), encoded)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
