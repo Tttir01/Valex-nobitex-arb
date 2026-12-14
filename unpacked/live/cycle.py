@@ -529,7 +529,7 @@ def execute_fiat_paper_opportunity(opp:ArbitrageOpportunity,amount_toman:float,e
             "message":"FIAT PAPER SIMULATION ONLY — indicative VWAP fills; no exchange order sent."}
 
 
-def execute_opportunity(opp:ArbitrageOpportunity,live:bool=False,
+def _execute_opportunity_locked(opp:ArbitrageOpportunity,live:bool=False,
                         risk:RiskManager|None=None,amount_usdt:float=0.0,
                         execution_id:str|None=None)->dict:
     """Create an indicative local paired paper fill; never calls exchange order endpoints."""
@@ -539,9 +539,6 @@ def execute_opportunity(opp:ArbitrageOpportunity,live:bool=False,
     from live.paper_ledger import PaperLedger
 
     risk=risk or RiskManager()
-    allowed,reason=risk.can_trade()
-    if not allowed:
-        return {"executed":False,"error":reason}
     if live or ENABLE_LIVE_TRADING or not PAPER_MODE:
         return {"executed":False,"error":
                 "LIVE_LOCKED: paper mode must remain enabled; no exchange order sent."}
@@ -589,10 +586,6 @@ def execute_opportunity(opp:ArbitrageOpportunity,live:bool=False,
     slippage_cost=(buy_cost+sell_proceeds)*max(0.0,SLIPPAGE_BPS)/10000.0
     transfer_cost=buy_cost*max(0.0,TRANSFER_COST)
     net_pnl=gross_pnl-fees-slippage_cost-transfer_cost
-    if not duplicate_pair:
-        # Risk PnL is denominated in the quote asset (USDT for current symbols).
-        risk.on_trade_opened()
-        risk.on_trade_closed(net_pnl)
     return {"executed":True,"paper":True,"duplicate":duplicate_pair,
             "symbol":opp.symbol,"buy_order_id":buy.order_id,"sell_order_id":sell.order_id,
             "quantity":quantity,"buy_price":buy.average_fill_price,
@@ -605,6 +598,24 @@ def execute_opportunity(opp:ArbitrageOpportunity,live:bool=False,
             "estimated_net_profit_pct":opp.estimated_net_profit_pct,
             "reconciliation":report,
             "message":"PAPER SIMULATION ONLY — indicative VWAP fills; no exchange order sent."}
+
+def execute_opportunity(opp:ArbitrageOpportunity,live:bool=False,
+                        risk:RiskManager|None=None,amount_usdt:float=0.0,
+                        execution_id:str|None=None)->dict:
+    """Run one complete paper pair under a cross-process risk execution lock."""
+    risk = risk or RiskManager()
+    with risk.execution_guard() as (allowed, reason):
+        if not allowed:
+            return {"executed": False, "error": reason}
+        result = _execute_opportunity_locked(
+            opp, live=live, risk=risk, amount_usdt=amount_usdt,
+            execution_id=execution_id,
+        )
+        if result.get("executed") and not result.get("duplicate"):
+            risk.record_trade_locked(result["paper_pnl_quote"])
+        result["risk_daily_pnl_quote"] = risk.state.daily_pnl
+        result["risk_trade_count"] = risk.state.trade_count
+        return result
 
 # Compatibility with the previous helper name.
 def execute_cycle(opp:ArbitrageOpportunity,amount_base:float,live:bool=False)->dict:
