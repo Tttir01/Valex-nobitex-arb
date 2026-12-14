@@ -31,6 +31,22 @@ jobs:
           node-version: "20"
       - name: Install documented Socket.IO client
         run: npm install --no-save --no-package-lock socket.io-client@2.5.0
+      - name: Diagnose public REST and Socket.IO polling handshake
+        shell: bash
+        run: |
+          set +e
+          echo "=== REST market endpoint ==="
+          curl -sS -D /tmp/rest_headers.txt --max-time 12 "https://api.wallex.ir/v1/markets" -o /tmp/rest_body.json
+          echo "REST curl exit: $?"
+          head -n 8 /tmp/rest_headers.txt
+          head -c 350 /tmp/rest_body.json
+          echo
+          echo "=== Socket.IO v2 polling handshake (Engine.IO 3) ==="
+          curl -sS -i --max-time 12 "https://api.wallex.ir/socket.io/?EIO=3&transport=polling&t=wallexprobe"
+          echo
+          echo "=== Socket.IO polling handshake (Engine.IO 4 control) ==="
+          curl -sS -i --max-time 12 "https://api.wallex.ir/socket.io/?EIO=4&transport=polling&t=wallexprobe"
+          echo
       - name: Probe public Wallex depth channels (read-only)
         env:
           WALLEX_PROBE_SYMBOL: USDTTMN
