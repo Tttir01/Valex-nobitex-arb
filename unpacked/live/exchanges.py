@@ -308,7 +308,10 @@ class WallexClient:
             # each returned record so a malformed/mixed response cannot make a
             # different market appear fresh.
             returned_symbol = str(trade.get("symbol") or "").strip().upper().replace("-", "").replace("_", "")
-            if returned_symbol != expected_symbol:
+            # Wallex may omit symbol in the symbol-filtered latestTrades
+            # payload; validate it when present, but do not reject the
+            # documented response shape solely for an omitted field.
+            if returned_symbol and returned_symbol != expected_symbol:
                 continue
             raw = trade.get("timestamp")
             if not isinstance(raw, str) or not raw.strip():
