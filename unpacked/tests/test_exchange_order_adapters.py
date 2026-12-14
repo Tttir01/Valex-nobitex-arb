@@ -210,6 +210,25 @@ class ExchangeOrderAdapterTests(unittest.TestCase):
             "GET", "/market/trades/list?srcCurrency=usdt&dstCurrency=rls"
         )
 
+    def test_nobitex_recent_trades_supports_explicit_from_id_cursor(self):
+        client = NobitexClient()
+        client.spot_token = "test-token"
+        with patch.object(client, "_request", return_value={
+            "status": "ok", "trades": [], "hasNext": False
+        }) as request:
+            self.assertEqual(client.list_trades("USDT-TMN", from_id=1234), [])
+        request.assert_called_once_with(
+            "GET", "/market/trades/list?srcCurrency=usdt&dstCurrency=rls&fromId=1234"
+        )
+
+    def test_nobitex_recent_trades_rejects_invalid_from_id(self):
+        client = NobitexClient()
+        client.spot_token = "test-token"
+        for value in (0, -1, True, 1.5, "12"):
+            with self.subTest(value=value):
+                with self.assertRaisesRegex(ValueError, "positive integer"):
+                    client.list_trades(from_id=value)
+
     def test_nobitex_recent_trades_rejects_malformed_payload(self):
         client = NobitexClient()
         client.spot_token = "test-token"
