@@ -94,7 +94,8 @@ def _normalize_asset(asset: str) -> str:
 
 
 def _convert(amount: float, source: str, target: str, market: str, book: dict,
-             fee_buy: float, fee_sell: float, slippage_bps: float) -> float | None:
+             fee_buy: float, fee_sell: float, slippage_bps: float,
+             fee_schedule: dict[str, tuple[float, float]] | None = None) -> float | None:
     try:
         amount, fee_buy, fee_sell, slippage_bps = map(
             float, (amount, fee_buy, fee_sell, slippage_bps)
@@ -116,6 +117,19 @@ def _convert(amount: float, source: str, target: str, market: str, book: dict,
     base, quote = pair
     bids, asks = _levels(book, "bids"), _levels(book, "asks")
     buy_fee, sell_fee = fee_buy, fee_sell
+    if fee_schedule is not None:
+        if not isinstance(fee_schedule, dict):
+            return None
+        rates = fee_schedule.get(quote, (fee_buy, fee_sell))
+        if not isinstance(rates, (tuple, list)) or len(rates) != 2:
+            return None
+        try:
+            buy_fee, sell_fee = map(float, rates)
+        except (TypeError, ValueError, OverflowError):
+            return None
+        if (not math.isfinite(buy_fee) or not math.isfinite(sell_fee)
+                or buy_fee < 0 or sell_fee < 0 or buy_fee >= 1 or sell_fee >= 1):
+            return None
     slip = slippage_bps / 10000.0
 
     # Quote -> base: consume all required quote across asks, not only level one.
@@ -138,7 +152,8 @@ def find_toman_triangles(exchange: str, books: dict[str, dict], start_toman: flo
                          fee_buy: float = FEE_BUY, fee_sell: float = FEE_SELL,
                          slippage_bps: float = SLIPPAGE_BPS,
                          min_profit_pct: float = MIN_PROFIT_PCT,
-                         max_results: int = 50) -> list[Triangle]:
+                         max_results: int = 50,
+                         fee_schedule: dict[str, tuple[float, float]] | None = None) -> list[Triangle]:
     """Find connected 3-market cycles in O(V * degree²), not O(markets³)."""
     if not math.isfinite(float(start_toman)) or start_toman <= 0:
         raise ValueError("start_toman must be finite and positive")
@@ -170,7 +185,7 @@ def find_toman_triangles(exchange: str, books: dict[str, dict], start_toman: flo
         if quote1 != "TMN" or base1 == "TMN":
             continue
         mid1 = _convert(start_toman, "TMN", base1, first, normalized_books[first],
-                        fee_buy, fee_sell, slippage_bps)
+                        fee_buy, fee_sell, slippage_bps, fee_schedule=fee_schedule)
         if mid1 is None:
             continue
 
@@ -183,7 +198,7 @@ def find_toman_triangles(exchange: str, books: dict[str, dict], start_toman: flo
             if not asset2 or asset2 in ("TMN", base1):
                 continue
             mid2 = _convert(mid1, base1, asset2, second, normalized_books[second],
-                            fee_buy, fee_sell, slippage_bps)
+                            fee_buy, fee_sell, slippage_bps, fee_schedule=fee_schedule)
             if mid2 is None:
                 continue
 
@@ -195,7 +210,7 @@ def find_toman_triangles(exchange: str, books: dict[str, dict], start_toman: flo
                 if "TMN" not in pair3 or asset2 not in pair3:
                     continue
                 final = _convert(mid2, asset2, "TMN", third, normalized_books[third],
-                                 fee_buy, fee_sell, slippage_bps)
+                                 fee_buy, fee_sell, slippage_bps, fee_schedule=fee_schedule)
                 if final is None:
                     continue
                 pct = (final / start_toman - 1.0) * 100.0
@@ -220,7 +235,8 @@ def scan_exchange_triangles(exchange: str, books: dict[str, dict], start_toman: 
                             min_profit_pct: float = MIN_PROFIT_PCT,
                             fee_buy: float = FEE_BUY, fee_sell: float = FEE_SELL,
                             slippage_bps: float = SLIPPAGE_BPS,
-                            max_results: int = 50) -> list[Triangle]:
+                            max_results: int = 50,
+                            fee_schedule: dict[str, tuple[float, float]] | None = None) -> list[Triangle]:
     """Normalize Nobitex Rial-denominated Toman books, then scan one venue."""
     normalized = books
     if exchange.lower() == "nobitex":
@@ -233,4 +249,5 @@ def scan_exchange_triangles(exchange: str, books: dict[str, dict], start_toman: 
         exchange, normalized, start_toman,
         fee_buy=fee_buy, fee_sell=fee_sell, slippage_bps=slippage_bps,
         min_profit_pct=min_profit_pct, max_results=max_results,
+        fee_schedule=fee_schedule,
     )

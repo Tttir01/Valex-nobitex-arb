@@ -141,6 +141,7 @@ def run(amount_toman: float) -> list:
             log.info("TRIANGLE CAPITAL | venue=%s requested=%.0f free_balance=available sized_to_request=%s",
                      name, amount_toman, capital_toman >= float(amount_toman))
             fee_buy, fee_sell = FEE_BUY, FEE_SELL
+            fee_schedule = None
             if name == "wallex":
                 try:
                     fee_ceiling, fee_markets = account.taker_fee_ceiling()
@@ -152,9 +153,18 @@ def run(amount_toman: float) -> list:
                                 "reason=%s fee_buy=%.6f fee_sell=%.6f",
                                 type(fee_exc).__name__, fee_buy, fee_sell)
             else:
-                log.info("TRIANGLE FEES | venue=nobitex source=base_tier_assumption "
-                         "taker_fee_buy=%.6f taker_fee_sell=%.6f",
-                         fee_buy, fee_sell)
+                # Nobitex's published base-tier taker schedule differs by quote
+                # market: Toman and USDT. The scanner crosses the book on every
+                # leg, so use taker rates and keep the base tier as a conservative
+                # assumption until the account's exact tier is independently known.
+                fee_schedule = {
+                    "TMN": (0.0025, 0.0025),
+                    "USDT": (0.0013, 0.0013),
+                }
+                log.info("TRIANGLE FEES | venue=nobitex source=official_base_tier_taker_schedule "
+                         "toman_buy=%.6f toman_sell=%.6f usdt_buy=%.6f usdt_sell=%.6f",
+                         fee_schedule["TMN"][0], fee_schedule["TMN"][1],
+                         fee_schedule["USDT"][0], fee_schedule["USDT"][1])
             books = client.get_all_depths()
             scan_successes += 1
             now = time.time()
@@ -206,13 +216,16 @@ def run(amount_toman: float) -> list:
                          candidate_count, len(found), stale_count,
                          WALLEX_MAX_TRADE_AGE_SECONDS)
             else:
-                found = scan_exchange_triangles(name, books, capital_toman, MIN_PROFIT_PCT,
-                                                fee_buy=fee_buy, fee_sell=fee_sell)
+                found = scan_exchange_triangles(
+                    name, books, capital_toman, MIN_PROFIT_PCT,
+                    fee_buy=fee_buy, fee_sell=fee_sell, fee_schedule=fee_schedule
+                )
                 if not found:
                     # Diagnostic-only pass: never promoted to opportunities.
                     candidates = scan_exchange_triangles(
                         name, books, capital_toman, min_profit_pct=-100.0,
-                        fee_buy=fee_buy, fee_sell=fee_sell
+                        fee_buy=fee_buy, fee_sell=fee_sell,
+                        fee_schedule=fee_schedule
                     )
                     near_misses[name] = candidates[:3]
             log.info("SINGLE-EXCHANGE TRIANGLES | venue=%s accepted_books=%d qualified=%d",
