@@ -60,6 +60,24 @@ class PaperLedgerTests(unittest.TestCase):
             self.ledger.cancel_order(order.order_id)
         self.assertTrue(self.ledger.reconcile()["ok"])
 
+    def test_non_finite_order_and_fill_values_are_rejected(self):
+        order = self.order()
+        for bad in (float("nan"), float("inf"), float("-inf")):
+            with self.subTest(value=bad):
+                with self.assertRaises(ValueError):
+                    self.ledger.create_order(
+                        client_order_id=f"bad-{str(bad)}", symbol="BTCUSDT",
+                        exchange="wallex", side="buy", quantity=bad, limit_price=100)
+                with self.assertRaises(ValueError):
+                    self.ledger.create_order(
+                        client_order_id=f"bad-price-{str(bad)}", symbol="BTCUSDT",
+                        exchange="wallex", side="buy", quantity=1, limit_price=bad)
+                with self.assertRaises(ValueError):
+                    self.ledger.apply_fill(order.order_id, bad, 100)
+                with self.assertRaises(ValueError):
+                    self.ledger.apply_fill(order.order_id, 0.1, bad)
+        self.assertTrue(self.ledger.reconcile()["ok"])
+
     def test_invalid_quantity_and_price_are_rejected(self):
         with self.assertRaises(ValueError):
             self.ledger.create_order(client_order_id="x", symbol="BTCUSDT",
