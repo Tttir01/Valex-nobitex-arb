@@ -28,6 +28,19 @@ class PaperLedgerTests(unittest.TestCase):
         self.assertEqual(len(restored.list_orders()), 1)
         self.assertTrue(restored.reconcile()["ok"])
 
+    def test_concurrent_same_client_id_is_idempotent(self):
+        from concurrent.futures import ThreadPoolExecutor
+
+        def create():
+            return self.order(client_id="parallel-client")
+
+        with ThreadPoolExecutor(max_workers=12) as pool:
+            orders = list(pool.map(lambda _: create(), range(48)))
+
+        self.assertEqual(len({order.order_id for order in orders}), 1)
+        self.assertEqual(len(self.ledger.list_orders()), 1)
+        self.assertTrue(self.ledger.reconcile()["ok"])
+
     def test_duplicate_client_id_with_changed_payload_is_rejected(self):
         self.order()
         with self.assertRaises(ValueError):
