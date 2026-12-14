@@ -1,0 +1,38 @@
+name: Wallex WebSocket freshness probe
+
+on:
+  push:
+    branches:
+      - fix/wallex-triangle-freshness-paper
+    paths:
+      - "scripts/wallex_websocket_probe.js"
+      - ".github/workflows/wallex-websocket-probe.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: wallex-websocket-probe
+  cancel-in-progress: true
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Checkout target branch
+        uses: actions/checkout@v4
+        with:
+          ref: fix/wallex-triangle-freshness-paper
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Install documented Socket.IO client
+        run: npm install --no-save --no-package-lock socket.io-client@2.5.0
+      - name: Probe public Wallex depth channels (read-only)
+        env:
+          WALLEX_PROBE_SYMBOL: USDTTMN
+          WALLEX_PROBE_WAIT_MS: "15000"
+        run: node scripts/wallex_websocket_probe.js
