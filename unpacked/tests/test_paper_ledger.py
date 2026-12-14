@@ -136,6 +136,20 @@ class PaperLedgerTests(unittest.TestCase):
         self.assertEqual(after_failed_cancel.filled_quantity, 0.0)
         self.assertTrue(self.ledger.reconcile()["ok"])
 
+    def test_atomic_replace_failure_preserves_previous_file_and_cleans_temp(self):
+        original = self.order(client_id="durable-order")
+        before = self.path.read_text(encoding="utf-8")
+        with patch("live.paper_ledger.os.replace", side_effect=OSError("replace failed")):
+            with self.assertRaises(OSError):
+                self.ledger.apply_fill(original.order_id, 0.5, 101)
+        self.assertEqual(self.path.read_text(encoding="utf-8"), before)
+        leftovers = list(self.path.parent.glob(self.path.name + "*"))
+        self.assertEqual(leftovers, [self.path, self.path.with_name(self.path.name + ".lock")])
+        restored = PaperLedger(self.path).get_order(original.order_id)
+        self.assertEqual(restored.status, "open")
+        self.assertEqual(restored.filled_quantity, 0.0)
+        self.assertTrue(PaperLedger(self.path).reconcile()["ok"])
+
     def test_invalid_quantity_and_price_are_rejected(self):
         with self.assertRaises(ValueError):
             self.ledger.create_order(client_order_id="x", symbol="BTCUSDT",
