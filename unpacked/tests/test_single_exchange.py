@@ -212,9 +212,9 @@ class SingleExchangeTriangleTests(unittest.TestCase):
             for i in range(120)
         ]
         lines = _stale_triangle_report_lines("wallex", triangles)
-        parts = _split_report_message("\\n".join(lines), limit=900)
+        parts = _split_report_message("\n".join(lines), limit=900)
         self.assertGreater(len(parts), 1)
-        combined = "\\n".join(parts)
+        combined = "\n".join(parts)
         for i in range(120):
             self.assertIn(f"COIN{i}USDT", combined)
         self.assertIn("غیرقابل معامله", combined)
