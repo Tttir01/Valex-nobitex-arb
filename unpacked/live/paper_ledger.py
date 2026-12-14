@@ -70,18 +70,42 @@ class PaperLedger:
                         fcntl.flock(lock_file.fileno(), fcntl.LOCK_UN)
 
     def _load(self) -> None:
-        self._orders.clear()
-        self._client_index.clear()
         try:
             raw = json.loads(self.path.read_text(encoding="utf-8"))
         except FileNotFoundError:
+            self._orders = {}
+            self._client_index = {}
             return
-        if not isinstance(raw, dict) or raw.get("mode") != "paper":
+        if (not isinstance(raw, dict) or raw.get("mode") != "paper"
+                or not isinstance(raw.get("orders"), list)):
             raise ValueError("Invalid paper ledger format")
-        for item in raw.get("orders", []):
-            order = PaperOrder(**item)
-            self._orders[order.order_id] = order
-            self._client_index[order.client_order_id] = order.order_id
+
+        # Build and validate a complete replacement before touching in-memory state.
+        orders: dict[str, PaperOrder] = {}
+        client_index: dict[str, str] = {}
+        for item in raw["orders"]:
+            if not isinstance(item, dict):
+                raise ValueError("Invalid paper ledger order record")
+            try:
+                order = PaperOrder(**item)
+            except (TypeError, KeyError) as exc:
+                raise ValueError("Invalid paper ledger order record") from exc
+            if (not order.order_id or not order.client_order_id
+                    or order.order_id in orders
+                    or order.client_order_id in client_index):
+                raise ValueError("Duplicate or empty paper ledger order identifier")
+            if (not math.isfinite(order.quantity) or not math.isfinite(order.limit_price)
+                    or not math.isfinite(order.filled_quantity)
+                    or not math.isfinite(order.average_fill_price)
+                    or order.quantity <= 0 or order.limit_price <= 0
+                    or order.filled_quantity < 0 or order.filled_quantity > order.quantity
+                    or order.average_fill_price < 0
+                    or order.status not in ("open", "partially_filled", "filled", "canceled")):
+                raise ValueError("Invalid paper ledger order values")
+            orders[order.order_id] = order
+            client_index[order.client_order_id] = order.order_id
+        self._orders = orders
+        self._client_index = client_index
 
     @contextmanager
     def _transaction(self):
