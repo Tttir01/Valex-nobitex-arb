@@ -39,6 +39,8 @@ jobs:
         working-directory: unpacked
         env:
           PYTHONPATH: .
+          PAPER_MODE: "true"
+          ENABLE_LIVE_TRADING: "false"
           WALLEX_API_KEY: ${{ secrets.WALLEX_API_KEY }}
           NOBITEX_API_KEY: ${{ secrets.NOBITEX_API_KEY }}
           NOBITEX_API_PRIVATE_KEY: ${{ secrets.NOBITEX_API_PRIVATE_KEY }}
@@ -51,3 +53,13 @@ jobs:
           SLIPPAGE_BPS: "20"
         run: |
           python -m live.single_exchange_scan --amount-toman "${TRADE_AMOUNT_TOMAN}"
+      - name: Upload three-leg paper diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: triangle-paper-scan-${{ github.run_id }}
+          path: |
+            unpacked/data/triangle-paper-orders.json
+            unpacked/data/triangle-paper-risk.json
+          if-no-files-found: ignore
+          retention-days: 7
