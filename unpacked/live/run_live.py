@@ -333,8 +333,9 @@ def main():
                     log.warning("PAPER execution skipped for %s: %s",
                                 opportunity.symbol, result.get("error", "unknown reason"))
             log.info(
-                "OPPORTUNITY CYCLE SUMMARY | checked=%d balance_ready=%d theoretical=%d paper_attempts=%d paper_executed=%d paper_cap=%d",
-                checked_count, balance_ready_count, theoretical_count,
+                "OPPORTUNITY CYCLE SUMMARY | markets_requested=%d qualifying_opportunities=%d "
+                "balance_ready=%d theoretical=%d paper_attempts=%d paper_executed=%d paper_cap=%d",
+                len(symbols), checked_count, balance_ready_count, theoretical_count,
                 paper_attempt_count, paper_executed_count, max_paper_attempts,
             )
             try:
