@@ -299,20 +299,31 @@ class WallexClient:
         trades = result.get("latestTrades") if isinstance(result, dict) else None
         if not isinstance(trades, list) or not trades:
             raise RuntimeError(f"Wallex recent-trades list is empty for {symbol}")
+        expected_symbol = str(symbol).strip().upper().replace("-", "").replace("_", "")
         stamps = []
         for trade in trades:
-            raw = trade.get("timestamp") if isinstance(trade, dict) else None
+            if not isinstance(trade, dict):
+                continue
+            # The public endpoint is symbol-filtered, but independently verify
+            # each returned record so a malformed/mixed response cannot make a
+            # different market appear fresh.
+            returned_symbol = str(trade.get("symbol") or "").strip().upper().replace("-", "").replace("_", "")
+            if returned_symbol != expected_symbol:
+                continue
+            raw = trade.get("timestamp")
             if not isinstance(raw, str) or not raw.strip():
                 continue
             try:
                 parsed = datetime.fromisoformat(raw.strip().replace("Z", "+00:00"))
                 if parsed.tzinfo is None:
                     parsed = parsed.replace(tzinfo=timezone.utc)
-                stamps.append(parsed.timestamp())
-            except ValueError:
+                stamp = parsed.timestamp()
+                if math.isfinite(stamp) and stamp > 0:
+                    stamps.append(stamp)
+            except (ValueError, OverflowError):
                 continue
         if not stamps:
-            raise RuntimeError(f"Wallex recent-trades timestamps are invalid for {symbol}")
+            raise RuntimeError(f"Wallex recent-trades timestamps are invalid or symbol-mismatched for {symbol}")
         return max(stamps)
 
     # ── private: place / cancel / status ──────────────────────────────────
