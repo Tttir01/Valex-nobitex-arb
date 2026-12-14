@@ -41,9 +41,16 @@ def notify_opportunities(opportunities: Iterable[ArbitrageOpportunity], usdt_tom
     items = list(opportunities)
     rejected = list(rejected_diagnostics)
     positive_rejected: list[dict] = []
+    below_threshold_near_misses: list[dict] = []
     for row in rejected:
         try:
-            if float(row.get("estimated_net_pct", 0)) > 0 and float(row.get("estimated_net_quote", 0)) > 0:
+            pct = float(row.get("estimated_net_pct", 0))
+            quote = float(row.get("estimated_net_quote", 0))
+            required = float(row.get("required_net_pct", 0))
+            is_near_miss = required > 0 and 0 < pct < required
+            if is_near_miss:
+                below_threshold_near_misses.append(row)
+            elif pct > 0 and quote > 0:
                 positive_rejected.append(row)
         except (TypeError, ValueError, OverflowError):
             continue
@@ -134,6 +141,36 @@ def notify_opportunities(opportunities: Iterable[ArbitrageOpportunity], usdt_tom
             "",
         ])
 
+    if below_threshold_near_misses:
+        ranked_near_misses = sorted(
+            below_threshold_near_misses,
+            key=lambda row: float(row.get("estimated_net_pct", 0)),
+            reverse=True,
+        )
+        lines.extend([
+            f"🟡 بهترین مسیرهای نزدیک به حداقل سود ({len(below_threshold_near_misses)} مورد؛ تأییدنشده):",
+            "این مسیرها سود مثبت دارند اما به آستانه لازم نرسیده‌اند؛ وارد صف اجرا نمی‌شوند.",
+        ])
+        for index, row in enumerate(ranked_near_misses[:5], 1):
+            pct = float(row["estimated_net_pct"])
+            required = float(row["required_net_pct"])
+            gap = required - pct
+            quote = float(row.get("estimated_net_quote", 0))
+            currency = str(row.get("quote_currency", ""))
+            symbol = str(row.get("symbol", "نامشخص"))
+            route = ""
+            if row.get("buy_exchange") and row.get("sell_exchange"):
+                route = f" | {row['buy_exchange']} → {row['sell_exchange']}"
+            amount = f"{quote:,.0f} تومان" if currency.upper() == "TOMAN" else f"{quote:.6f} {currency or 'واحد'}"
+            lines.append(
+                f"{index}) {symbol}{route} | سود خالص: {pct:.3f}٪ | حد لازم: {required:.3f}٪ "
+                f"| فاصله تا حد: {gap:.3f} واحد درصد | برآورد: {amount}"
+            )
+        if len(ranked_near_misses) > 5:
+            lines.append(f"… {len(ranked_near_misses) - 5} مسیر نزدیک دیگر ثبت شد.")
+        lines.append("⚠️ این‌ها صرفاً تشخیصی‌اند؛ سودشان تضمین‌شده نیست و معامله‌ای برایشان انجام نشده.")
+        lines.append("")
+
     if not items:
         lines.append("ℹ️ در این نوبت هیچ فرصت آربیتراژی با حداقل سود خالصِ تأییدشده پیدا نشد.")
     else:
@@ -170,10 +207,14 @@ def notify_opportunities(opportunities: Iterable[ArbitrageOpportunity], usdt_tom
         if len(items) > len(shown):
             lines.append(f"… و {len(items) - len(shown)} فرصت دیگر؛ برای جلوگیری از طولانی‌شدن پیام نمایش داده نشد.")
 
-    if rejected:
+    safety_rejected = [row for row in rejected if not (
+        float(row.get("required_net_pct", 0) or 0) > 0
+        and 0 < float(row.get("estimated_net_pct", 0) or 0) < float(row.get("required_net_pct", 0) or 0)
+    )]
+    if safety_rejected:
         lines.extend(["", "🧪 موارد ردشده در کنترل ایمنی (این‌ها فرصت تأییدشده نیستند):"])
         ranked = sorted(
-            rejected,
+            safety_rejected,
             key=lambda row: float(row.get("estimated_net_pct", float("-inf"))),
             reverse=True,
         )
@@ -198,8 +239,8 @@ def notify_opportunities(opportunities: Iterable[ArbitrageOpportunity], usdt_tom
             if row.get("buy_price") is not None and row.get("sell_price") is not None:
                 prices = f" | VWAP خرید {float(row['buy_price']):.10g} / فروش {float(row['sell_price']):.10g}"
             lines.append(f"{index}) {symbol}{route} — رد شد: {reason}{detail}{prices}")
-        if len(rejected) > 10:
-            lines.append(f"… {len(rejected) - 10} مورد ردشده دیگر ثبت شد.")
+        if len(safety_rejected) > 10:
+            lines.append(f"… {len(safety_rejected) - 10} مورد ردشده دیگر ثبت شد.")
         lines.append("⚠️ سودهای این بخش صرفاً محاسبه اولیه‌اند و به‌دلیل رد کنترل ایمنی، قابل معامله یا سود قطعی محسوب نمی‌شوند.")
 
     message = "\n".join(lines)
