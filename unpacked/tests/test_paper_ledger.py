@@ -143,8 +143,8 @@ class PaperLedgerTests(unittest.TestCase):
             with self.assertRaises(OSError):
                 self.ledger.apply_fill(original.order_id, 0.5, 101)
         self.assertEqual(self.path.read_text(encoding="utf-8"), before)
-        leftovers = list(self.path.parent.glob(self.path.name + "*"))
-        self.assertEqual(leftovers, [self.path, self.path.with_name(self.path.name + ".lock")])
+        leftovers = {item.name for item in self.path.parent.glob(self.path.name + "*")}
+        self.assertEqual(leftovers, {self.path.name, self.path.name + ".lock"})
         restored = PaperLedger(self.path).get_order(original.order_id)
         self.assertEqual(restored.status, "open")
         self.assertEqual(restored.filled_quantity, 0.0)
