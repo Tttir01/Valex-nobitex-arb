@@ -266,27 +266,36 @@ class WallexClient:
     def get_all_depths(self) -> dict[str, dict]:
         """Fetch Wallex bulk books and retain HTTP cache/freshness evidence.
 
-        The endpoint does not expose an exchange-side book timestamp. We
-        therefore request revalidation and record response headers separately;
-        local receipt time alone is never labelled as exchange freshness.
+        The endpoint does not expose an exchange-side book timestamp. HTTP
+        Date/cache headers are diagnostics for the whole response only; they
+        are not per-symbol exchange timestamps and do not bypass trade-age
+        safeguards.
         """
         import json
-        from datetime import datetime, timezone
+        from datetime import timezone
         from email.utils import parsedate_to_datetime
 
         url = f"{self.base}/v2/depth/all"
+        request_started_at = time.time()
+        request_started_mono = time.monotonic()
         req = Request(url, headers={
             "Accept": "application/json",
             "Cache-Control": "no-cache, max-age=0",
             "Pragma": "no-cache",
         })
         with urlopen(req, timeout=HTTP_TIMEOUT) as resp:
-            received_at = time.time()
+            headers_received_at = time.time()
             headers = getattr(resp, "headers", None)
             if headers is None:
                 info = getattr(resp, "info", None)
                 headers = info() if callable(info) else {}
-            payload = json.loads(resp.read())
+            response_status = getattr(resp, "status", None)
+            if response_status is None:
+                getcode = getattr(resp, "getcode", None)
+                response_status = getcode() if callable(getcode) else None
+            raw_body = resp.read()
+            body_received_at = time.time()
+        request_elapsed_seconds = max(0.0, time.monotonic() - request_started_mono)
 
         date_raw = headers.get("Date")
         date_epoch = None
@@ -303,16 +312,31 @@ class WallexClient:
             age_header_seconds = max(0.0, float(age_raw)) if age_raw is not None else None
         except (TypeError, ValueError, OverflowError):
             age_header_seconds = None
-        response_age_seconds = (
-            max(0.0, received_at - date_epoch) + (age_header_seconds or 0.0)
-            if date_epoch is not None else None
+
+        # HTTP Date is normally rounded to whole seconds. Preserve the signed
+        # delta and a one-second uncertainty interval instead of hiding clock
+        # skew by clamping every negative/positive value into an "age".
+        date_delta_seconds = (
+            headers_received_at - date_epoch if date_epoch is not None else None
         )
+        response_age_lower_bound_seconds = None
+        response_age_upper_bound_seconds = None
+        if date_delta_seconds is not None and date_delta_seconds >= 0:
+            response_age_lower_bound_seconds = date_delta_seconds + (age_header_seconds or 0.0)
+            response_age_upper_bound_seconds = response_age_lower_bound_seconds + 1.0
+
         self.last_depth_snapshot_meta = {
-            "received_at": received_at,
+            "request_started_at": request_started_at,
+            "headers_received_at": headers_received_at,
+            "body_received_at": body_received_at,
+            "request_elapsed_seconds": request_elapsed_seconds,
+            "response_status": response_status,
             "date_header": date_raw,
             "date_epoch": date_epoch,
+            "date_delta_seconds": date_delta_seconds,
             "age_header_seconds": age_header_seconds,
-            "response_age_seconds": response_age_seconds,
+            "response_age_lower_bound_seconds": response_age_lower_bound_seconds,
+            "response_age_upper_bound_seconds": response_age_upper_bound_seconds,
             "cache_control": headers.get("Cache-Control"),
             "cache_status": headers.get("X-Cache-Status"),
             "server": headers.get("Server"),
@@ -320,6 +344,7 @@ class WallexClient:
             "exchange_timestamp": None,
         }
 
+        payload = json.loads(raw_body)
         if not isinstance(payload, dict) or payload.get("success") is not True:
             raise RuntimeError("Wallex bulk orderbook response was not successful")
         result = payload.get("result")
