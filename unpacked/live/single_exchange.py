@@ -121,7 +121,9 @@ def _convert(amount: float, source: str, target: str, market: str, book: dict,
     if fee_schedule is not None:
         if not isinstance(fee_schedule, dict):
             return None
-        rates = fee_schedule.get(quote, (fee_buy, fee_sell))
+        # A supplied venue schedule is authoritative: never silently fall
+        # back to generic fees for a quote asset whose rate is unknown.
+        rates = fee_schedule.get(quote)
         if not isinstance(rates, (tuple, list)) or len(rates) != 2:
             return None
         try:
