@@ -6,11 +6,13 @@ import logging
 import math
 import time
 
-from config import TRADE_AMOUNT_TOMAN, MIN_PROFIT_PCT, FEE_BUY, FEE_SELL
+from config import TRADE_AMOUNT_TOMAN, MIN_PROFIT_PCT, FEE_BUY, FEE_SELL, SLIPPAGE_BPS
 from live.exchanges import WallexClient, NobitexClient
 from live.account import WallexAccount, NobitexAccount
 from live.balance_gate import free_balance
 from live.single_exchange import scan_exchange_triangles
+from live.cycle import _nobitex_rial_book_to_toman
+from live.triangle_paper import simulate_triangle_paper
 from live.telegram_notify import send_message
 
 log = logging.getLogger("live.single_exchange_scan")
@@ -125,6 +127,7 @@ def run(amount_toman: float) -> list:
     scan_errors = []
     fresh_counts = {}
     near_misses = {}
+    paper_results = []
     for name, client, account in (
         ("wallex", WallexClient(), WallexAccount()),
         ("nobitex", NobitexClient(), NobitexAccount()),
@@ -230,6 +233,31 @@ def run(amount_toman: float) -> list:
                     near_misses[name] = candidates[:3]
             log.info("SINGLE-EXCHANGE TRIANGLES | venue=%s accepted_books=%d qualified=%d",
                      name, len(books), len(found))
+            if found:
+                paper_books = books
+                if name == "nobitex":
+                    paper_books = {
+                        symbol: (_nobitex_rial_book_to_toman(book)
+                                 if str(symbol).upper().endswith("TMN") else book)
+                        for symbol, book in books.items()
+                    }
+                paper_result = simulate_triangle_paper(
+                    found[0], paper_books, fee_buy=fee_buy, fee_sell=fee_sell,
+                    slippage_bps=SLIPPAGE_BPS, fee_schedule=fee_schedule,
+                    execution_id=f"{int(time.time())}-{name}",
+                )
+                if paper_result.get("executed"):
+                    paper_results.append(paper_result)
+                    log.info(
+                        "TRIANGLE PAPER EXECUTED | venue=%s path=%s legs=%d pnl=%.4f TOMAN duplicate=%s",
+                        name, " -> ".join(found[0].path),
+                        len(paper_result.get("legs", [])),
+                        paper_result.get("paper_pnl_toman", 0.0),
+                        paper_result.get("duplicate", False),
+                    )
+                else:
+                    log.warning("TRIANGLE PAPER NOT EXECUTED | venue=%s reason=%s",
+                                name, paper_result.get("error", "unknown"))
             for item in near_misses.get(name, []):
                 log.info(
                     "TRIANGLE NEAR-MISS | venue=%s path=%s markets=%s "
@@ -251,8 +279,17 @@ def run(amount_toman: float) -> list:
         "🔺 گزارش آربیتراژ تک‌صرافی والکس و نوبیتکس",
         f"سرمایه درخواستی: {amount_toman:,.0f} تومان | سرمایه هر صرافی حداکثر به موجودی آزاد تومانی محدود شده است.",
         f"حداقل سود خالص: {MIN_PROFIT_PCT:.3f}٪",
-        "حالت: فقط خواندن بازار و محاسبه؛ هیچ سفارشی ثبت نشده است.",
+        "حالت: فقط خواندن بازار + شبیه‌سازی PAPER؛ ثبت سفارش واقعی قفل است.",
     ]
+    if paper_results:
+        for result in paper_results:
+            message.append(
+                f"🧪 PAPER سه‌مرحله‌ای {result['exchange'].upper()}: "
+                f"{' → '.join(result['path'])} | سود/زیان شبیه‌سازی: "
+                f"{result['paper_pnl_toman']:,.0f} تومان | ۳ مرحله ثبت و تطبیق شد."
+            )
+    else:
+        message.append("در این اجرا هیچ چرخه‌ای برای شبیه‌سازی PAPER واجد شرایط نشد.")
     for venue in ("wallex", "nobitex"):
         if venue in fresh_counts:
             message.append(f"دفتر سفارش بررسی‌شده {venue.upper()}: {fresh_counts[venue]} بازار")
