@@ -159,5 +159,21 @@ class PaperLedgerTests(unittest.TestCase):
                 exchange="wallex", side="buy", quantity=1, limit_price=-1)
 
 
+    def test_corrupt_json_fails_closed_without_overwriting_file(self):
+        self.path.write_text("{not valid json", encoding="utf-8")
+        before = self.path.read_text(encoding="utf-8")
+        with self.assertRaises(ValueError):
+            # JSONDecodeError is a ValueError; corruption must not be silently reset.
+            PaperLedger(self.path)
+        self.assertEqual(self.path.read_text(encoding="utf-8"), before)
+
+    def test_non_paper_ledger_mode_fails_closed_without_overwriting_file(self):
+        self.path.write_text('{"mode": "live", "orders": []}', encoding="utf-8")
+        before = self.path.read_text(encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "Invalid paper ledger format"):
+            PaperLedger(self.path)
+        self.assertEqual(self.path.read_text(encoding="utf-8"), before)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
