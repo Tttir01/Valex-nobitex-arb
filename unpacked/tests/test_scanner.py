@@ -8,7 +8,7 @@ from live import opportunity_notify
 from live.exchanges import BitpinPublicClient, WallexClient, NobitexClient
 from live.cycle import (_top_of_book,_valid_orderbook,_net_pct,_net_profit_quote,ArbitrageOpportunity,execute_opportunity,execute_fiat_paper_opportunity,
                         _level_price_qty,_buy_for_quote,_sell_base,
-                        _nobitex_rial_book_to_toman,_book_levels,_wallex_book_with_single_fallback,_timestamp_epoch,_timestamp_age_seconds,_book_diagnostic,_wallex_stats_consistent)
+                        _nobitex_rial_book_to_toman,_book_levels,_wallex_book_with_single_fallback,_timestamp_epoch,_timestamp_age_seconds,_book_diagnostic,_wallex_stats_consistent,scan_opportunities)
 
 class ScannerTests(unittest.TestCase):
     def test_timestamp_parser_accepts_milliseconds_and_iso8601(self):
@@ -310,6 +310,41 @@ class ScannerTests(unittest.TestCase):
         self.assertIn("PAPER ONLY",message)
         self.assertIn("BALANCE_STATUS_UNKNOWN",message)
         self.assertIn("نامشخص=1",message)
+
+    def test_scanner_reports_profitable_but_below_threshold_near_miss(self):
+        class FakeExchange:
+            def __init__(self, book):
+                self.book = book
+            def get_market_constraints(self, symbol):
+                return {"min_notional": 1.0, "min_qty": 0.0,
+                        "stats_bid": None, "stats_ask": None}
+            def get_depth(self, symbol):
+                return self.book
+
+        wallex = FakeExchange({
+            "bids": [["99", "2"]],
+            "asks": [["100", "2"]],
+        })
+        nobitex = FakeExchange({
+            "bids": [["102", "2"]],
+            "asks": [["103", "2"]],
+        })
+        diagnostics = []
+        opportunities = scan_opportunities(
+            wallex, nobitex, ["TESTUSDT"], quote_amount=10.0,
+            diagnostics=diagnostics,
+        )
+        self.assertEqual(opportunities, [])
+        near_misses = [
+            row for row in diagnostics
+            if row.get("buy_exchange") == "wallex"
+            and row.get("sell_exchange") == "nobitex"
+        ]
+        self.assertEqual(len(near_misses), 1)
+        self.assertGreater(near_misses[0]["estimated_net_pct"], 0)
+        self.assertLess(near_misses[0]["estimated_net_pct"],
+                        near_misses[0]["required_net_pct"])
+        self.assertIn("کمتر از حداقل", near_misses[0]["reason"])
 
     def test_live_fails_closed(self):
         opp=ArbitrageOpportunity("BTCIRT","wallex","nobitex",100,110,1.0)
