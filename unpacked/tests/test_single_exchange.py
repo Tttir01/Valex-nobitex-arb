@@ -1,6 +1,9 @@
 import unittest
 
+from types import SimpleNamespace
+
 from live.single_exchange import find_toman_triangles, _split_market, _convert
+from live.single_exchange_scan import _stale_triangle_report_lines, _split_report_message
 
 
 class SingleExchangeTriangleTests(unittest.TestCase):
@@ -178,6 +181,43 @@ class SingleExchangeTriangleTests(unittest.TestCase):
         self.assertIsNone(_convert(100, "TMN", "USD", "USDTMN", book, 0, 0, float("nan")))
         self.assertIsNone(_convert(100, "TMN", "USD", "USDTMN", book, 1, 0, 0))
 
+
+
+    def test_stale_triangle_diagnostics_include_profit_and_rejection_reason(self):
+        triangle = SimpleNamespace(
+            path=("TMN", "USDT", "BTC", "TMN"),
+            markets=("USDTTMN", "BTCUSDT", "BTCTMN"),
+            net_profit_toman=8965.68,
+            net_profit_pct=2.5616,
+        )
+        lines = _stale_triangle_report_lines(
+            "wallex", [(triangle, "BTCUSDT:age_seconds=12286.4")]
+        )
+        self.assertEqual(len(lines), 1)
+        self.assertIn("WALLEX", lines[0])
+        self.assertIn("8966 تومان", lines[0])
+        self.assertIn("2.562٪", lines[0])
+        self.assertIn("BTCUSDT:age_seconds=12286.4", lines[0])
+        self.assertIn("غیرقابل معامله", lines[0])
+        self.assertIn("پیش از رد تازگی", lines[0])
+
+    def test_stale_triangle_report_keeps_every_rejection_across_parts(self):
+        triangles = [
+            (SimpleNamespace(
+                path=("TMN", "USDT", f"COIN{i}", "TMN"),
+                markets=("USDTTMN", f"COIN{i}USDT", f"COIN{i}TMN"),
+                net_profit_toman=9000 + i,
+                net_profit_pct=2.5 + i / 100,
+            ), f"COIN{i}USDT:age_seconds=500")
+            for i in range(120)
+        ]
+        lines = _stale_triangle_report_lines("wallex", triangles)
+        parts = _split_report_message("\\n".join(lines), limit=900)
+        self.assertGreater(len(parts), 1)
+        combined = "\\n".join(parts)
+        for i in range(120):
+            self.assertIn(f"COIN{i}USDT", combined)
+        self.assertIn("غیرقابل معامله", combined)
 
 if __name__ == "__main__":
     unittest.main()
