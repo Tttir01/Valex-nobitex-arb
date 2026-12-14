@@ -27,7 +27,7 @@ def triangle(markets):
 
 
 class WallexTriangleFreshnessTests(unittest.TestCase):
-    @patch("live.single_exchange_scan.scan_exchange_triangles")
+    @patch("live.single_exchange.find_toman_triangles")
     def test_scan_wrapper_accepts_expanded_result_limit(self, scan_mock):
         scan_mock.return_value = []
         scan_exchange_triangles("wallex", {}, 1000, max_results=5000)
