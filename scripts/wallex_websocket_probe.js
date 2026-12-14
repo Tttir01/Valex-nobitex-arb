@@ -5,7 +5,7 @@ const { io } = require("socket.io-client");
 
 const SYMBOL = (process.env.WALLEX_PROBE_SYMBOL || "USDTTMN").trim().toUpperCase();
 const WAIT_MS = Math.max(5000, Math.min(20000, Number(process.env.WALLEX_PROBE_WAIT_MS || 15000)));
-const channels = ["buyDepth", "sellDepth", "marketCap"].map((suffix) => `${SYMBOL}@${suffix}`);
+const channels = ["buyDepth", "sellDepth", "marketCap"].map((suffix) => `${SYMBOL}@${suffix}`);\nconsole.log(JSON.stringify({ event: "probe_start", symbol: SYMBOL, wait_ms: WAIT_MS, channels, mode: "public_read_only" }));
 const received = new Map(channels.map((channel) => [channel, null]));
 let finished = false;
 let timer;
