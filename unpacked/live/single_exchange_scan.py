@@ -150,19 +150,24 @@ def run(amount_toman: float) -> list:
                 # The bulk depth endpoint has no exchange timestamp. Validate
                 # each leg of every candidate triangle against recent public
                 # trade timestamps before it can appear as an opportunity.
+                # Enumerate a broad set of profit-qualified triangles first.
+                # Only those candidates need the per-symbol recent-trade check;
+                # this avoids dozens of REST calls for obviously unprofitable paths.
                 candidates = scan_exchange_triangles(
-                    name, books, capital_toman, min_profit_pct=-100.0,
-                    fee_buy=fee_buy, fee_sell=fee_sell
+                    name, books, capital_toman, min_profit_pct=MIN_PROFIT_PCT,
+                    fee_buy=fee_buy, fee_sell=fee_sell, max_results=5000
                 )
                 fresh_candidates, stale_candidates = _filter_fresh_wallex_triangles(
                     candidates, client
                 )
-                found = [item for item in fresh_candidates
-                         if item.net_profit_pct >= MIN_PROFIT_PCT][:15]
+                found = fresh_candidates[:15]
                 if not found:
-                    near_misses[name] = [item for item in fresh_candidates
-                                         if item.net_profit_pct < MIN_PROFIT_PCT][:3]
-                log.info("WALLEX TRIANGLE FRESHNESS | candidates=%d fresh=%d stale=%d max_age_seconds=%d",
+                    # Near-misses are diagnostics only, never surfaced as opportunities.
+                    near_misses[name] = scan_exchange_triangles(
+                        name, books, capital_toman, min_profit_pct=-100.0,
+                        fee_buy=fee_buy, fee_sell=fee_sell, max_results=3
+                    )
+                log.info("WALLEX TRIANGLE FRESHNESS | profit_candidates=%d fresh=%d stale=%d max_age_seconds=%d",
                          len(candidates), len(fresh_candidates), len(stale_candidates),
                          WALLEX_MAX_TRADE_AGE_SECONDS)
             else:
