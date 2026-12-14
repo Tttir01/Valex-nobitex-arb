@@ -64,6 +64,29 @@ def _filter_fresh_wallex_triangles(candidates, wallex, max_age_seconds=WALLEX_MA
     return accepted, rejected
 
 
+def _scan_fresh_wallex_triangles(name, books, capital_toman, fee_buy, fee_sell,
+                                 client, target_count=15, initial_limit=5000):
+    """Scan ranked profit candidates in expanding windows until fresh results are complete."""
+    candidate_limit = initial_limit
+    previous_count = 0
+    fresh_candidates = []
+    stale_count = 0
+    while True:
+        candidates = scan_exchange_triangles(
+            name, books, capital_toman, min_profit_pct=MIN_PROFIT_PCT,
+            fee_buy=fee_buy, fee_sell=fee_sell, max_results=candidate_limit
+        )
+        new_candidates = candidates[previous_count:]
+        fresh_batch, stale_batch = _filter_fresh_wallex_triangles(new_candidates, client)
+        fresh_candidates.extend(fresh_batch)
+        stale_count += len(stale_batch)
+        if len(fresh_candidates) >= target_count or len(candidates) < candidate_limit:
+            break
+        previous_count = len(candidates)
+        candidate_limit *= 2
+    return fresh_candidates[:target_count], len(candidates), stale_count
+
+
 def _fresh_nobitex(book: dict, now: float) -> bool:
     """Accept Nobitex Unix seconds/milliseconds or ISO-8601 timestamps."""
     from datetime import datetime, timezone
@@ -159,31 +182,11 @@ def run(amount_toman: float) -> list:
                 # Enumerate a broad set of profit-qualified triangles first.
                 # Only those candidates need the per-symbol recent-trade check;
                 # this avoids dozens of REST calls for obviously unprofitable paths.
-                # Expand the ranked candidate window until we have 15 fresh
-                # opportunities or the complete profitable candidate set. This
-                # prevents stale high-ranked paths from hiding fresh paths beyond
-                # an arbitrary first-page limit.
-                candidate_limit = 5000
-                previous_count = 0
-                fresh_candidates = []
-                stale_count = 0
-                while True:
-                    candidates = scan_exchange_triangles(
-                        name, books, capital_toman, min_profit_pct=MIN_PROFIT_PCT,
-                        fee_buy=fee_buy, fee_sell=fee_sell,
-                        max_results=candidate_limit
-                    )
-                    new_candidates = candidates[previous_count:]
-                    fresh_batch, stale_batch = _filter_fresh_wallex_triangles(
-                        new_candidates, client
-                    )
-                    fresh_candidates.extend(fresh_batch)
-                    stale_count += len(stale_batch)
-                    if len(fresh_candidates) >= 15 or len(candidates) < candidate_limit:
-                        break
-                    previous_count = len(candidates)
-                    candidate_limit *= 2
-                found = fresh_candidates[:15]
+                # Expand the ranked window so stale high-ranked paths cannot
+                # hide fresh opportunities beyond an arbitrary first-page limit.
+                found, candidate_count, stale_count = _scan_fresh_wallex_triangles(
+                    name, books, capital_toman, fee_buy, fee_sell, client
+                )
                 if not found:
                     # Near-misses are diagnostics only, never surfaced as opportunities.
                     near_misses[name] = scan_exchange_triangles(
@@ -191,7 +194,7 @@ def run(amount_toman: float) -> list:
                         fee_buy=fee_buy, fee_sell=fee_sell, max_results=3
                     )
                 log.info("WALLEX TRIANGLE FRESHNESS | profit_candidates=%d fresh=%d stale=%d max_age_seconds=%d",
-                         len(candidates), len(fresh_candidates), stale_count,
+                         candidate_count, len(found), stale_count,
                          WALLEX_MAX_TRADE_AGE_SECONDS)
             else:
                 found = scan_exchange_triangles(name, books, capital_toman, MIN_PROFIT_PCT,
