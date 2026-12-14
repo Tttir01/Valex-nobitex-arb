@@ -76,6 +76,7 @@ def _scan_fresh_wallex_triangles(name, books, capital_toman, fee_buy, fee_sell,
     previous_count = 0
     fresh_candidates = []
     stale_count = 0
+    stale_candidates = []
     while True:
         candidates = scan_exchange_triangles(
             name, books, capital_toman, min_profit_pct=MIN_PROFIT_PCT,
@@ -85,6 +86,7 @@ def _scan_fresh_wallex_triangles(name, books, capital_toman, fee_buy, fee_sell,
         fresh_batch, stale_batch = _filter_fresh_wallex_triangles(new_candidates, client)
         fresh_candidates.extend(fresh_batch)
         stale_count += len(stale_batch)
+        stale_candidates.extend(stale_batch)
         if len(fresh_candidates) >= target_count or len(candidates) < candidate_limit:
             break
         if candidate_limit >= max_limit:
@@ -95,7 +97,42 @@ def _scan_fresh_wallex_triangles(name, books, capital_toman, fee_buy, fee_sell,
             break
         previous_count = len(candidates)
         candidate_limit = min(candidate_limit * 2, max_limit)
-    return fresh_candidates[:target_count], len(candidates), stale_count
+    return fresh_candidates[:target_count], len(candidates), stale_count, stale_candidates
+
+
+def _stale_triangle_report_lines(venue: str, rejected) -> list[str]:
+    """Format freshness-rejected profit candidates as diagnostics, never opportunities."""
+    lines = []
+    for item, reason in rejected:
+        lines.append(
+            f"- {venue.upper()} | {' → '.join(item.path)} | "
+            f"{' / '.join(item.markets)} | سود خالص تخمینی پیش از رد تازگی: "
+            f"{item.net_profit_toman:,.0f} تومان ({item.net_profit_pct:.3f}٪) | علت رد: {reason} | غیرقابل معامله"
+        )
+    return lines
+
+
+def _split_report_message(message: str, limit: int = 3800) -> list[str]:
+    """Split long Telegram reports at line boundaries without dropping diagnostics."""
+    if len(message) <= limit:
+        return [message]
+    chunks = []
+    current = ""
+    for line in message.splitlines():
+        candidate = line if not current else current + chr(10) + line
+        if len(candidate) <= limit:
+            current = candidate
+            continue
+        if current:
+            chunks.append(current)
+            current = ""
+        while len(line) > limit:
+            chunks.append(line[:limit])
+            line = line[limit:]
+        current = line
+    if current:
+        chunks.append(current)
+    return chunks
 
 
 def _fresh_nobitex(book: dict, now: float) -> bool:
@@ -127,6 +164,7 @@ def run(amount_toman: float) -> list:
     scan_errors = []
     fresh_counts = {}
     near_misses = {}
+    stale_triangles = {}
     paper_results = []
     for name, client, account in (
         ("wallex", WallexClient(), WallexAccount()),
@@ -223,7 +261,7 @@ def run(amount_toman: float) -> list:
                 # this avoids dozens of REST calls for obviously unprofitable paths.
                 # Expand the ranked window so stale high-ranked paths cannot
                 # hide fresh opportunities beyond an arbitrary first-page limit.
-                found, candidate_count, stale_count = _scan_fresh_wallex_triangles(
+                found, candidate_count, stale_count, rejected_freshness = _scan_fresh_wallex_triangles(
                     name, books, capital_toman, fee_buy, fee_sell, client
                 )
                 if not found:
@@ -232,6 +270,7 @@ def run(amount_toman: float) -> list:
                         name, books, capital_toman, min_profit_pct=-100.0,
                         fee_buy=fee_buy, fee_sell=fee_sell, max_results=3
                     )
+                stale_triangles[name] = rejected_freshness
                 log.info("WALLEX TRIANGLE FRESHNESS | profit_candidates=%d fresh=%d stale=%d max_age_seconds=%d",
                          candidate_count, len(found), stale_count,
                          WALLEX_MAX_TRADE_AGE_SECONDS)
@@ -318,6 +357,15 @@ def run(amount_toman: float) -> list:
         message.append("در دفترهای سفارش دریافت‌شده و معتبرِ بررسی‌شده، چرخه سه‌مرحله‌ای تومانیِ واجد شرایط پیدا نشد.")
     if scan_errors:
         message.append("هشدار اعتبار داده: " + "؛ ".join(scan_errors))
+    if stale_triangles:
+        for venue in ("wallex", "nobitex"):
+            rejected = stale_triangles.get(venue, [])
+            if rejected:
+                message.append(
+                    f"⛔ چرخه‌های دارای سود محاسباتی که به‌علت تازگی معامله رد شدند ({venue.upper()})؛ "
+                    "این موارد فرصت قابل معامله نیستند:"
+                )
+                message.extend(_stale_triangle_report_lines(venue, rejected))
     if not reports and near_misses:
         message.append("🔎 بهترین چرخه‌های محاسبه‌شده زیر آستانه سود (صرفاً تشخیصی؛ غیرقابل معامله):")
         for venue in ("wallex", "nobitex"):
@@ -341,14 +389,20 @@ def run(amount_toman: float) -> list:
         message.append("تمام ارقام صرفاً برآورد نظری‌اند؛ موجودی حساب و امکان اجرای سه سفارش تأیید نشده است.")
     # Avoid sending an empty/no-error heartbeat every five minutes.
     # Notify Telegram only for qualified opportunities or actionable scan errors.
-    if reports or scan_errors:
+    if reports or scan_errors or any(stale_triangles.values()):
         try:
-            send_message("\n".join(message))
-            log.info("SINGLE-EXCHANGE TELEGRAM REPORT SENT")
+            parts = _split_report_message("\\n".join(message))
+            for part_index, part in enumerate(parts, 1):
+                if len(parts) > 1:
+                    part = f"📄 بخش {part_index} از {len(parts)}\\n" + part
+                send_message(part)
+            log.info("SINGLE-EXCHANGE TELEGRAM REPORT SENT | parts=%d stale_triangles=%d",
+                     len(parts), sum(len(rows) for rows in stale_triangles.values()))
         except Exception as exc:
             log.warning("SINGLE-EXCHANGE TELEGRAM REPORT FAILED: %s", type(exc).__name__)
     else:
         log.info("SINGLE-EXCHANGE TELEGRAM REPORT SKIPPED | reason=no_opportunity_no_errors")
+
     return reports
 
 
