@@ -41,6 +41,47 @@ jobs:
           head -n 8 /tmp/rest_headers.txt
           head -c 350 /tmp/rest_body.json
           echo
+          echo "=== REST bulk depth endpoint headers ==="
+          curl -sS -D /tmp/depth_headers.txt --max-time 15 "https://api.wallex.ir/v2/depth/all" -o /tmp/depth_body.json
+          echo "Depth curl exit: $?"
+          grep -iE '^(HTTP/|date:|age:|cache-control:|etag:|last-modified:|server:|x-cache-status:|x-envoy-upstream-service-time:)' /tmp/depth_headers.txt || true
+          python - <<'PY'
+          import json
+          p="/tmp/depth_body.json"
+          try:
+              data=json.load(open(p))
+              result=data.get("result",{}) if isinstance(data,dict) else {}
+              book=result.get("USDTTMN") if isinstance(result,dict) else None
+              print(json.dumps({
+                  "success":data.get("success") if isinstance(data,dict) else None,
+                  "result_type":type(result).__name__,
+                  "markets_count":len(result) if isinstance(result,dict) else 0,
+                  "sample_market_keys":list(result)[:5] if isinstance(result,dict) else [],
+                  "usdttmn_book_keys":list(book)[:20] if isinstance(book,dict) else None,
+                  "usdttmn_bids_count":len(book.get("buy",book.get("bids",[]))) if isinstance(book,dict) else None,
+                  "usdttmn_asks_count":len(book.get("sell",book.get("asks",[]))) if isinstance(book,dict) else None
+              },ensure_ascii=False))
+          except Exception as e:
+              print("depth_json_error",type(e).__name__,str(e)[:160])
+          PY
+          echo "=== REST latest trades endpoint ==="
+          curl -sS -D /tmp/trades_headers.txt --max-time 12 "https://api.wallex.ir/v1/trades?symbol=USDTTMN" -o /tmp/trades_body.json
+          echo "Trades curl exit: $?"
+          grep -iE '^(HTTP/|date:|age:|cache-control:|etag:|last-modified:|server:|x-cache-status:|x-envoy-upstream-service-time:)' /tmp/trades_headers.txt || true
+          python - <<'PY'
+          import json
+          try:
+              data=json.load(open("/tmp/trades_body.json"))
+              result=data.get("result",{}) if isinstance(data,dict) else {}
+              trades=result.get("latestTrades",[]) if isinstance(result,dict) else []
+              print(json.dumps({
+                  "success":data.get("success") if isinstance(data,dict) else None,
+                  "latestTrades_count":len(trades) if isinstance(trades,list) else None,
+                  "sample":trades[:2] if isinstance(trades,list) else None
+              },ensure_ascii=False))
+          except Exception as e:
+              print("trades_json_error",type(e).__name__,str(e)[:160])
+          PY
           echo "=== Socket.IO v2 polling handshake (Engine.IO 3) ==="
           curl -sS -i --max-time 12 "https://api.wallex.ir/socket.io/?EIO=3&transport=polling&t=wallexprobe"
           echo
