@@ -277,12 +277,12 @@ def notify_opportunities(opportunities: Iterable[ArbitrageOpportunity], usdt_tom
             lines.append(f"{index}) {symbol}{route} — رد شد: {reason}{detail}{prices}")
         lines.append("⚠️ سودهای این بخش صرفاً محاسبه اولیه‌اند و به‌دلیل رد کنترل ایمنی، قابل معامله یا سود قطعی محسوب نمی‌شوند.")
 
-    message = "\\n".join(lines)
+    message = "\n".join(lines)
     try:
         parts = _split_telegram_message(message)
         for part_index, part in enumerate(parts, 1):
             if len(parts) > 1:
-                part = f"📄 بخش {part_index} از {len(parts)}\\n" + part
+                part = f"📄 بخش {part_index} از {len(parts)}\n" + part
             send_message(part)
     except Exception as exc:
         log.warning("Telegram scan report failed: %s", str(exc)[:180])
