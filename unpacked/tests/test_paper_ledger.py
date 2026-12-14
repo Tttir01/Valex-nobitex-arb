@@ -6,6 +6,15 @@ from pathlib import Path
 from live.paper_ledger import PaperLedger
 
 
+def _create_order_in_process(path, worker_id):
+    ledger = PaperLedger(path)
+    order = ledger.create_order(
+        client_order_id="multiprocess-client", symbol="BTCUSDT",
+        exchange="wallex", side="buy", quantity=2.0, limit_price=100.0)
+    return order.order_id
+
+
+
 class PaperLedgerTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -40,6 +49,18 @@ class PaperLedgerTests(unittest.TestCase):
         self.assertEqual(len({order.order_id for order in orders}), 1)
         self.assertEqual(len(self.ledger.list_orders()), 1)
         self.assertTrue(self.ledger.reconcile()["ok"])
+
+    def test_multiprocess_same_client_id_is_idempotent(self):
+        from concurrent.futures import ProcessPoolExecutor
+
+        with ProcessPoolExecutor(max_workers=6) as pool:
+            order_ids = list(pool.map(
+                _create_order_in_process, [str(self.path)] * 24, range(24)))
+
+        self.assertEqual(len(set(order_ids)), 1)
+        restored = PaperLedger(self.path)
+        self.assertEqual(len(restored.list_orders()), 1)
+        self.assertTrue(restored.reconcile()["ok"])
 
     def test_duplicate_client_id_with_changed_payload_is_rejected(self):
         self.order()
