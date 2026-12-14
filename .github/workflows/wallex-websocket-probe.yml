@@ -6,6 +6,8 @@ on:
       - fix/wallex-triangle-freshness-paper
     paths:
       - "scripts/wallex_websocket_probe.js"
+      - "unpacked/live/exchanges.py"
+      - "unpacked/live/single_exchange_scan.py"
       - ".github/workflows/wallex-websocket-probe.yml"
   workflow_dispatch:
 
@@ -31,6 +33,8 @@ jobs:
           node-version: "20"
       - name: Install documented Socket.IO client
         run: npm install --no-save --no-package-lock socket.io-client@2.5.0
+      - name: Compile Python scanner modules
+        run: python -m py_compile unpacked/live/exchanges.py unpacked/live/single_exchange_scan.py
       - name: Diagnose public REST and Socket.IO polling handshake
         shell: bash
         run: |
