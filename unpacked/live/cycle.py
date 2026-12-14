@@ -393,6 +393,24 @@ def scan_opportunities(wallex:WallexClient,nobitex:NobitexClient,
                      spent*max(0.0,FEE_BUY)+proceeds*max(0.0,FEE_SELL),
                      (spent+proceeds)*max(0.0,SLIPPAGE_BPS)/10000.0,
                      spent*max(0.0,TRANSFER_COST),net,net_quote,MIN_PROFIT_PCT)
+            if net < MIN_PROFIT_PCT:
+                # Preserve the best rejected spreads for diagnosis and Telegram reporting.
+                # These are near-misses only; they never enter the execution queue.
+                if diagnostics is not None:
+                    diagnostics.append({
+                        "symbol": symbol,
+                        "reason": "سود خالص پس از کارمزد و لغزش کمتر از حداقل تعیین‌شده است",
+                        "estimated_net_pct": net,
+                        "estimated_net_quote": net_quote,
+                        "quote_currency": quote_currency,
+                        "buy_exchange": buy_ex,
+                        "sell_exchange": sell_ex,
+                        "buy_price": buy_avg,
+                        "sell_price": sell_avg,
+                        "quote_amount": spent,
+                        "required_net_pct": MIN_PROFIT_PCT,
+                    })
+                continue
             if net>=MIN_PROFIT_PCT:
                 log.info(
                     "MINIMUM ORDER PASSED %s | requested=%.4f %s "
