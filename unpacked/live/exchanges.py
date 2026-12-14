@@ -282,7 +282,10 @@ class WallexClient:
         })
         with urlopen(req, timeout=HTTP_TIMEOUT) as resp:
             received_at = time.time()
-            headers = resp.headers
+            headers = getattr(resp, "headers", None)
+            if headers is None:
+                info = getattr(resp, "info", None)
+                headers = info() if callable(info) else {}
             payload = json.loads(resp.read())
 
         date_raw = headers.get("Date")
