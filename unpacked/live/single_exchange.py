@@ -96,6 +96,7 @@ def _normalize_asset(asset: str) -> str:
 def _convert(amount: float, source: str, target: str, market: str, book: dict,
              fee_buy: float, fee_sell: float, slippage_bps: float,
              fee_schedule: dict[str, tuple[float, float]] | None = None) -> float | None:
+    """Convert through one book, optionally selecting taker fees by quote asset."""
     try:
         amount, fee_buy, fee_sell, slippage_bps = map(
             float, (amount, fee_buy, fee_sell, slippage_bps)
