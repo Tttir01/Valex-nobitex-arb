@@ -88,6 +88,7 @@ class RiskManager:
         try:
             daily_pnl = float(raw.get("daily_pnl", 0.0))
             trade_count = raw.get("trade_count", 0)
+            active_orders = raw.get("active_orders", 0)
             last_trade_ts = float(raw.get("last_trade_ts", 0.0))
             stopped = raw.get("stopped", False)
             stop_reason = raw.get("stop_reason", "")
@@ -96,13 +97,15 @@ class RiskManager:
         if (not __import__("math").isfinite(daily_pnl)
                 or not __import__("math").isfinite(last_trade_ts) or last_trade_ts < 0
                 or isinstance(trade_count, bool) or not isinstance(trade_count, int)
-                or trade_count < 0 or not isinstance(stopped, bool)
+                or trade_count < 0 or isinstance(active_orders, bool)
+                or not isinstance(active_orders, int) or active_orders < 0
+                or not isinstance(stopped, bool)
                 or not isinstance(stop_reason, str)
                 or last_trade_ts > time.time() + 60):
             raise ValueError("Invalid persisted risk state")
         self.state = RiskState(
             daily_pnl=daily_pnl, trade_count=trade_count,
-            last_trade_ts=last_trade_ts, active_orders=0,
+            last_trade_ts=last_trade_ts, active_orders=active_orders,
             stopped=stopped, stop_reason=stop_reason, day=today,
         )
 
@@ -111,6 +114,7 @@ class RiskManager:
         payload = {
             "mode": "paper-risk", "day": self.state.day or _utc_day(),
             "daily_pnl": self.state.daily_pnl, "trade_count": self.state.trade_count,
+            "active_orders": self.state.active_orders,
             "last_trade_ts": self.state.last_trade_ts,
             "stopped": self.state.stopped, "stop_reason": self.state.stop_reason,
         }
@@ -145,6 +149,10 @@ class RiskManager:
     def on_trade_opened(self):
         with _process_lock(self.path):
             self._load()
+            if self.state.stopped:
+                raise RuntimeError(f"risk stop active: {self.state.stop_reason}")
+            if self.state.active_orders >= self.max_concurrent:
+                raise RuntimeError(f"max concurrent orders ({self.max_concurrent}) reached")
             self.state.active_orders += 1
             self.state.last_trade_ts = time.time()
             self._save()
