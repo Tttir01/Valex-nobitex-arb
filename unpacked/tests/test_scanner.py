@@ -391,7 +391,7 @@ class ScannerTests(unittest.TestCase):
                         )
         message = send.call_args.args[0]
         self.assertLessEqual(len(message), 3900)
-        self.assertIn("… ادامه فهرست", message)
+        self.assertIn("رد شد:", message)
         self.assertNotIn("x" * 301, message)
 
     def test_scanner_reports_profitable_but_below_threshold_near_miss(self):
