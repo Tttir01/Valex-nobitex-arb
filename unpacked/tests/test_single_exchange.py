@@ -52,6 +52,25 @@ class SingleExchangeTriangleTests(unittest.TestCase):
         self.assertAlmostEqual(found[0].final_toman, 1082.2614020420797)
         self.assertAlmostEqual(found[0].net_profit_pct, 8.226140204207976)
 
+    def test_out_of_range_market_specific_fee_rates_fail_closed(self):
+        book = {"bids": [["99", "1000"]], "asks": [["100", "1000"]]}
+        invalid_rates = [
+            (-0.001, 0.0025),
+            (0.0025, -0.001),
+            (1.0, 0.0025),
+            (0.0025, 1.0),
+            (float("inf"), 0.0025),
+            (0.0025, float("-inf")),
+        ]
+        for rates in invalid_rates:
+            with self.subTest(rates=rates):
+                result = _convert(
+                    100, "TMN", "USDT", "USDTTMN", book,
+                    0.0025, 0.0025, 0,
+                    fee_schedule={"TMN": rates},
+                )
+                self.assertIsNone(result)
+
     def test_non_finite_market_specific_fee_schedule_fails_closed(self):
         book = {"bids": [["99", "1000"]], "asks": [["100", "1000"]]}
         result = _convert(
