@@ -1,8 +1,15 @@
 """Persistence and daily-loss stop tests; no network calls."""
+import multiprocessing
 import tempfile
 import unittest
 from pathlib import Path
 from live.risk import RiskManager
+
+
+def _record_losses(path, count):
+    manager = RiskManager(max_daily_loss=1000, cooldown_s=0, state_path=path)
+    for _ in range(count):
+        manager.on_trade_closed(-0.25)
 
 
 class PersistentRiskTests(unittest.TestCase):
@@ -41,6 +48,20 @@ class PersistentRiskTests(unittest.TestCase):
             self.assertEqual(second.state.daily_pnl, 0)
             self.assertEqual(second.state.trade_count, 0)
             self.assertFalse(second.state.stopped)
+
+    def test_daily_pnl_updates_are_serialized_across_processes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = str(Path(tmp) / "risk.json")
+            ctx = multiprocessing.get_context("spawn")
+            workers = [ctx.Process(target=_record_losses, args=(path, 5)) for _ in range(4)]
+            for worker in workers:
+                worker.start()
+            for worker in workers:
+                worker.join(20)
+                self.assertEqual(worker.exitcode, 0)
+            final = RiskManager(max_daily_loss=1000, cooldown_s=0, state_path=path)
+            self.assertAlmostEqual(final.state.daily_pnl, -5.0)
+            self.assertEqual(final.state.trade_count, 20)
 
 
 if __name__ == "__main__":
