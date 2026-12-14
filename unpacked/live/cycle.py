@@ -604,6 +604,19 @@ def execute_opportunity(opp:ArbitrageOpportunity,live:bool=False,
                         execution_id:str|None=None)->dict:
     """Run one complete paper pair under a cross-process risk execution lock."""
     risk = risk or RiskManager()
+    # Keep lightweight injected risk doubles used by integrations/tests compatible.
+    if not hasattr(risk, "execution_guard"):
+        allowed, reason = risk.can_trade()
+        if not allowed:
+            return {"executed": False, "error": reason}
+        result = _execute_opportunity_locked(
+            opp, live=live, risk=risk, amount_usdt=amount_usdt,
+            execution_id=execution_id,
+        )
+        if result.get("executed") and not result.get("duplicate"):
+            risk.on_trade_opened()
+            risk.on_trade_closed(result["paper_pnl_quote"])
+        return result
     with risk.execution_guard() as (allowed, reason):
         if not allowed:
             return {"executed": False, "error": reason}
