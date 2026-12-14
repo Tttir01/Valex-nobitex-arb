@@ -285,7 +285,11 @@ class WallexClient:
         return books
 
     def get_latest_trade_timestamp(self, symbol: str) -> float:
-        """Return the newest public trade timestamp for a symbol as Unix seconds."""
+        """Return newest symbol-filtered public trade time as Unix seconds.
+
+        Wallex may omit the symbol field from individual latestTrades records;
+        when present, the field is checked against the requested market.
+        """
         from datetime import datetime, timezone
         query = urlencode({"symbol": symbol})
         url = f"{self.base}/v1/trades?{query}"
