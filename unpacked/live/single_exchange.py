@@ -197,7 +197,8 @@ def find_toman_triangles(exchange: str, books: dict[str, dict], start_toman: flo
 def scan_exchange_triangles(exchange: str, books: dict[str, dict], start_toman: float,
                             min_profit_pct: float = MIN_PROFIT_PCT,
                             fee_buy: float = FEE_BUY, fee_sell: float = FEE_SELL,
-                            slippage_bps: float = SLIPPAGE_BPS) -> list[Triangle]:
+                            slippage_bps: float = SLIPPAGE_BPS,
+                            max_results: int = 50) -> list[Triangle]:
     """Normalize Nobitex Rial-denominated Toman books, then scan one venue."""
     normalized = books
     if exchange.lower() == "nobitex":
@@ -209,5 +210,5 @@ def scan_exchange_triangles(exchange: str, books: dict[str, dict], start_toman: 
     return find_toman_triangles(
         exchange, normalized, start_toman,
         fee_buy=fee_buy, fee_sell=fee_sell, slippage_bps=slippage_bps,
-        min_profit_pct=min_profit_pct,
+        min_profit_pct=min_profit_pct, max_results=max_results,
     )
