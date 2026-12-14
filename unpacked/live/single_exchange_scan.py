@@ -391,10 +391,10 @@ def run(amount_toman: float) -> list:
     # Notify Telegram only for qualified opportunities or actionable scan errors.
     if reports or scan_errors or any(stale_triangles.values()):
         try:
-            parts = _split_report_message("\\n".join(message))
+            parts = _split_report_message("\n".join(message))
             for part_index, part in enumerate(parts, 1):
                 if len(parts) > 1:
-                    part = f"📄 بخش {part_index} از {len(parts)}\\n" + part
+                    part = f"📄 بخش {part_index} از {len(parts)}\n" + part
                 send_message(part)
             log.info("SINGLE-EXCHANGE TELEGRAM REPORT SENT | parts=%d stale_triangles=%d",
                      len(parts), sum(len(rows) for rows in stale_triangles.values()))
