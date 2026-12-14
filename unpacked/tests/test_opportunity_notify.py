@@ -144,5 +144,53 @@ class OpportunityNotifyTests(unittest.TestCase):
             self.assertIn("14,700 تومان", message)
             self.assertIn("قابل معامله یا سود قطعی محسوب نمی‌شوند", message)
 
+
+    def test_unavailable_trade_timestamp_is_explicitly_reported(self):
+        diagnostic = [{
+            "symbol": "NOAGEUSDT",
+            "reason": "زمان آخرین معامله والکس قابل تأیید نیست",
+            "estimated_net_pct": 3.1,
+            "estimated_net_quote": 0.31,
+            "quote_currency": "USDT",
+            "freshness_status": "unavailable",
+        }]
+        with tempfile.TemporaryDirectory() as tmp:
+            with patch.dict("os.environ", {
+                "TELEGRAM_BOT_TOKEN": "test-token",
+                "TELEGRAM_CHAT_ID": "test-chat",
+                "TELEGRAM_ALERT_STATE": str(Path(tmp) / "history.json"),
+            }), patch("live.opportunity_notify.send_message") as send:
+                notify_opportunities([], rejected_diagnostics=diagnostic)
+        message = send.call_args.args[0]
+        self.assertIn("NOAGEUSDT", message)
+        self.assertIn("زمان آخرین معامله والکس قابل تأیید نیست", message)
+        self.assertIn("عمر آخرین معامله: نامشخص (timestamp دریافت نشد)", message)
+        self.assertIn("0.310000 USDT", message)
+
+    def test_all_safety_rejections_are_sent_across_multiple_telegram_parts(self):
+        diagnostics = [{
+            "symbol": f"STALE{i:03d}USDT",
+            "reason": "فعالیت معاملاتی والکس قدیمی است",
+            "age_seconds": 600 + i,
+            "estimated_net_pct": 3.0,
+            "estimated_net_quote": 0.3,
+            "quote_currency": "USDT",
+            "buy_exchange": "wallex",
+            "sell_exchange": "nobitex",
+        } for i in range(35)]
+        with tempfile.TemporaryDirectory() as tmp:
+            with patch.dict("os.environ", {
+                "TELEGRAM_BOT_TOKEN": "test-token",
+                "TELEGRAM_CHAT_ID": "test-chat",
+                "TELEGRAM_ALERT_STATE": str(Path(tmp) / "history.json"),
+            }), patch("live.opportunity_notify.send_message") as send:
+                notify_opportunities([], rejected_diagnostics=diagnostics)
+        self.assertGreater(send.call_count, 1)
+        combined = "\\n".join(call.args[0] for call in send.call_args_list)
+        for i in range(35):
+            self.assertIn(f"STALE{i:03d}USDT", combined)
+        self.assertIn("عمر آخرین معامله:", combined)
+        self.assertNotIn("مورد ردشده دیگر ثبت شد", combined)
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
