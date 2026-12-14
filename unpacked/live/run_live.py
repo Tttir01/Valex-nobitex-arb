@@ -20,7 +20,7 @@ from live.exchange_order_store_postgres import PostgresExchangeOrderStore
 from config import (
     SCAN_INTERVAL, DEFAULT_SYMBOLS, TRADE_AMOUNT_USDT, TRADE_AMOUNT_TOMAN,
     MAX_DAILY_LOSS, MAX_CONCURRENT_ORDERS, COOLDOWN_SECONDS,
-    STOP_ON_LOSS, PUBLIC_SCAN_ONLY,
+    STOP_ON_LOSS, PUBLIC_SCAN_ONLY, PAPER_MODE, ENABLE_LIVE_TRADING,
 )
 
 logging.basicConfig(
@@ -30,6 +30,13 @@ logging.basicConfig(
 )
 log = logging.getLogger("live.run")
 _running = True
+
+
+def _paper_virtual_inventory_enabled() -> bool:
+    """Allow synthetic inventory only inside an explicitly safe paper-only run."""
+    configured = os.getenv("PAPER_VIRTUAL_INVENTORY", "false").strip().lower()
+    requested = configured in ("1", "true", "yes", "on")
+    return requested and PAPER_MODE and not ENABLE_LIVE_TRADING
 
 
 def _initialize_paper_artifacts(risk: RiskManager) -> None:
@@ -285,9 +292,17 @@ def main():
                     log.warning("THEORETICAL ONLY %s: account API unavailable; no paper ledger entry",
                                 opportunity.symbol)
                     continue
-                eligible, balance_reason = check_opportunity_balance(
-                    opportunity, wallex_balances, nobitex_wallets, amount
-                )
+                if _paper_virtual_inventory_enabled():
+                    eligible = True
+                    balance_reason = (
+                        "VIRTUAL INVENTORY: synthetic quote funds on buy venue and "
+                        "synthetic pre-funded base asset on sell venue; paper ledger only"
+                    )
+                    log.info("VIRTUAL INVENTORY PAPER-ONLY GATE ENABLED | %s", opportunity.symbol)
+                else:
+                    eligible, balance_reason = check_opportunity_balance(
+                        opportunity, wallex_balances, nobitex_wallets, amount
+                    )
                 balance_results[balance_key] = (eligible, balance_reason)
                 if not eligible:
                     theoretical_count += 1
@@ -339,7 +354,7 @@ def main():
                 "minimum_blocked=%d minimum_unknown=%d orderbooks_attempted=%d "
                 "orderbooks_received=%d invalid_orderbooks=%d stale_nobitex=%d "
                 "depth_ineligible=%d below_min_profit=%d stale_wallex=%d "
-                "balance_ready=%d theoretical=%d paper_attempts=%d paper_executed=%d paper_cap=%d",
+                "balance_ready=%d theoretical=%d paper_attempts=%d paper_executed=%d paper_cap=%d virtual_inventory=%s",
                 scan_stats.get("symbols_requested", len(symbols)), checked_count,
                 scan_stats.get("minimum_blocked", 0), scan_stats.get("minimum_unknown", 0),
                 scan_stats.get("orderbooks_attempted", 0), scan_stats.get("orderbooks_received", 0),
@@ -347,6 +362,7 @@ def main():
                 scan_stats.get("depth_ineligible", 0), scan_stats.get("below_min_profit", 0),
                 scan_stats.get("stale_wallex", 0), balance_ready_count, theoretical_count,
                 paper_attempt_count, paper_executed_count, max_paper_attempts,
+                _paper_virtual_inventory_enabled(),
             )
             try:
                 from live.opportunity_notify import notify_opportunities
