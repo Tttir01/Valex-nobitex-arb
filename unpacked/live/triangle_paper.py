@@ -12,6 +12,7 @@ import os
 import tempfile
 import time
 from datetime import datetime, timezone
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -101,6 +102,34 @@ def _atomic_json(path: Path, payload: dict[str, Any]) -> None:
             os.unlink(tmp)
 
 
+
+@contextmanager
+def _risk_state_lock(path: Path):
+    """Serialize the complete paper-risk read/check/update cycle across processes."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    lock_path = path.with_name(path.name + ".lock")
+    with lock_path.open("a+b") as lock_file:
+        if os.name == "nt":
+            import msvcrt
+            lock_file.seek(0, os.SEEK_END)
+            if lock_file.tell() == 0:
+                lock_file.write(b"\\0")
+                lock_file.flush()
+            lock_file.seek(0)
+            msvcrt.locking(lock_file.fileno(), msvcrt.LK_LOCK, 1)
+            try:
+                yield
+            finally:
+                lock_file.seek(0)
+                msvcrt.locking(lock_file.fileno(), msvcrt.LK_UNLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX)
+            try:
+                yield
+            finally:
+                fcntl.flock(lock_file.fileno(), fcntl.LOCK_UN)
+
 def simulate_triangle_paper(triangle: Any, books: dict[str, dict], *,
                             fee_buy: float = FEE_BUY, fee_sell: float = FEE_SELL,
                             slippage_bps: float = SLIPPAGE_BPS,
@@ -143,84 +172,87 @@ def simulate_triangle_paper(triangle: Any, books: dict[str, dict], *,
     duplicate = all(item in prior for item in client_ids)
 
     risk_path = Path(os.getenv("TRIANGLE_PAPER_RISK_STATE_PATH", "data/triangle-paper-risk.json"))
-    try:
-        risk = json.loads(risk_path.read_text(encoding="utf-8"))
-    except FileNotFoundError:
-        risk = None
-    if risk is not None:
-        if not isinstance(risk, dict) or risk.get("mode") != "triangle-paper-risk":
-            raise ValueError("invalid triangle paper risk state")
+    with _risk_state_lock(risk_path):
+        risk_path = Path(os.getenv("TRIANGLE_PAPER_RISK_STATE_PATH", "data/triangle-paper-risk.json"))
         try:
-            risk_day = datetime.strptime(risk["day"], "%Y-%m-%d").date()
-            daily = float(risk["daily_pnl_toman"])
-            trade_count = risk["trade_count"]
-            last = float(risk["last_trade_ts"])
-            recorded_ids = risk["recorded_execution_ids"]
-        except (KeyError, TypeError, ValueError, OverflowError) as exc:
-            raise ValueError("invalid triangle paper risk state") from exc
-        if (not math.isfinite(daily) or not math.isfinite(last) or last < 0
-                or isinstance(trade_count, bool) or not isinstance(trade_count, int)
-                or trade_count < 0 or not isinstance(recorded_ids, list)
-                or any(not isinstance(item, str) or not item for item in recorded_ids)
-                or len(recorded_ids) != len(set(recorded_ids))):
-            raise ValueError("invalid triangle paper risk state")
-        if last > time.time() + 60:
-            raise ValueError("invalid future triangle paper risk timestamp")
-        risk = {"mode": "triangle-paper-risk", "day": risk_day.isoformat(),
-                "daily_pnl_toman": daily, "trade_count": trade_count,
-                "last_trade_ts": last, "recorded_execution_ids": recorded_ids}
-    else:
-        risk = {"mode": "triangle-paper-risk", "day": "",
-                "daily_pnl_toman": 0.0, "trade_count": 0,
-                "last_trade_ts": 0.0, "recorded_execution_ids": []}
-
-    today = datetime.now(timezone.utc).date().isoformat()
-    if risk.get("day") != today:
-        risk = {"mode": "triangle-paper-risk", "day": today,
-                "daily_pnl_toman": 0.0, "trade_count": 0,
-                "last_trade_ts": 0.0, "recorded_execution_ids": []}
-    if not duplicate:
-        daily = risk["daily_pnl_toman"]
-        if daily <= -float(MAX_DAILY_LOSS_TOMAN):
-            return {"executed": False, "error": "TRIANGLE_PAPER_DAILY_LOSS_LIMIT"}
-        last = risk["last_trade_ts"]
-        remaining = float(COOLDOWN_SECONDS) - (time.time() - last)
-        if last and remaining > 0:
-            return {"executed": False, "error": f"TRIANGLE_PAPER_COOLDOWN:{int(remaining)}s"}
-
-    created = []
-    for i, leg in enumerate(legs):
-        order = ledger.create_order(
-            client_order_id=client_ids[i], symbol=leg["market"],
-            exchange=triangle.exchange, side=leg["side"],
-            quantity=leg["quantity"], limit_price=leg["price"],
-        )
-        if order.status in ("open", "partially_filled"):
-            ledger.apply_fill(order.order_id, order.quantity - order.filled_quantity, leg["price"])
-        created.append(ledger.get_order(order.order_id))
-    reconciliation = ledger.reconcile()
-    if not reconciliation["ok"] or any(order.status != "filled" for order in created):
-        return {"executed": False, "paper": True, "error": "TRIANGLE_PAPER_RECONCILIATION_FAILED",
-                "reconciliation": reconciliation}
-
-    pnl = amount - float(triangle.start_toman)
-    recorded = set(risk.get("recorded_execution_ids", []))
-    if tag not in recorded:
-        risk["daily_pnl_toman"] = float(risk.get("daily_pnl_toman", 0.0)) + pnl
-        risk["trade_count"] = int(risk.get("trade_count", 0)) + 1
-        risk["last_trade_ts"] = time.time()
-        recorded.add(tag)
-        risk["recorded_execution_ids"] = sorted(recorded)
-        _atomic_json(risk_path, risk)
-
-    return {
-        "executed": True, "paper": True, "duplicate": duplicate,
-        "exchange": triangle.exchange, "path": list(triangle.path),
-        "start_toman": float(triangle.start_toman), "final_toman": amount,
-        "paper_pnl_toman": pnl, "legs": legs,
-        "order_ids": [order.order_id for order in created],
-        "trade_count": int(risk.get("trade_count", 0)),
-        "daily_pnl_toman": float(risk.get("daily_pnl_toman", 0.0)),
-        "reconciliation": reconciliation,
-        "message": "THREE-LEG PAPER SIMULATION ONLY; indicative order-book VWAP fills; no exchange order sent.",
-    }
+            risk = json.loads(risk_path.read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            risk = None
+        if risk is not None:
+            if not isinstance(risk, dict) or risk.get("mode") != "triangle-paper-risk":
+                raise ValueError("invalid triangle paper risk state")
+            try:
+                risk_day = datetime.strptime(risk["day"], "%Y-%m-%d").date()
+                daily = float(risk["daily_pnl_toman"])
+                trade_count = risk["trade_count"]
+                last = float(risk["last_trade_ts"])
+                recorded_ids = risk["recorded_execution_ids"]
+            except (KeyError, TypeError, ValueError, OverflowError) as exc:
+                raise ValueError("invalid triangle paper risk state") from exc
+            if (not math.isfinite(daily) or not math.isfinite(last) or last < 0
+                    or isinstance(trade_count, bool) or not isinstance(trade_count, int)
+                    or trade_count < 0 or not isinstance(recorded_ids, list)
+                    or any(not isinstance(item, str) or not item for item in recorded_ids)
+                    or len(recorded_ids) != len(set(recorded_ids))):
+                raise ValueError("invalid triangle paper risk state")
+            if last > time.time() + 60:
+                raise ValueError("invalid future triangle paper risk timestamp")
+            risk = {"mode": "triangle-paper-risk", "day": risk_day.isoformat(),
+                    "daily_pnl_toman": daily, "trade_count": trade_count,
+                    "last_trade_ts": last, "recorded_execution_ids": recorded_ids}
+        else:
+            risk = {"mode": "triangle-paper-risk", "day": "",
+                    "daily_pnl_toman": 0.0, "trade_count": 0,
+                    "last_trade_ts": 0.0, "recorded_execution_ids": []}
+    
+        today = datetime.now(timezone.utc).date().isoformat()
+        if risk.get("day") != today:
+            risk = {"mode": "triangle-paper-risk", "day": today,
+                    "daily_pnl_toman": 0.0, "trade_count": 0,
+                    "last_trade_ts": 0.0, "recorded_execution_ids": []}
+        if not duplicate:
+            daily = risk["daily_pnl_toman"]
+            if daily <= -float(MAX_DAILY_LOSS_TOMAN):
+                return {"executed": False, "error": "TRIANGLE_PAPER_DAILY_LOSS_LIMIT"}
+            last = risk["last_trade_ts"]
+            remaining = float(COOLDOWN_SECONDS) - (time.time() - last)
+            if last and remaining > 0:
+                return {"executed": False, "error": f"TRIANGLE_PAPER_COOLDOWN:{int(remaining)}s"}
+    
+        created = []
+        for i, leg in enumerate(legs):
+            order = ledger.create_order(
+                client_order_id=client_ids[i], symbol=leg["market"],
+                exchange=triangle.exchange, side=leg["side"],
+                quantity=leg["quantity"], limit_price=leg["price"],
+            )
+            if order.status in ("open", "partially_filled"):
+                ledger.apply_fill(order.order_id, order.quantity - order.filled_quantity, leg["price"])
+            created.append(ledger.get_order(order.order_id))
+        reconciliation = ledger.reconcile()
+        if not reconciliation["ok"] or any(order.status != "filled" for order in created):
+            return {"executed": False, "paper": True, "error": "TRIANGLE_PAPER_RECONCILIATION_FAILED",
+                    "reconciliation": reconciliation}
+    
+        pnl = amount - float(triangle.start_toman)
+        recorded = set(risk.get("recorded_execution_ids", []))
+        if tag not in recorded:
+            risk["daily_pnl_toman"] = float(risk.get("daily_pnl_toman", 0.0)) + pnl
+            risk["trade_count"] = int(risk.get("trade_count", 0)) + 1
+            risk["last_trade_ts"] = time.time()
+            recorded.add(tag)
+            risk["recorded_execution_ids"] = sorted(recorded)
+            _atomic_json(risk_path, risk)
+    
+        return {
+            "executed": True, "paper": True, "duplicate": duplicate,
+            "exchange": triangle.exchange, "path": list(triangle.path),
+            "start_toman": float(triangle.start_toman), "final_toman": amount,
+            "paper_pnl_toman": pnl, "legs": legs,
+            "order_ids": [order.order_id for order in created],
+            "trade_count": int(risk.get("trade_count", 0)),
+            "daily_pnl_toman": float(risk.get("daily_pnl_toman", 0.0)),
+            "reconciliation": reconciliation,
+            "message": "THREE-LEG PAPER SIMULATION ONLY; indicative order-book VWAP fills; no exchange order sent.",
+        }
+    
