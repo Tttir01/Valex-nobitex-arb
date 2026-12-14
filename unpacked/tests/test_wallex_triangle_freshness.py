@@ -60,6 +60,29 @@ class WallexTriangleFreshnessTests(unittest.TestCase):
             [5000, 10000],
         )
 
+    @patch("live.single_exchange_scan._filter_fresh_wallex_triangles")
+    @patch("live.single_exchange_scan.scan_exchange_triangles")
+    def test_expansion_stops_at_hard_candidate_cap(self, scan_mock, freshness_mock):
+        candidates = [triangle((f"STALE{i}", "BTCUSDT", "BTCTMN")) for i in range(4)]
+        scan_mock.side_effect = [candidates[:2], candidates]
+        freshness_mock.side_effect = [
+            ([], [(item, "stale") for item in candidates[:2]]),
+            ([], [(item, "stale") for item in candidates[2:]]),
+        ]
+
+        found, candidate_count, stale_count = _scan_fresh_wallex_triangles(
+            "wallex", {}, 1000, 0.001, 0.001, FakeWallex({}),
+            target_count=1, initial_limit=2, max_limit=4
+        )
+
+        self.assertEqual(found, [])
+        self.assertEqual(candidate_count, 4)
+        self.assertEqual(stale_count, 4)
+        self.assertEqual(
+            [call.kwargs["max_results"] for call in scan_mock.call_args_list],
+            [2, 4],
+        )
+
     @patch("live.single_exchange_scan.time.time", return_value=1_700_000_100)
     def test_accepts_only_when_all_three_legs_are_fresh(self, _clock):
         client = FakeWallex({"USDTTMN": 1_700_000_090,
