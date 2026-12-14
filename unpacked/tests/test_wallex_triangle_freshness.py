@@ -1,7 +1,7 @@
 import unittest
 from unittest.mock import patch
 
-from live.single_exchange import Triangle
+from live.single_exchange import Triangle, scan_exchange_triangles
 from live.single_exchange_scan import _filter_fresh_wallex_triangles
 
 
@@ -27,6 +27,12 @@ def triangle(markets):
 
 
 class WallexTriangleFreshnessTests(unittest.TestCase):
+    @patch("live.single_exchange_scan.scan_exchange_triangles")
+    def test_scan_wrapper_accepts_expanded_result_limit(self, scan_mock):
+        scan_mock.return_value = []
+        scan_exchange_triangles("wallex", {}, 1000, max_results=5000)
+        self.assertEqual(scan_mock.call_args.kwargs["max_results"], 5000)
+
     @patch("live.single_exchange_scan.time.time", return_value=1_700_000_100)
     def test_accepts_only_when_all_three_legs_are_fresh(self, _clock):
         client = FakeWallex({"USDTTMN": 1_700_000_090,
