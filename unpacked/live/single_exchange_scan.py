@@ -68,7 +68,7 @@ def _filter_fresh_wallex_triangles(candidates, wallex, max_age_seconds=WALLEX_MA
 
 def _scan_fresh_wallex_triangles(name, books, capital_toman, fee_buy, fee_sell,
                                  client, target_count=15, initial_limit=5000,
-                                 max_limit=100000):
+                                 max_limit=100000, include_rejected=False):
     """Scan ranked profit candidates in expanding windows with a hard resource cap."""
     if target_count <= 0 or initial_limit <= 0 or max_limit < initial_limit:
         raise ValueError("invalid Wallex candidate scan limits")
@@ -97,7 +97,8 @@ def _scan_fresh_wallex_triangles(name, books, capital_toman, fee_buy, fee_sell,
             break
         previous_count = len(candidates)
         candidate_limit = min(candidate_limit * 2, max_limit)
-    return fresh_candidates[:target_count], len(candidates), stale_count, stale_candidates
+    result = (fresh_candidates[:target_count], len(candidates), stale_count)
+    return (*result, stale_candidates) if include_rejected else result
 
 
 def _stale_triangle_report_lines(venue: str, rejected) -> list[str]:
@@ -262,7 +263,8 @@ def run(amount_toman: float) -> list:
                 # Expand the ranked window so stale high-ranked paths cannot
                 # hide fresh opportunities beyond an arbitrary first-page limit.
                 found, candidate_count, stale_count, rejected_freshness = _scan_fresh_wallex_triangles(
-                    name, books, capital_toman, fee_buy, fee_sell, client
+                    name, books, capital_toman, fee_buy, fee_sell, client,
+                    include_rejected=True
                 )
                 if not found:
                     # Near-misses are diagnostics only, never surfaced as opportunities.
