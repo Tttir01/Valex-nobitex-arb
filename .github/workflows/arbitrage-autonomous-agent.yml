@@ -62,6 +62,7 @@ jobs:
           PYTHONPATH: .
           PAPER_MODE: "true"
           PUBLIC_SCAN_ONLY: "false"
+          PAPER_VIRTUAL_INVENTORY: "true"
           ENABLE_LIVE_TRADING: "false"
           HTTP_TIMEOUT: "10"
           WALLEX_API_KEY: ${{ secrets.WALLEX_API_KEY }}
@@ -119,6 +120,7 @@ jobs:
             echo "- Min Profit Threshold: **2.25%**"
             echo "- Live orders: **DISABLED**"
             echo "- Paper mode: **ENABLED**"
+            echo "- Cross-exchange paper inventory: **VIRTUAL / SYNTHETIC ONLY**"
             echo "- Single-exchange mode: triangular, Toman-start/Toman-finish"
             echo "- Live trading: **DISABLED**"
             echo "- No real orders are permitted by this workflow."
