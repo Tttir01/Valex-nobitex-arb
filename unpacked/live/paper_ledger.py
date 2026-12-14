@@ -1,6 +1,7 @@
 """Deterministic local paper-order ledger. Never connects to exchange order endpoints."""
 from __future__ import annotations
 
+import copy
 import json
 import math
 import os
@@ -82,6 +83,19 @@ class PaperLedger:
             self._orders[order.order_id] = order
             self._client_index[order.client_order_id] = order.order_id
 
+    @contextmanager
+    def _transaction(self):
+        """Rollback in-memory mutations if the atomic persistence step fails."""
+        previous_orders = copy.deepcopy(self._orders)
+        previous_client_index = self._client_index.copy()
+        try:
+            yield
+            self._save()
+        except BaseException:
+            self._orders = previous_orders
+            self._client_index = previous_client_index
+            raise
+
     def _save(self) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         payload = {"mode": "paper", "orders": [asdict(x) for x in self._orders.values()]}
@@ -118,9 +132,9 @@ class PaperLedger:
                 client_order_id=client_order_id,
                 symbol=symbol.upper(), exchange=exchange.lower(), side=side.lower(),
                 quantity=float(quantity), limit_price=float(limit_price))
-            self._orders[order.order_id] = order
-            self._client_index[client_order_id] = order.order_id
-            self._save()
+            with self._transaction():
+                self._orders[order.order_id] = order
+                self._client_index[client_order_id] = order.order_id
             return PaperOrder(**asdict(order))
 
     def apply_fill(self, order_id: str, quantity: float, price: float) -> PaperOrder:
@@ -133,13 +147,13 @@ class PaperLedger:
             remaining = order.quantity - order.filled_quantity
             if quantity > remaining + max(1e-12, order.quantity * 1e-10):
                 raise ValueError("fill exceeds remaining order quantity")
-            total = order.filled_quantity + quantity
-            order.average_fill_price = (
-                order.average_fill_price * order.filled_quantity + price * quantity
-            ) / total
-            order.filled_quantity = min(order.quantity, total)
-            order.status = "filled" if order.filled_quantity >= order.quantity - max(1e-12, order.quantity * 1e-10) else "partially_filled"
-            self._save()
+            with self._transaction():
+                total = order.filled_quantity + quantity
+                order.average_fill_price = (
+                    order.average_fill_price * order.filled_quantity + price * quantity
+                ) / total
+                order.filled_quantity = min(order.quantity, total)
+                order.status = "filled" if order.filled_quantity >= order.quantity - max(1e-12, order.quantity * 1e-10) else "partially_filled"
             return PaperOrder(**asdict(order))
 
     def cancel_order(self, order_id: str) -> PaperOrder:
@@ -147,8 +161,8 @@ class PaperLedger:
             order = self._get(order_id)
             if order.status not in ("open", "partially_filled"):
                 raise ValueError("only open or partially filled orders can be canceled")
-            order.status = "canceled"
-            self._save()
+            with self._transaction():
+                order.status = "canceled"
             return PaperOrder(**asdict(order))
 
     def get_order(self, order_id: str) -> PaperOrder:
