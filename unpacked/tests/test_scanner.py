@@ -99,6 +99,7 @@ class ScannerTests(unittest.TestCase):
             "USDTTMN": {"bid": [["60000", "4"]], "ask": [["61000", "5"]]},
         }}
         class Response:
+            status = 200
             headers = {
                 "Date": "Mon, 14 Dec 2026 18:30:24 GMT",
                 "Age": "0",
