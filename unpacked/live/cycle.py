@@ -240,8 +240,17 @@ def _sell_base(bids:list[tuple[float,float]],base_amount:float)->float|None:
 
 def scan_opportunities(wallex:WallexClient,nobitex:NobitexClient,
                        symbols:list[str],quote_amount:float=10.0,
-                       quote_amount_toman:float=10_000_000.0,diagnostics:list[dict]|None=None)->list[ArbitrageOpportunity]:
+                       quote_amount_toman:float=10_000_000.0,diagnostics:list[dict]|None=None,
+                       scan_stats:dict[str,int]|None=None)->list[ArbitrageOpportunity]:
     opportunities=[]
+    stats = scan_stats if scan_stats is not None else {}
+    for key in ("symbols_requested","minimum_blocked","minimum_unknown","orderbooks_attempted",
+                "orderbooks_received","stale_nobitex","invalid_orderbooks","depth_ineligible",
+                "below_min_profit","stale_wallex","qualifying_opportunities"):
+        stats[key] = 0
+    stats["symbols_requested"] = len(symbols)
+    def bump(key:str)->None:
+        stats[key] = stats.get(key, 0) + 1
     if quote_amount<=0 or quote_amount_toman<=0:
         raise ValueError("quote amounts must be positive")
     # Prefer the documented all-market endpoints. If either bulk feed fails,
@@ -274,10 +283,13 @@ def scan_opportunities(wallex:WallexClient,nobitex:NobitexClient,
             if active_quote_amount + 1e-9 < required_minimum:
                 log.info("MINIMUM ORDER BLOCK %s: requested=%.8g %s Wallex_min=%.8g Nobitex_min=%.8g; skipped",
                          symbol, active_quote_amount, quote_currency, minimums[0], minimums[1])
+                bump("minimum_blocked")
                 continue
         except Exception as exc:
+            bump("minimum_unknown")
             log.warning("MINIMUM ORDER UNKNOWN %s: %s; skipped fail-closed", symbol, type(exc).__name__)
             continue
+        bump("orderbooks_attempted")
         try:
             if wallex_books is not None and nobitex_books is not None:
                 w_depth = wallex_books.get(symbol)
@@ -288,6 +300,7 @@ def scan_opportunities(wallex:WallexClient,nobitex:NobitexClient,
                 # Compatibility path for older test doubles and external clients.
                 w_depth=wallex.get_depth(symbol)
                 n_depth=nobitex.get_depth(symbol)
+            bump("orderbooks_received")
             if is_toman:
                 n_depth=_nobitex_rial_book_to_toman(n_depth)
             if wallex_books is not None:
@@ -309,6 +322,7 @@ def scan_opportunities(wallex:WallexClient,nobitex:NobitexClient,
                 )
                 nobitex_age=_timestamp_age_seconds(_unwrap_depth(n_depth).get("lastUpdate"))
                 if nobitex_age is None or nobitex_age < -30 or nobitex_age > 180:
+                    bump("stale_nobitex")
                     log.warning("STALE/UNTIMED NOBITEX BOOK %s; skipped fail-closed (age_seconds=%s)",
                                 symbol, "unknown" if nobitex_age is None else f"{nobitex_age:.1f}")
                     continue
@@ -331,11 +345,13 @@ def scan_opportunities(wallex:WallexClient,nobitex:NobitexClient,
                             "reason":"قیمت دفتر سفارش والکس با مرجع آمار بازار بیش از ۲۰٪ اختلاف دارد",
                             "quote_currency":quote_currency})
                     log.warning("WALLEX MARKET-STATS GUARD %s; skipped fail-closed",symbol)
+                    bump("invalid_orderbooks")
                     continue
         except Exception as exc:
             log.warning("orderbook fetch failed for %s: %s",symbol,exc)
             continue
         if not _valid_orderbook(wb,wa) or not _valid_orderbook(nb,na):
+            bump("invalid_orderbooks")
             if diagnostics is not None:
                 diagnostics.append({"symbol":symbol,"reason":"دفتر سفارش نامعتبر یا دارای اختلاف قیمت غیرعادی",
                     "quote_currency":quote_currency})
@@ -354,6 +370,7 @@ def scan_opportunities(wallex:WallexClient,nobitex:NobitexClient,
         n_asks=_book_levels(n_depth,"asks") or _book_levels(n_depth,"ask")
         n_bids=_book_levels(n_depth,"bids") or _book_levels(n_depth,"bid")
         if not all((w_asks,w_bids,n_asks,n_bids)):
+            bump("depth_ineligible")
             if diagnostics is not None:
                 diagnostics.append({"symbol":symbol,"reason":"عمق سفارش یا حجم قابل اتکا در پاسخ بازار موجود نیست",
                     "quote_currency":quote_currency})
@@ -367,6 +384,7 @@ def scan_opportunities(wallex:WallexClient,nobitex:NobitexClient,
         for buy_ex,asks,sell_ex,bids in directions:
             buy_fill=_buy_for_quote(asks,active_quote_amount)
             if buy_fill is None:
+                bump("depth_ineligible")
                 log.info("DEPTH %s buy=%s insufficient asks for quote_amount=%.4f %s",symbol,buy_ex,active_quote_amount,quote_currency)
                 continue
             base_qty,spent=buy_fill
@@ -381,6 +399,7 @@ def scan_opportunities(wallex:WallexClient,nobitex:NobitexClient,
                 continue
             proceeds=_sell_base(bids,base_qty)
             if proceeds is None:
+                bump("depth_ineligible")
                 log.info("DEPTH %s sell=%s insufficient bids for base_amount=%.10g",symbol,sell_ex,base_qty)
                 continue
             buy_avg=spent/base_qty
@@ -394,6 +413,7 @@ def scan_opportunities(wallex:WallexClient,nobitex:NobitexClient,
                      (spent+proceeds)*max(0.0,SLIPPAGE_BPS)/10000.0,
                      spent*max(0.0,TRANSFER_COST),net,net_quote,MIN_PROFIT_PCT)
             if net < MIN_PROFIT_PCT:
+                bump("below_min_profit")
                 # Preserve the best rejected spreads for diagnosis and Telegram reporting.
                 # These are near-misses only; they never enter the execution queue.
                 if diagnostics is not None:
@@ -436,6 +456,7 @@ def scan_opportunities(wallex:WallexClient,nobitex:NobitexClient,
                                     "buy_exchange":buy_ex,"sell_exchange":sell_ex,
                                     "buy_price":buy_avg,"sell_price":sell_avg,
                                     "quote_amount":spent})
+                            bump("stale_wallex")
                             log.warning("STALE WALLEX TRADE ACTIVITY %s; opportunity suppressed (age_seconds=%.1f estimated_net=%.4f%% net_quote=%.8g %s)",
                                         symbol,trade_age,net,net_quote,quote_currency)
                             continue
@@ -444,9 +465,11 @@ def scan_opportunities(wallex:WallexClient,nobitex:NobitexClient,
                             diagnostics.append({"symbol":symbol,"reason":"زمان آخرین معامله والکس قابل تأیید نیست",
                                 "estimated_net_pct":net,"estimated_net_quote":net_quote,
                                 "quote_currency":quote_currency})
+                        bump("stale_wallex")
                         log.warning("WALLEX TRADE FRESHNESS UNAVAILABLE %s; opportunity suppressed: %s",
                                     symbol,type(freshness_exc).__name__)
                         continue
+                bump("qualifying_opportunities")
                 opportunities.append(ArbitrageOpportunity(
                     symbol=symbol,buy_exchange=buy_ex,sell_exchange=sell_ex,
                     buy_price=buy_avg,sell_price=sell_avg,estimated_net_profit_pct=net,
