@@ -1,6 +1,7 @@
 """Offline tests for paper ledger; no network or exchange credentials required."""
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 from live.paper_ledger import PaperLedger
@@ -110,6 +111,29 @@ class PaperLedgerTests(unittest.TestCase):
                     self.ledger.apply_fill(order.order_id, bad, 100)
                 with self.assertRaises(ValueError):
                     self.ledger.apply_fill(order.order_id, 0.1, bad)
+        self.assertTrue(self.ledger.reconcile()["ok"])
+
+    def test_mutations_roll_back_when_persistence_fails(self):
+        with patch.object(self.ledger, "_save", side_effect=OSError("disk full")):
+            with self.assertRaises(OSError):
+                self.order(client_id="failed-create")
+        self.assertEqual(self.ledger.list_orders(), [])
+        self.assertFalse(self.path.exists())
+
+        order = self.order(client_id="stable-order")
+        with patch.object(self.ledger, "_save", side_effect=OSError("disk full")):
+            with self.assertRaises(OSError):
+                self.ledger.apply_fill(order.order_id, 0.5, 100)
+        after_failed_fill = self.ledger.get_order(order.order_id)
+        self.assertEqual(after_failed_fill.status, "open")
+        self.assertEqual(after_failed_fill.filled_quantity, 0.0)
+
+        with patch.object(self.ledger, "_save", side_effect=OSError("disk full")):
+            with self.assertRaises(OSError):
+                self.ledger.cancel_order(order.order_id)
+        after_failed_cancel = self.ledger.get_order(order.order_id)
+        self.assertEqual(after_failed_cancel.status, "open")
+        self.assertEqual(after_failed_cancel.filled_quantity, 0.0)
         self.assertTrue(self.ledger.reconcile()["ok"])
 
     def test_invalid_quantity_and_price_are_rejected(self):
