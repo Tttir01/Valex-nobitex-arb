@@ -1,6 +1,7 @@
 """Cross-exchange opportunity scanner. Execution remains paper-only by default."""
 from __future__ import annotations
 import logging
+import math
 import time
 from dataclasses import dataclass
 from typing import Any
