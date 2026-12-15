@@ -505,22 +505,28 @@ def scan_opportunities(wallex:WallexClient,nobitex:NobitexClient,
                 get_trade_stamp=getattr(wallex,"get_latest_trade_timestamp",None)
                 if callable(get_trade_stamp):
                     try:
+                        trade_fetch_started=time.monotonic()
                         trade_stamp=wallex_trade_age_cache.get(symbol)
+                        trade_timestamp_cached=trade_stamp is not None
                         if trade_stamp is None:
                             trade_stamp=float(get_trade_stamp(symbol))
                             wallex_trade_age_cache[symbol]=trade_stamp
+                        trade_fetch_elapsed=max(0.0,time.monotonic()-trade_fetch_started)
                         trade_age=time.time()-trade_stamp
+                        log.info("WALLEX TRADE ACTIVITY CHECK %s | age_seconds=%.1f fetch_seconds=%.3f cached=%s threshold_seconds=300",
+                                 symbol,trade_age,trade_fetch_elapsed,trade_timestamp_cached)
                         if trade_age < -30 or trade_age > 300:
                             if diagnostics is not None:
                                 diagnostics.append({"symbol":symbol,"reason":"فعالیت معاملاتی والکس قدیمی است",
                                     "estimated_net_pct":net,"estimated_net_quote":net_quote,
                                     "quote_currency":quote_currency,"age_seconds":trade_age,
+                                    "trade_timestamp_fetch_seconds":trade_fetch_elapsed,
                                     "buy_exchange":buy_ex,"sell_exchange":sell_ex,
                                     "buy_price":buy_avg,"sell_price":sell_avg,
                                     "quote_amount":spent})
                             bump("stale_wallex")
-                            log.warning("STALE WALLEX TRADE ACTIVITY %s; opportunity suppressed (age_seconds=%.1f estimated_net=%.4f%% net_quote=%.8g %s)",
-                                        symbol,trade_age,net,net_quote,quote_currency)
+                            log.warning("STALE WALLEX TRADE ACTIVITY %s; opportunity suppressed (age_seconds=%.1f fetch_seconds=%.3f cached=%s estimated_net=%.4f%% net_quote=%.8g %s)",
+                                        symbol,trade_age,trade_fetch_elapsed,trade_timestamp_cached,net,net_quote,quote_currency)
                             continue
                     except Exception as freshness_exc:
                         if diagnostics is not None:
