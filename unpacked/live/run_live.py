@@ -330,9 +330,10 @@ def main():
                         paper_results[balance_key] = "PAPER_RECORDED"
                         paper_executed_count += 1
                         log.info(
-                            "FIAT PAPER %s buy=%s sell=%s gross=%.2f fees=%.2f net=%.2f Toman daily_net=%.2f trades=%d duplicate=%s",
+                            "FIAT PAPER %s buy=%s sell=%s gross=%.2f fees=%.2f slippage=%.2f transfer=%.2f net=%.2f Toman daily_net=%.2f trades=%d duplicate=%s",
                             opportunity.symbol, opportunity.buy_exchange, opportunity.sell_exchange,
                             result.get("gross_pnl_toman", 0.0), result.get("fees_toman", 0.0),
+                            result.get("slippage_cost_toman", 0.0), result.get("transfer_cost_toman", 0.0),
                             result.get("paper_pnl_toman", 0.0), result.get("daily_pnl_toman", 0.0),
                             result.get("trade_count", 0), result.get("duplicate", False),
                         )
