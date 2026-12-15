@@ -99,6 +99,14 @@ jobs:
         run: |
           python scripts/audit_paper_store.py
 
+      - name: Verify durable paper retry idempotency (rollback-only)
+        working-directory: unpacked
+        env:
+          PYTHONPATH: .
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+        run: |
+          python scripts/test_paper_store_idempotency.py
+
       - name: Run READ-ONLY single-exchange triangular scan
         working-directory: unpacked
         env:
