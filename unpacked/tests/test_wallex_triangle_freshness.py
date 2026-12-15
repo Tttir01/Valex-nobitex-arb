@@ -2,6 +2,7 @@ import unittest
 from unittest.mock import patch
 
 from live.single_exchange import Triangle, scan_exchange_triangles
+from live.exchanges import WallexClient
 from live.single_exchange_scan import (
     _filter_fresh_wallex_triangles, _fresh_nobitex, _scan_fresh_wallex_triangles
 )
@@ -168,6 +169,62 @@ class WallexTriangleFreshnessTests(unittest.TestCase):
         self.assertEqual(expanded[0], [])
         self.assertEqual(expanded[2], 1)
         self.assertEqual(expanded[3], [(stale, "BTCUSDT:timestamp_unavailable")])
+
+
+class FakeHTTPResponse:
+    def __init__(self, body, headers):
+        self._body = body
+        self.headers = headers
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_args):
+        return False
+
+    def read(self):
+        return self._body
+
+
+class WallexRecentTradesHTTPTests(unittest.TestCase):
+    def _response(self, cache_status):
+        import json
+        body = {
+            "success": True,
+            "result": {
+                "latestTrades": [{
+                    "symbol": "USDTTMN",
+                    "timestamp": "2026-12-15T19:43:49Z",
+                }]
+            },
+        }
+        return FakeHTTPResponse(
+            json.dumps(body).encode("utf-8"),
+            {"X-Cache-Status": cache_status},
+        )
+
+    @patch("live.exchanges.urlopen")
+    def test_cached_recent_trades_response_fails_closed_and_sends_no_cache(self, urlopen_mock):
+        urlopen_mock.return_value = self._response("HIT")
+        client = WallexClient()
+
+        with self.assertRaisesRegex(RuntimeError, "served from cache"):
+            client.get_latest_trade_timestamp("USDTTMN")
+
+        request = urlopen_mock.call_args.args[0]
+        self.assertEqual(request.get_header("Cache-control"), "no-cache, max-age=0")
+        self.assertEqual(request.get_header("Pragma"), "no-cache")
+
+    @patch("live.exchanges.urlopen")
+    def test_cache_miss_recent_trades_response_returns_exchange_timestamp(self, urlopen_mock):
+        from datetime import datetime, timezone
+
+        urlopen_mock.return_value = self._response("MISS")
+        client = WallexClient()
+
+        stamp = client.get_latest_trade_timestamp("USDTTMN")
+        expected = datetime(2026, 12, 15, 19, 43, 49, tzinfo=timezone.utc).timestamp()
+        self.assertEqual(stamp, expected)
 
 
 if __name__ == "__main__":
