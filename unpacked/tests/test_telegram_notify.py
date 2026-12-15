@@ -1,9 +1,9 @@
 import io
 import json
+import os
+import unittest
 import urllib.error
 from unittest.mock import patch
-
-import pytest
 
 from live import telegram_notify
 
@@ -18,43 +18,41 @@ def _http_error(code, body=b"{}"):
     )
 
 
-def test_send_message_retries_explicit_telegram_429_then_succeeds(monkeypatch):
-    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "test-token")
-    monkeypatch.setenv("TELEGRAM_CHAT_ID", "123")
-    success = io.BytesIO(json.dumps({"ok": True, "result": {}}).encode())
-    responses = [_http_error(429, b'{"parameters":{"retry_after":1}}'), success]
+class TelegramNotifyRetryTests(unittest.TestCase):
+    def setUp(self):
+        self.env = patch.dict(os.environ, {
+            "TELEGRAM_BOT_TOKEN": "test-token",
+            "TELEGRAM_CHAT_ID": "123",
+        })
+        self.env.start()
+        self.addCleanup(self.env.stop)
 
-    with patch.object(telegram_notify.urllib.request, "urlopen", side_effect=responses) as urlopen, \
-         patch.object(telegram_notify.time, "sleep") as sleep:
-        telegram_notify.send_message("test")
-
-    assert urlopen.call_count == 2
-    sleep.assert_called_once_with(1)
-
-
-def test_send_message_does_not_retry_ambiguous_timeout(monkeypatch):
-    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "test-token")
-    monkeypatch.setenv("TELEGRAM_CHAT_ID", "123")
-
-    with patch.object(
-        telegram_notify.urllib.request,
-        "urlopen",
-        side_effect=TimeoutError("read timed out"),
-    ) as urlopen:
-        with pytest.raises(RuntimeError, match="delivery status may be unknown"):
+    def test_retries_explicit_telegram_429_then_succeeds(self):
+        success = io.BytesIO(json.dumps({"ok": True, "result": {}}).encode())
+        responses = [_http_error(429, b'{"parameters":{"retry_after":1}}'), success]
+        with patch.object(telegram_notify.urllib.request, "urlopen", side_effect=responses) as urlopen, \\
+             patch.object(telegram_notify.time, "sleep") as sleep:
             telegram_notify.send_message("test")
+        self.assertEqual(urlopen.call_count, 2)
+        sleep.assert_called_once_with(1)
 
-    urlopen.assert_called_once()
+    def test_does_not_retry_ambiguous_timeout(self):
+        with patch.object(
+            telegram_notify.urllib.request, "urlopen",
+            side_effect=TimeoutError("read timed out"),
+        ) as urlopen:
+            with self.assertRaisesRegex(RuntimeError, "delivery status may be unknown"):
+                telegram_notify.send_message("test")
+        urlopen.assert_called_once()
+
+    def test_does_not_retry_http_500(self):
+        with patch.object(
+            telegram_notify.urllib.request, "urlopen", side_effect=_http_error(500)
+        ) as urlopen:
+            with self.assertRaisesRegex(RuntimeError, "HTTP 500"):
+                telegram_notify.send_message("test")
+        urlopen.assert_called_once()
 
 
-def test_send_message_does_not_retry_http_500(monkeypatch):
-    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "test-token")
-    monkeypatch.setenv("TELEGRAM_CHAT_ID", "123")
-
-    with patch.object(
-        telegram_notify.urllib.request, "urlopen", side_effect=_http_error(500)
-    ) as urlopen:
-        with pytest.raises(RuntimeError, match="HTTP 500"):
-            telegram_notify.send_message("test")
-
-    urlopen.assert_called_once()
+if __name__ == "__main__":
+    unittest.main()
