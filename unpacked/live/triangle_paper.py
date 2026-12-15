@@ -169,7 +169,9 @@ def simulate_triangle_paper(triangle: Any, books: dict[str, dict], *,
     ledger = PaperLedger(os.getenv("TRIANGLE_PAPER_LEDGER_PATH", "data/triangle-paper-orders.json"))
     client_ids = [f"{tag}-leg-{i}" for i in range(1, 4)]
     prior = {item.client_order_id for item in ledger.list_orders()}
-    duplicate = all(item in prior for item in client_ids)
+    existing_legs = sum(item in prior for item in client_ids)
+    duplicate = existing_legs == len(client_ids)
+    recovering = 0 < existing_legs < len(client_ids)
 
     risk_path = Path(os.getenv("TRIANGLE_PAPER_RISK_STATE_PATH", "data/triangle-paper-risk.json"))
     with _risk_state_lock(risk_path):
@@ -210,7 +212,9 @@ def simulate_triangle_paper(triangle: Any, books: dict[str, dict], *,
             risk = {"mode": "triangle-paper-risk", "day": today,
                     "daily_pnl_toman": 0.0, "trade_count": 0,
                     "last_trade_ts": 0.0, "recorded_execution_ids": []}
-        if not duplicate:
+        # An interrupted three-leg paper cycle must be completed before new
+        # risk gates are applied; it does not create a second independent trade.
+        if not duplicate and not recovering:
             daily = risk["daily_pnl_toman"]
             if daily <= -float(MAX_DAILY_LOSS_TOMAN):
                 return {"executed": False, "error": "TRIANGLE_PAPER_DAILY_LOSS_LIMIT"}
