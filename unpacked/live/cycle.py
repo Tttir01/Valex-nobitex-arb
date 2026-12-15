@@ -194,7 +194,10 @@ def _wallex_book_with_single_fallback(wallex:Any,symbol:str,bulk_book:dict,
     except Exception as exc:
         log.warning("WALLEX SINGLE-BOOK RECOVERY FAILED %s reason=%s: %s: %s",
                     symbol,reason,type(exc).__name__,str(exc)[:180])
-    return bulk_book,False
+    # A failed refresh must not leave a known-suspicious bulk snapshot
+    # available to downstream code. Return an empty book so every caller's
+    # normal validity gate rejects this market (fail closed).
+    return {},False
 
 def _net_profit_quote(spent:float,proceeds:float)->float:
     """Conservative estimated net P/L in quote currency after both-side fees and slippage."""
