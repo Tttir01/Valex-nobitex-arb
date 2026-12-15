@@ -580,6 +580,23 @@ class ScanStatsTests(unittest.TestCase):
         self.assertEqual(stats["orderbooks_attempted"], 0)
         self.assertEqual(stats["orderbooks_received"], 0)
 
+    def test_scan_stats_classify_invalid_books_by_exchange_and_reason(self):
+        wallex = self.FakeExchange({"bids": [], "asks": [["100", "5"]]})
+        nobitex = self.FakeExchange({
+            "bids": [["100", "5"]], "asks": [["130", "5"]],
+        })
+        stats = {}
+        result = scan_opportunities(
+            wallex, nobitex, ["TESTUSDT"], quote_amount=10.0,
+            scan_stats=stats,
+        )
+        self.assertEqual(result, [])
+        self.assertEqual(stats["invalid_orderbooks"], 1)
+        self.assertEqual(stats["wallex_empty"], 1)
+        self.assertEqual(stats["nobitex_wide"], 1)
+        self.assertEqual(stats["wallex_wide"], 0)
+        self.assertEqual(stats["nobitex_empty"], 0)
+
     def test_scan_stats_count_valid_books_and_profit_rejections(self):
         wallex = self.FakeExchange({
             "bids": [["99", "5"]], "asks": [["100", "5"]],
