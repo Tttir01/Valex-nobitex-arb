@@ -99,7 +99,7 @@ jobs:
         run: |
           python scripts/audit_paper_store.py
 
-      - name: Verify durable paper retry idempotency (rollback-only)
+      - name: Verify durable paper retry idempotency (rollback-only, dict rows)
         working-directory: unpacked
         env:
           PYTHONPATH: .
