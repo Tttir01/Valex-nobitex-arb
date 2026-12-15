@@ -13,6 +13,7 @@ on:
       - "unpacked/live/exchange_order_store.py"
       - "unpacked/live/exchange_order_store_postgres.py"
       - "unpacked/live/paper_ledger.py"
+      - "unpacked/live/paper_store_postgres.py"
       - "unpacked/tests/test_*.py"
       - "unpacked/live/exchanges.py"
       - "unpacked/config.py"
@@ -70,6 +71,7 @@ jobs:
           NOBITEX_API_KEY: ${{ secrets.NOBITEX_API_KEY }}
           NOBITEX_API_PRIVATE_KEY: ${{ secrets.NOBITEX_API_PRIVATE_KEY }}
           SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          PAPER_DB_REQUIRED: "true"
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           TELEGRAM_ALERT_STATE: data/telegram-alert-history.json
