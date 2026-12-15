@@ -63,6 +63,8 @@ class ScannerTests(unittest.TestCase):
         self.assertFalse(_wallex_stats_consistent(99.0,130.0,99.5,101.5))
         self.assertFalse(_wallex_stats_consistent(50.0,101.0,99.5,101.5))
         self.assertTrue(_wallex_stats_consistent(99.0,101.0,None,None))
+        self.assertFalse(_wallex_stats_consistent(99.0,101.0,50.0,None))
+        self.assertFalse(_wallex_stats_consistent(99.0,101.0,None,150.0))
         self.assertFalse(_wallex_stats_consistent(float("nan"),101.0,99.5,101.5))
         self.assertFalse(_wallex_stats_consistent(99.0,float("inf"),99.5,101.5))
         self.assertFalse(_wallex_stats_consistent(99.0,101.0,99.5,float("nan")))
