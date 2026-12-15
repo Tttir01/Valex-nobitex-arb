@@ -41,7 +41,10 @@ def main() -> int:
         execution_id = "rollback-check-" + uuid.uuid4().hex
         try:
             store = PostgresFiatPaperStore(dsn)
+            restarted_store = PostgresFiatPaperStore(dsn)
             with patch.object(store, "_connect",
+                              side_effect=lambda: RollbackOnlyConnection(connection)), \
+                 patch.object(restarted_store, "_connect",
                               side_effect=lambda: RollbackOnlyConnection(connection)):
                 args = dict(
                     execution_id=execution_id,
@@ -62,7 +65,7 @@ def main() -> int:
                     cooldown_seconds=0,
                 )
                 first = store.record_pair(**args)
-                second = store.record_pair(**args)
+                # A fresh store instance represents a restarted worker/process.\n                second = restarted_store.record_pair(**args)
                 count = connection.execute(
                     "select count(*)::int as n from private.paper_orders where execution_id=%s",
                     (execution_id,),
@@ -77,7 +80,7 @@ def main() -> int:
             if first.get("daily_pnl_toman") != second.get("daily_pnl_toman"):
                 raise AssertionError("duplicate retry changed recovered daily PnL")
 
-            print("PAPER_IDEMPOTENCY_TEST_OK first=recorded retry=duplicate legs=2 risk_unchanged=true rollback=true")
+            print("PAPER_IDEMPOTENCY_TEST_OK first=recorded restarted_worker_retry=duplicate legs=2 risk_unchanged=true rollback=true")
             return 0
         finally:
             connection.rollback()
