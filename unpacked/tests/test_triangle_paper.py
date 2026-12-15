@@ -271,6 +271,45 @@ class TrianglePaperTests(unittest.TestCase):
         )
 
 
+    def test_restart_recovers_after_second_leg_fill(self):
+        from live.paper_ledger import PaperLedger
+
+        original_apply = PaperLedger.apply_fill
+        calls = {"count": 0}
+
+        def interrupt_after_second_fill(ledger, order_id, quantity, price):
+            calls["count"] += 1
+            if calls["count"] == 3:
+                raise RuntimeError("simulated interruption after second fill")
+            return original_apply(ledger, order_id, quantity, price)
+
+        with patch.object(PaperLedger, "apply_fill", new=interrupt_after_second_fill):
+            with self.assertRaisesRegex(RuntimeError, "after second fill"):
+                simulate_triangle_paper(
+                    self.triangle, self.books, fee_buy=0, fee_sell=0,
+                    slippage_bps=0, execution_id="restart-after-second-fill",
+                )
+
+        interrupted = PaperLedger(self.ledger_path).reconcile()
+        self.assertEqual(interrupted["filled"], 2)
+        self.assertEqual(interrupted["open"], 1)
+
+        recovered = simulate_triangle_paper(
+            self.triangle, self.books, fee_buy=0, fee_sell=0,
+            slippage_bps=0, execution_id="restart-after-second-fill",
+        )
+        self.assertTrue(recovered["executed"])
+        self.assertTrue(recovered["reconciliation"]["ok"])
+        self.assertEqual(recovered["reconciliation"]["filled"], 3)
+        self.assertEqual(recovered["reconciliation"]["open"], 0)
+        self.assertEqual(recovered["trade_count"], 1)
+
+        with open(self.risk_path, encoding="utf-8") as stream:
+            risk = json.load(stream)
+        self.assertEqual(risk["trade_count"], 1)
+        self.assertEqual(len(risk["recorded_execution_ids"]), 1)
+        self.assertAlmostEqual(risk["daily_pnl_toman"], recovered["paper_pnl_toman"])
+
     def test_crash_after_all_fills_before_risk_commit_recovers_pnl_once(self):
         from live.paper_ledger import PaperLedger
 
