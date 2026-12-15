@@ -15,6 +15,8 @@ on:
       - "unpacked/live/paper_ledger.py"
       - "unpacked/live/paper_store_postgres.py"
       - "unpacked/tests/test_*.py"
+      - "unpacked/scripts/audit_paper_store.py"
+      - "unpacked/scripts/test_paper_store_idempotency.py"
       - "unpacked/live/exchanges.py"
       - "unpacked/config.py"
   schedule:
