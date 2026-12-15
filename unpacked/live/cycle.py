@@ -318,6 +318,8 @@ def scan_opportunities(wallex:WallexClient,nobitex:NobitexClient,
             log.warning("MINIMUM ORDER UNKNOWN %s: %s; skipped fail-closed", symbol, type(exc).__name__)
             continue
         bump("orderbooks_attempted")
+        wallex_original_reason=None
+        wallex_recovery_failed=False
         try:
             if wallex_books is not None and nobitex_books is not None:
                 w_depth = wallex_books.get(symbol)
