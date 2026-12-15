@@ -123,6 +123,10 @@ def _valid_orderbook(bid:float,ask:float,max_spread_pct:float=20.0)->bool:
 def _wallex_stats_consistent(bid:float,ask:float,stats_bid:float|None,
                              stats_ask:float|None,max_gap_pct:float=20.0)->bool:
     """Fail closed when Wallex depth top prices materially disagree with market stats."""
+    # NaN makes ordinary comparisons false; reject every non-finite
+    # quote before calculating a divergence ratio.
+    if not all(math.isfinite(float(value)) for value in (bid, ask, max_gap_pct)):
+        return False
     if bid<=0 or ask<=0 or max_gap_pct<=0:
         return False
     for observed,reference in ((bid,stats_bid),(ask,stats_ask)):
