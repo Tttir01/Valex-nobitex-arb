@@ -45,7 +45,7 @@ def main() -> int:
             retry_store = PostgresFiatPaperStore(dsn)
             with patch.object(store, "_connect",
                               side_effect=lambda: RollbackOnlyConnection(connection)), \
-                 patch.object(restarted_store, "_connect",
+                 patch.object(retry_store, "_connect",
                               side_effect=lambda: RollbackOnlyConnection(connection)):
                 args = dict(
                     execution_id=execution_id,
@@ -67,7 +67,7 @@ def main() -> int:
                 )
                 first = store.record_pair(**args)
                 # Retry through a fresh store instance; the DB transaction is shared.
-                second = restarted_store.record_pair(**args)
+                second = retry_store.record_pair(**args)
                 count = connection.execute(
                     "select count(*)::int as n from private.paper_orders where execution_id=%s",
                     (execution_id,),
