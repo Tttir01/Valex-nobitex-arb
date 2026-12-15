@@ -4,11 +4,26 @@ import tempfile
 import time
 import unittest
 from datetime import datetime, timezone
+import multiprocessing
 from types import SimpleNamespace
 from unittest.mock import patch
 
 from live.single_exchange import find_toman_triangles
 from live.triangle_paper import simulate_triangle_paper
+
+
+
+
+def _triangle_paper_process_worker(triangle, books, execution_id, start_event, result_queue):
+    start_event.wait(10)
+    try:
+        result = simulate_triangle_paper(
+            triangle, books, fee_buy=0, fee_sell=0,
+            slippage_bps=0, execution_id=execution_id,
+        )
+        result_queue.put({"ok": True, "result": result})
+    except Exception as exc:
+        result_queue.put({"ok": False, "error": repr(exc)})
 
 
 class TrianglePaperTests(unittest.TestCase):
@@ -292,27 +307,44 @@ class TrianglePaperTests(unittest.TestCase):
         with open(self.risk_path, encoding="utf-8") as stream:
             self.assertEqual(json.load(stream)["trade_count"], 1)
 
-    def test_concurrent_same_execution_id_is_idempotent(self):
-        from concurrent.futures import ThreadPoolExecutor
+    def test_concurrent_same_execution_id_is_idempotent_across_processes(self):
+        context = multiprocessing.get_context("spawn")
+        start_event = context.Event()
+        result_queue = context.Queue()
+        processes = [
+            context.Process(
+                target=_triangle_paper_process_worker,
+                args=(self.triangle, self.books, "same-concurrent-run", start_event, result_queue),
+            )
+            for _ in range(2)
+        ]
+        for process in processes:
+            process.start()
+        start_event.set()
 
-        with patch("live.triangle_paper.COOLDOWN_SECONDS", 0):
-            with ThreadPoolExecutor(max_workers=2) as pool:
-                results = list(pool.map(
-                    lambda _: simulate_triangle_paper(
-                        self.triangle, self.books, fee_buy=0, fee_sell=0,
-                        slippage_bps=0, execution_id="same-concurrent-run",
-                    ),
-                    range(2),
-                ))
+        results = []
+        try:
+            for _ in processes:
+                results.append(result_queue.get(timeout=30))
+        finally:
+            for process in processes:
+                process.join(timeout=30)
+                if process.is_alive():
+                    process.terminate()
+                    process.join(timeout=5)
+            result_queue.close()
 
-        self.assertTrue(all(result["executed"] for result in results))
-        self.assertEqual(results[0]["order_ids"], results[1]["order_ids"])
-        self.assertEqual(sum(bool(result["duplicate"]) for result in results), 1)
+        self.assertTrue(all(process.exitcode == 0 for process in processes))
+        self.assertTrue(all(item["ok"] for item in results), results)
+        executions = [item["result"] for item in results]
+        self.assertTrue(all(item["executed"] for item in executions))
+        self.assertEqual(executions[0]["order_ids"], executions[1]["order_ids"])
+        self.assertEqual(sum(bool(item["duplicate"]) for item in executions), 1)
         with open(self.risk_path, encoding="utf-8") as stream:
             risk = json.load(stream)
         self.assertEqual(risk["trade_count"], 1)
         self.assertEqual(len(risk["recorded_execution_ids"]), 1)
-        self.assertAlmostEqual(risk["daily_pnl_toman"], results[0]["paper_pnl_toman"])
+        self.assertAlmostEqual(risk["daily_pnl_toman"], executions[0]["paper_pnl_toman"])
 
 
 if __name__ == "__main__":
