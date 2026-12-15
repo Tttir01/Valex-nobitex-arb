@@ -18,6 +18,7 @@ def send_message(text: str) -> None:
     payload = json.dumps({"chat_id": chat_id, "text": text, "disable_web_page_preview": True}).encode("utf-8")
     request = urllib.request.Request(url, data=payload, headers={"Content-Type": "application/json"}, method="POST")
     # Retry only explicit HTTP 429 responses. Ambiguous network failures are never retried.
+    send_started = time.monotonic()
     for attempt in range(3):
         try:
             with urllib.request.urlopen(request, timeout=timeout) as response:
@@ -36,8 +37,15 @@ def send_message(text: str) -> None:
             except (ValueError, TypeError, AttributeError):
                 pass
             time.sleep(min(max(retry_after, 1), 5))
-        except (urllib.error.URLError, TimeoutError):
-            raise RuntimeError("Telegram connection failed or timed out; delivery status may be unknown; not retried to avoid duplicate messages") from None
+        except (urllib.error.URLError, TimeoutError) as exc:
+            elapsed = max(0.0, time.monotonic() - send_started)
+            reason = exc.reason if isinstance(exc, urllib.error.URLError) else exc
+            reason_type = type(reason).__name__
+            raise RuntimeError(
+                "Telegram connection failed or timed out; "
+                f"reason_type={reason_type} elapsed_seconds={elapsed:.2f}; "
+                "delivery status may be unknown; not retried to avoid duplicate messages"
+            ) from None
 
 
 def main() -> int:
