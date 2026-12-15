@@ -271,7 +271,9 @@ def scan_opportunities(wallex:WallexClient,nobitex:NobitexClient,
     stats = scan_stats if scan_stats is not None else {}
     for key in ("symbols_requested","minimum_blocked","minimum_unknown","orderbooks_attempted",
                 "orderbooks_received","stale_nobitex","invalid_orderbooks","depth_ineligible",
-                "below_min_profit","stale_wallex","qualifying_opportunities"):
+                "below_min_profit","stale_wallex","qualifying_opportunities",
+                "stats_divergence","wallex_empty","wallex_wide","wallex_locked",
+                "nobitex_empty","nobitex_wide","nobitex_locked","other_invalid_book"):
         stats[key] = 0
     stats["symbols_requested"] = len(symbols)
     def bump(key:str)->None:
@@ -375,6 +377,7 @@ def scan_opportunities(wallex:WallexClient,nobitex:NobitexClient,
                             "quote_currency":quote_currency})
                     log.warning("WALLEX MARKET-STATS GUARD %s; skipped fail-closed",symbol)
                     bump("invalid_orderbooks")
+                    bump("stats_divergence")
                     continue
         except Exception as exc:
             log.warning("orderbook fetch failed for %s: %s",symbol,exc)
@@ -383,6 +386,17 @@ def scan_opportunities(wallex:WallexClient,nobitex:NobitexClient,
             bump("invalid_orderbooks")
             wallex_reason=_orderbook_rejection_reason(wb,wa)
             nobitex_reason=_orderbook_rejection_reason(nb,na)
+            for venue, reason in (("wallex", wallex_reason), ("nobitex", nobitex_reason)):
+                if reason is None:
+                    continue
+                if reason.startswith("empty_"):
+                    bump(f"{venue}_empty")
+                elif reason == "spread_over_limit":
+                    bump(f"{venue}_wide")
+                elif reason == "locked_or_crossed":
+                    bump(f"{venue}_locked")
+                else:
+                    bump("other_invalid_book")
             if diagnostics is not None:
                 diagnostics.append({"symbol":symbol,
                     "reason":f"دفتر سفارش نامعتبر؛ والکس: {wallex_reason or 'معتبر'}؛ نوبیتکس: {nobitex_reason or 'معتبر'}",
