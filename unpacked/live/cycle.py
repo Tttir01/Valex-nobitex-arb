@@ -564,6 +564,42 @@ def execute_fiat_paper_opportunity(opp:ArbitrageOpportunity,amount_toman:float,e
     namespace=execution_id or str(int(datetime.now(timezone.utc).timestamp()))
     identity="|".join((opp.symbol.upper(),opp.buy_exchange.lower(),opp.sell_exchange.lower(),f"{amount_toman:.2f}",str(namespace)))
     tag=hashlib.sha256(identity.encode("utf-8")).hexdigest()[:24]
+    db_dsn=os.getenv("SUPABASE_DB_URL","").strip()
+    db_required=os.getenv("PAPER_DB_REQUIRED","false").strip().lower() in ("1","true","yes","on")
+    if db_dsn or db_required:
+        if not db_dsn:
+            return {"executed":False,"error":"SUPABASE_DB_URL_REQUIRED; persistent paper store unavailable; no local fallback"}
+        quantity=amount_toman/opp.buy_price
+        buy_cost=quantity*opp.buy_price
+        sell_proceeds=quantity*opp.sell_price
+        gross=sell_proceeds-buy_cost
+        fees=buy_cost*FEE_BUY+sell_proceeds*FEE_SELL
+        slippage_cost=(buy_cost+sell_proceeds)*max(0.0,SLIPPAGE_BPS)/10000.0
+        transfer_cost=buy_cost*max(0.0,TRANSFER_COST)
+        net=gross-fees-slippage_cost-transfer_cost
+        try:
+            from live.paper_store_postgres import PostgresFiatPaperStore
+            stored=PostgresFiatPaperStore(db_dsn).record_pair(
+                execution_id=tag, symbol=opp.symbol,
+                buy_exchange=opp.buy_exchange, sell_exchange=opp.sell_exchange,
+                quantity=quantity, buy_price=opp.buy_price, sell_price=opp.sell_price,
+                buy_cost=buy_cost, sell_proceeds=sell_proceeds, gross=gross,
+                fees=fees, slippage_cost=slippage_cost, transfer_cost=transfer_cost,
+                net=net, max_daily_loss=MAX_DAILY_LOSS_TOMAN,
+                cooldown_seconds=COOLDOWN_SECONDS,
+            )
+            if not stored.get("executed"):
+                return stored
+            return {**stored, "symbol":opp.symbol, "quantity":quantity,
+                    "buy_price":opp.buy_price, "sell_price":opp.sell_price,
+                    "gross_pnl_toman":gross, "fees_toman":fees,
+                    "slippage_cost_toman":slippage_cost,
+                    "transfer_cost_toman":transfer_cost, "paper_pnl_toman":net,
+                    "reconciliation":{"ok":True,"backend":"supabase-postgres","orders":2},
+                    "message":"FIAT PAPER SIMULATION ONLY — durable atomic database record; no exchange order sent."}
+        except Exception as db_exc:
+            log.error("SUPABASE PAPER LEDGER FAILED CLOSED: %s", type(db_exc).__name__)
+            return {"executed":False,"error":"SUPABASE_PAPER_LEDGER_FAILED_CLOSED: "+type(db_exc).__name__}
     ledger=PaperLedger(os.getenv("FIAT_PAPER_LEDGER_PATH","data/fiat-paper-orders.json"))
     buy_id=f"{tag}-buy"; sell_id=f"{tag}-sell"
     existing={x.client_order_id for x in ledger.list_orders()}
