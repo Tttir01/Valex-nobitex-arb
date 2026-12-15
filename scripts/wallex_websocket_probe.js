@@ -5,7 +5,7 @@ const io = require("socket.io-client");
 
 const SYMBOL = (process.env.WALLEX_PROBE_SYMBOL || "USDTTMN").trim().toUpperCase();
 const WAIT_MS = Math.max(5000, Math.min(20000, Number(process.env.WALLEX_PROBE_WAIT_MS || 15000)));
-const channels = ["buyDepth", "sellDepth", "marketCap"].map((suffix) => `${SYMBOL}@${suffix}`);
+const channels = ["buyDepth", "sellDepth", "trade", "marketCap"].map((suffix) => `${SYMBOL}@${suffix}`);
 console.log(JSON.stringify({ event: "probe_start", symbol: SYMBOL, wait_ms: WAIT_MS, channels, mode: "public_read_only" }));
 const received = new Map(channels.map((channel) => [channel, null]));
 let finished = false;
@@ -18,15 +18,21 @@ function summarize(channel, data) {
     levels = keys.filter((key) => /^\d+$/.test(key)).length;
     if (Array.isArray(data)) levels = data.length;
   }
+  const isTrade = channel.endsWith("@trade");
+  const rawTimestamp = isTrade && data && typeof data === "object" ? data.timestamp : null;
+  const tradeTimestampValid = typeof rawTimestamp === "string" && Number.isFinite(Date.parse(rawTimestamp));
   return {
     channel,
     received_at: new Date().toISOString(),
     payload_type: Array.isArray(data) ? "array" : typeof data,
     top_level_keys: keys.slice(0, 12),
     levels,
-    valid: channel.endsWith("@marketCap")
-      ? Boolean(data && typeof data === "object" && data.symbol)
-      : levels > 0
+    trade_timestamp: tradeTimestampValid ? rawTimestamp : null,
+    valid: isTrade
+      ? tradeTimestampValid
+      : channel.endsWith("@marketCap")
+        ? Boolean(data && typeof data === "object" && data.symbol)
+        : levels > 0
   };
 }
 
@@ -43,10 +49,11 @@ function finish(socket, reason) {
     results,
     buy_depth_ok: Boolean(received.get(channels[0])?.valid),
     sell_depth_ok: Boolean(received.get(channels[1])?.valid),
-    market_cap_received: Boolean(received.get(channels[2])?.valid)
+    trade_stream_ok: Boolean(received.get(channels[2])?.valid),
+    market_cap_received: Boolean(received.get(channels[3])?.valid)
   }, null, 2));
   socket.close();
-  if (!received.get(channels[0])?.valid || !received.get(channels[1])?.valid) process.exitCode = 1;
+  if (!received.get(channels[0])?.valid || !received.get(channels[1])?.valid || !received.get(channels[2])?.valid) process.exitCode = 1;
 }
 
 const socket = io("https://api.wallex.ir", {
@@ -71,7 +78,7 @@ socket.on("Broadcaster", (channel, data) => {
     received.set(channel, summary);
     console.log(JSON.stringify({ event: "broadcaster_data", ...summary }));
   }
-  if (received.get(channels[0])?.valid && received.get(channels[1])?.valid) {
+  if (received.get(channels[0])?.valid && received.get(channels[1])?.valid && received.get(channels[2])?.valid) {
     finish(socket, "both_depth_channels_received");
   }
 });
