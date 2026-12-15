@@ -58,7 +58,7 @@ class TelegramNotifyRetryTests(unittest.TestCase):
             telegram_notify.urllib.request, "urlopen",
             side_effect=TimeoutError("read timed out"),
         ) as urlopen:
-            with self.assertRaisesRegex(RuntimeError, "delivery status may be unknown"):
+            with self.assertRaisesRegex(RuntimeError, "reason_type=TimeoutError.*delivery status may be unknown"):
                 telegram_notify.send_message("test")
         urlopen.assert_called_once()
 
