@@ -32,9 +32,12 @@ def main() -> int:
 
     try:
         import psycopg
+        from psycopg.rows import dict_row
         from live.paper_store_postgres import PostgresFiatPaperStore
 
-        connection = psycopg.connect(dsn, connect_timeout=10, sslmode="require")
+        connection = psycopg.connect(
+            dsn, connect_timeout=10, sslmode="require", row_factory=dict_row
+        )
         execution_id = "rollback-check-" + uuid.uuid4().hex
         try:
             store = PostgresFiatPaperStore(dsn)
@@ -61,9 +64,9 @@ def main() -> int:
                 first = store.record_pair(**args)
                 second = store.record_pair(**args)
                 count = connection.execute(
-                    "select count(*) from private.paper_orders where execution_id=%s",
+                    "select count(*)::int as n from private.paper_orders where execution_id=%s",
                     (execution_id,),
-                ).fetchone()[0]
+                ).fetchone()["n"]
 
             if not first.get("executed") or first.get("duplicate") is not False:
                 raise AssertionError("first call did not create a new paper pair")
