@@ -266,6 +266,7 @@ def main():
             paper_attempt_count = 0
             paper_executed_count = 0
             balance_results: dict[str, tuple[bool, str]] = {}
+            paper_results: dict[str, str] = {}
             # Check every qualifying opportunity, but cap paper execution per cycle.
             max_paper_attempts = 5
             for opportunity in opportunities:
@@ -280,6 +281,7 @@ def main():
                     balance_results[balance_key] = (
                         False, "PUBLIC_SCAN_ONLY: private account access disabled"
                     )
+                    paper_results[balance_key] = "NOT_RUN: PUBLIC_SCAN_ONLY"
                     theoretical_count += 1
                     log.info("PUBLIC SIGNAL ONLY %s: private account access disabled; no paper ledger or exchange order",
                              opportunity.symbol)
@@ -288,6 +290,7 @@ def main():
                     balance_results[balance_key] = (
                         False, "account API or open-order safety check failed"
                     )
+                    paper_results[balance_key] = "NOT_RUN: account/open-order safety gate failed"
                     theoretical_count += 1
                     log.warning("THEORETICAL ONLY %s: account API unavailable; no paper ledger entry",
                                 opportunity.symbol)
@@ -305,6 +308,7 @@ def main():
                     )
                 balance_results[balance_key] = (eligible, balance_reason)
                 if not eligible:
+                    paper_results[balance_key] = "NOT_RUN: balance gate blocked"
                     theoretical_count += 1
                     log.info("THEORETICAL ONLY %s buy=%s sell=%s: %s",
                              opportunity.symbol, opportunity.buy_exchange,
@@ -312,6 +316,7 @@ def main():
                     continue
                 balance_ready_count += 1
                 if paper_attempt_count >= max_paper_attempts:
+                    paper_results[balance_key] = "NOT_RUN: per-cycle paper execution cap"
                     log.info("PAPER EXECUTION CAP reached; balance-qualified opportunity %s not executed this cycle",
                              opportunity.symbol)
                     continue
@@ -322,6 +327,7 @@ def main():
                         opportunity, TRADE_AMOUNT_TOMAN, execution_id=execution_id
                     )
                     if result.get("executed"):
+                        paper_results[balance_key] = "PAPER_RECORDED"
                         paper_executed_count += 1
                         log.info(
                             "FIAT PAPER %s buy=%s sell=%s gross=%.2f fees=%.2f net=%.2f Toman daily_net=%.2f trades=%d duplicate=%s",
@@ -331,6 +337,7 @@ def main():
                             result.get("trade_count", 0), result.get("duplicate", False),
                         )
                     else:
+                        paper_results[balance_key] = "NOT_RECORDED: " + str(result.get("error", "unknown reason"))[:180]
                         log.warning("FIAT PAPER execution skipped for %s: %s",
                                     opportunity.symbol, result.get("error", "unknown reason"))
                     continue
@@ -338,6 +345,7 @@ def main():
                     opportunity, False, risk, args.amount, execution_id=execution_id
                 )
                 if result.get("executed"):
+                    paper_results[balance_key] = "PAPER_RECORDED"
                     paper_executed_count += 1
                     log.info(
                         "PAPER %s buy %s %.8g / sell %s %.8g / paper_pnl=%.8g quote fees=%.8g duplicate=%s",
@@ -347,6 +355,7 @@ def main():
                         result.get("duplicate", False),
                     )
                 else:
+                    paper_results[balance_key] = "NOT_RECORDED: " + str(result.get("error", "unknown reason"))[:180]
                     log.warning("PAPER execution skipped for %s: %s",
                                 opportunity.symbol, result.get("error", "unknown reason"))
             log.info(
@@ -382,6 +391,7 @@ def main():
                     opportunities, usdt_toman_rate=usdt_toman_rate, rate_source=rate_source,
                     rejected_diagnostics=scan_diagnostics,
                     balance_results=balance_results,
+                    paper_results=paper_results,
                 )
             except Exception as exc:
                 log.warning("Opportunity notifier unavailable; scan continues: %s", type(exc).__name__)
