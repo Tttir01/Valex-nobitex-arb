@@ -65,6 +65,7 @@ jobs:
           PAPER_VIRTUAL_INVENTORY: "true"
           ENABLE_LIVE_TRADING: "false"
           HTTP_TIMEOUT: "10"
+          TELEGRAM_HTTP_TIMEOUT: "30"
           WALLEX_API_KEY: ${{ secrets.WALLEX_API_KEY }}
           NOBITEX_API_KEY: ${{ secrets.NOBITEX_API_KEY }}
           NOBITEX_API_PRIVATE_KEY: ${{ secrets.NOBITEX_API_PRIVATE_KEY }}
@@ -97,6 +98,7 @@ jobs:
           PUBLIC_SCAN_ONLY: "false"
           ENABLE_LIVE_TRADING: "false"
           HTTP_TIMEOUT: "10"
+          TELEGRAM_HTTP_TIMEOUT: "30"
           WALLEX_API_KEY: ${{ secrets.WALLEX_API_KEY }}
           NOBITEX_API_KEY: ${{ secrets.NOBITEX_API_KEY }}
           NOBITEX_API_PRIVATE_KEY: ${{ secrets.NOBITEX_API_PRIVATE_KEY }}
