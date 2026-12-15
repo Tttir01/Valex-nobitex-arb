@@ -256,5 +256,64 @@ class TrianglePaperTests(unittest.TestCase):
         )
 
 
+    def test_crash_after_all_fills_before_risk_commit_recovers_pnl_once(self):
+        from live.paper_ledger import PaperLedger
+
+        with patch("live.triangle_paper._atomic_json", side_effect=RuntimeError("risk commit interrupted")):
+            with self.assertRaisesRegex(RuntimeError, "risk commit interrupted"):
+                simulate_triangle_paper(
+                    self.triangle, self.books, fee_buy=0, fee_sell=0,
+                    slippage_bps=0, execution_id="crash-after-third-leg",
+                )
+
+        ledger = PaperLedger(self.ledger_path)
+        reconciled = ledger.reconcile()
+        self.assertTrue(reconciled["ok"])
+        self.assertEqual(reconciled["filled"], 3)
+
+        recovered = simulate_triangle_paper(
+            self.triangle, self.books, fee_buy=0, fee_sell=0,
+            slippage_bps=0, execution_id="crash-after-third-leg",
+        )
+        self.assertTrue(recovered["executed"])
+        self.assertTrue(recovered["duplicate"])
+        self.assertEqual(recovered["trade_count"], 1)
+        with open(self.risk_path, encoding="utf-8") as stream:
+            risk = json.load(stream)
+        self.assertEqual(risk["trade_count"], 1)
+        self.assertAlmostEqual(risk["daily_pnl_toman"], recovered["paper_pnl_toman"])
+
+        retried = simulate_triangle_paper(
+            self.triangle, self.books, fee_buy=0, fee_sell=0,
+            slippage_bps=0, execution_id="crash-after-third-leg",
+        )
+        self.assertTrue(retried["duplicate"])
+        self.assertEqual(retried["trade_count"], 1)
+        with open(self.risk_path, encoding="utf-8") as stream:
+            self.assertEqual(json.load(stream)["trade_count"], 1)
+
+    def test_concurrent_same_execution_id_is_idempotent(self):
+        from concurrent.futures import ThreadPoolExecutor
+
+        with patch("live.triangle_paper.COOLDOWN_SECONDS", 0):
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                results = list(pool.map(
+                    lambda _: simulate_triangle_paper(
+                        self.triangle, self.books, fee_buy=0, fee_sell=0,
+                        slippage_bps=0, execution_id="same-concurrent-run",
+                    ),
+                    range(2),
+                ))
+
+        self.assertTrue(all(result["executed"] for result in results))
+        self.assertEqual(results[0]["order_ids"], results[1]["order_ids"])
+        self.assertEqual(sum(bool(result["duplicate"]) for result in results), 1)
+        with open(self.risk_path, encoding="utf-8") as stream:
+            risk = json.load(stream)
+        self.assertEqual(risk["trade_count"], 1)
+        self.assertEqual(len(risk["recorded_execution_ids"]), 1)
+        self.assertAlmostEqual(risk["daily_pnl_toman"], results[0]["paper_pnl_toman"])
+
+
 if __name__ == "__main__":
     unittest.main()
