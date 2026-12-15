@@ -218,6 +218,34 @@ class ScannerTests(unittest.TestCase):
         self.assertEqual(client.calls,["ABCUSDT"])
         self.assertEqual(_top_of_book(recovered),(99.0,101.0))
 
+    def test_failed_wallex_single_recovery_discards_suspicious_bulk_book(self):
+        class FakeWallex:
+            def get_depth(self,symbol):
+                raise RuntimeError("temporary endpoint failure")
+        suspicious={"bid":[{"price":"50","quantity":2}],
+                    "ask":[{"price":"150","quantity":3}]}
+        recovered,used=_wallex_book_with_single_fallback(
+            FakeWallex(),"ABCUSDT",suspicious,force_refresh=True
+        )
+        self.assertFalse(used)
+        self.assertEqual(recovered,{})
+        self.assertEqual(_top_of_book(recovered),(0.0,0.0))
+        self.assertFalse(_valid_orderbook(*_top_of_book(recovered)))
+
+    def test_invalid_wallex_single_recovery_discards_suspicious_bulk_book(self):
+        class FakeWallex:
+            def get_depth(self,symbol):
+                return {"bid":[{"price":"50","quantity":2}],
+                        "ask":[{"price":"150","quantity":3}]}
+        suspicious={"bid":[{"price":"50","quantity":2}],
+                    "ask":[{"price":"150","quantity":3}]}
+        recovered,used=_wallex_book_with_single_fallback(
+            FakeWallex(),"ABCUSDT",suspicious,force_refresh=True
+        )
+        self.assertFalse(used)
+        self.assertEqual(recovered,{})
+        self.assertFalse(_valid_orderbook(*_top_of_book(recovered)))
+
     def test_valid_wallex_bulk_book_does_not_make_single_market_request(self):
         class FakeWallex:
             def get_depth(self,symbol): raise AssertionError("unexpected fallback")
