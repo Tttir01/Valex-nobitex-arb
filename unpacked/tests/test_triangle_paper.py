@@ -2,6 +2,8 @@ import json
 import os
 import tempfile
 import unittest
+from datetime import datetime, timezone
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from live.single_exchange import find_toman_triangles
@@ -60,6 +62,43 @@ class TrianglePaperTests(unittest.TestCase):
         self.assertTrue(second["duplicate"])
         self.assertEqual(second["trade_count"], 1)
         self.assertEqual(second["order_ids"], first["order_ids"])
+
+    def test_projected_daily_loss_limit_blocks_before_any_paper_order(self):
+        today = datetime.now(timezone.utc).date().isoformat()
+        with open(self.risk_path, "w", encoding="utf-8") as stream:
+            json.dump({
+                "mode": "triangle-paper-risk",
+                "day": today,
+                "daily_pnl_toman": -900.0,
+                "trade_count": 1,
+                "last_trade_ts": 0.0,
+                "recorded_execution_ids": [],
+            }, stream)
+
+        losing_triangle = SimpleNamespace(
+            exchange="wallex",
+            path=("TMN", "USDT", "BTC", "TMN"),
+            markets=("USDTTMN", "BTCUSDT", "BTCTMN"),
+            start_toman=1000.0,
+            final_toman=900.0,
+        )
+        fills = [
+            ({"side": "buy", "quantity": 1.0, "price": 1.0}, 950.0),
+            ({"side": "buy", "quantity": 1.0, "price": 1.0}, 925.0),
+            ({"side": "sell", "quantity": 1.0, "price": 1.0}, 900.0),
+        ]
+        with patch("live.triangle_paper.MAX_DAILY_LOSS_TOMAN", 1000.0):
+            with patch("live.triangle_paper._leg_fill", side_effect=fills):
+                result = simulate_triangle_paper(
+                    losing_triangle,
+                    {market: {} for market in losing_triangle.markets},
+                    execution_id="projected-loss-limit",
+                )
+
+        self.assertFalse(result["executed"])
+        self.assertEqual(result["error"], "TRIANGLE_PAPER_PROJECTED_DAILY_LOSS_LIMIT")
+        self.assertAlmostEqual(result["projected_daily_pnl_toman"], -1000.0)
+        self.assertFalse(os.path.exists(self.ledger_path))
 
     def test_missing_depth_fails_without_creating_orders(self):
         books = dict(self.books)
