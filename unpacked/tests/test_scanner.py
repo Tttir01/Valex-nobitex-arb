@@ -629,27 +629,27 @@ class ScanStatsTests(unittest.TestCase):
         self.assertEqual(stats["wallex_empty"], 0)
         self.assertEqual(stats["wallex_recovery_failed"], 0)
 
-    def test_failed_forced_wallex_refresh_is_not_misreported_as_empty(self):
+    def test_failed_wallex_refresh_preserves_initial_wide_spread_reason(self):
         class BulkWallex(self.FakeExchange):
             def get_all_depths(self):
                 return {"TESTUSDT": {
-                    "bid": [{"price": "99", "quantity": "5"}],
-                    "ask": [{"price": "101", "quantity": "5"}],
+                    "bid": [{"price": "40", "quantity": "5"}],
+                    "ask": [{"price": "50", "quantity": "5"}],
                 }}
             def get_depth(self, symbol):
                 return {"bid": [], "ask": []}
         class BulkNobitex(self.FakeExchange):
             def get_all_depths(self):
                 return {"TESTUSDT": {
-                    "bids": [["120", "5"]], "asks": [["121", "5"]],
+                    "bids": [["60", "5"]], "asks": [["61", "5"]],
                     "lastUpdate": time.time() * 1000,
                 }}
         wallex = BulkWallex({
-            "bid": [{"price": "99", "quantity": "5"}],
-            "ask": [{"price": "101", "quantity": "5"}],
+            "bid": [{"price": "40", "quantity": "5"}],
+            "ask": [{"price": "50", "quantity": "5"}],
         })
         nobitex = BulkNobitex({
-            "bids": [["120", "5"]], "asks": [["121", "5"]],
+            "bids": [["60", "5"]], "asks": [["61", "5"]],
             "lastUpdate": time.time() * 1000,
         })
         stats = {}
@@ -659,7 +659,7 @@ class ScanStatsTests(unittest.TestCase):
         )
         self.assertEqual(result, [])
         self.assertEqual(stats["invalid_orderbooks"], 1)
-        self.assertEqual(stats["wallex_recovery_failed"], 1)
+        self.assertEqual(stats["wallex_wide"], 1)
         self.assertEqual(stats["wallex_empty"], 0)
 
     def test_scan_stats_count_valid_books_and_profit_rejections(self):
