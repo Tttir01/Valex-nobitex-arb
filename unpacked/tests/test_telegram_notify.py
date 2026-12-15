@@ -39,6 +39,20 @@ class TelegramNotifyRetryTests(unittest.TestCase):
         self.assertEqual(urlopen.call_args.kwargs["timeout"], 15)
         sleep.assert_called_once_with(1)
 
+    def test_honors_telegram_retry_after_without_truncating(self):
+        success = io.BytesIO(json.dumps({"ok": True, "result": {}}).encode())
+        responses = [
+            _http_error(429, b'{"parameters":{"retry_after":9}}'),
+            success,
+        ]
+        with (
+            patch.object(telegram_notify.urllib.request, "urlopen", side_effect=responses) as urlopen,
+            patch.object(telegram_notify.time, "sleep") as sleep,
+        ):
+            telegram_notify.send_message("test")
+        self.assertEqual(urlopen.call_count, 2)
+        sleep.assert_called_once_with(9)
+
     def test_uses_dedicated_bounded_telegram_timeout(self):
         success = io.BytesIO(json.dumps({"ok": True, "result": {}}).encode())
         with patch.dict(os.environ, {"TELEGRAM_HTTP_TIMEOUT": "30"}):
