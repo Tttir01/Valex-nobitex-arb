@@ -273,7 +273,8 @@ def scan_opportunities(wallex:WallexClient,nobitex:NobitexClient,
                 "orderbooks_received","stale_nobitex","invalid_orderbooks","depth_ineligible",
                 "below_min_profit","stale_wallex","qualifying_opportunities",
                 "stats_divergence","wallex_empty","wallex_wide","wallex_locked",
-                "nobitex_empty","nobitex_wide","nobitex_locked","other_invalid_book"):
+                "wallex_recovery_failed","nobitex_empty","nobitex_wide",
+                "nobitex_locked","other_invalid_book"):
         stats[key] = 0
     stats["symbols_requested"] = len(symbols)
     def bump(key:str)->None:
@@ -336,6 +337,10 @@ def scan_opportunities(wallex:WallexClient,nobitex:NobitexClient,
                 # of unnecessary single-market requests on every scan.
                 raw_wb,raw_wa=_top_of_book(w_depth)
                 raw_nb,raw_na=_top_of_book(n_depth)
+                # Preserve the original bulk-book rejection reason before a
+                # failed single-book refresh deliberately discards that snapshot.
+                wallex_original_reason=_orderbook_rejection_reason(raw_wb,raw_wa)
+                wallex_recovery_failed=False
                 wallex_suspicious=not _valid_orderbook(raw_wb,raw_wa)
                 nobitex_valid=_valid_orderbook(raw_nb,raw_na)
                 apparent_edge=(
@@ -347,6 +352,7 @@ def scan_opportunities(wallex:WallexClient,nobitex:NobitexClient,
                 w_depth,_=_wallex_book_with_single_fallback(
                     wallex,symbol,w_depth,force_refresh=refresh_suspicious
                 )
+                wallex_recovery_failed=not bool(w_depth)
                 nobitex_age=_timestamp_age_seconds(_unwrap_depth(n_depth).get("lastUpdate"))
                 if nobitex_age is None or nobitex_age < -30 or nobitex_age > 180:
                     bump("stale_nobitex")
@@ -386,10 +392,17 @@ def scan_opportunities(wallex:WallexClient,nobitex:NobitexClient,
             bump("invalid_orderbooks")
             wallex_reason=_orderbook_rejection_reason(wb,wa)
             nobitex_reason=_orderbook_rejection_reason(nb,na)
+            if wallex_recovery_failed:
+                if wallex_original_reason is not None:
+                    wallex_reason=wallex_original_reason
+                else:
+                    wallex_reason="recovery_failed"
             for venue, reason in (("wallex", wallex_reason), ("nobitex", nobitex_reason)):
                 if reason is None:
                     continue
-                if reason.startswith("empty_"):
+                if venue=="wallex" and reason=="recovery_failed":
+                    bump("wallex_recovery_failed")
+                elif reason.startswith("empty_"):
                     bump(f"{venue}_empty")
                 elif reason == "spread_over_limit":
                     bump(f"{venue}_wide")
