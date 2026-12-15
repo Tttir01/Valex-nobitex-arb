@@ -61,7 +61,7 @@ def _load_state(path: Path) -> dict:
         return {}
 
 
-def notify_opportunities(opportunities: Iterable[ArbitrageOpportunity], usdt_toman_rate: float | None = None, rate_source: str = "نوبیتکس", rejected_diagnostics: Iterable[dict] = (), balance_results: dict[str, tuple[bool, str]] | None = None) -> int:
+def notify_opportunities(opportunities: Iterable[ArbitrageOpportunity], usdt_toman_rate: float | None = None, rate_source: str = "نوبیتکس", rejected_diagnostics: Iterable[dict] = (), balance_results: dict[str, tuple[bool, str]] | None = None, paper_results: dict[str, str] | None = None) -> int:
     """Report every qualifying opportunity; cooldown suppresses alerts, not visibility."""
     token = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
     chat_id = os.getenv("TELEGRAM_CHAT_ID", "").strip()
@@ -110,6 +110,7 @@ def notify_opportunities(opportunities: Iterable[ArbitrageOpportunity], usdt_tom
         "حالت اجرا: PAPER ONLY؛ این گزارش به‌تنهایی تأیید موجودی یا مجوز معامله واقعی نیست."
     )
     balance_results = balance_results or {}
+    paper_results = paper_results or {}
 
     def _balance_key(opp: ArbitrageOpportunity) -> str:
         return "|".join((opp.symbol.upper(), opp.buy_exchange.lower(), opp.sell_exchange.lower()))
@@ -125,6 +126,14 @@ def notify_opportunities(opportunities: Iterable[ArbitrageOpportunity], usdt_tom
             return "BALANCE_READY_PAPER_ONLY — موجودی آزاد و کنترل سفارش باز تأیید شد"
         safe_reason = str(reason or "کنترل موجودی ناموفق")[:150]
         return f"THEORETICAL_ONLY — {safe_reason}"
+
+    def _paper_status(opp: ArbitrageOpportunity) -> str:
+        status = paper_results.get(_balance_key(opp))
+        if status is None:
+            return "NOT_REPORTED — وضعیت اجرای Paper ثبت نشده"
+        if status == "PAPER_RECORDED":
+            return "PAPER_RECORDED — در دفتر شبیه‌سازی ثبت شد؛ سفارش واقعی ارسال نشد"
+        return f"PAPER_NOT_RECORDED — {str(status)[:200]}"
 
     balance_ready_count = sum(
         1 for opp in items
@@ -221,9 +230,9 @@ def notify_opportunities(opportunities: Iterable[ArbitrageOpportunity], usdt_tom
             "⚠️ ارقام تخمینی‌اند؛ عمق بازار، کارمزد و لغزش قیمت می‌توانند نتیجه واقعی را تغییر دهند.",
             "",
         ])
-        # Keep the Telegram message comfortably below the 4000-character Bot API limit.
-        shown = items[:20]
-        for index, opp in enumerate(shown, 1):
+        # Include every qualifying opportunity; the multipart sender below
+        # splits long reports without dropping candidates.
+        for index, opp in enumerate(items, 1):
             status = "🆕 هشدار تازه" if freshness[id(opp)] else "🔁 در بازه جلوگیری از تکرار"
             lines.append(
                 f"{index}) {opp.symbol} | خرید {opp.buy_exchange} → فروش {opp.sell_exchange}\n"
@@ -234,10 +243,9 @@ def notify_opportunities(opportunities: Iterable[ArbitrageOpportunity], usdt_tom
                    + (f" ≈ {opp.estimated_net_profit_quote * usdt_toman_rate:,.0f} تومان" if usdt_toman_rate and usdt_toman_rate > 0 else "")
                    if getattr(opp, "quote_currency", "USDT") == "USDT"
                    else f"{opp.estimated_net_profit_quote:,.0f} تومان")
-                + f" | {status}"
+                + f" | {status}\n"
+                + f"   وضعیت شبیه‌سازی: {_paper_status(opp)}"
             )
-        if len(items) > len(shown):
-            lines.append(f"… و {len(items) - len(shown)} فرصت دیگر؛ برای جلوگیری از طولانی‌شدن پیام نمایش داده نشد.")
 
     near_miss_ids = {id(row) for row in below_threshold_near_misses}
     safety_rejected = [row for row in rejected if id(row) not in near_miss_ids]
