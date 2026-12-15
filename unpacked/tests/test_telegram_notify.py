@@ -30,8 +30,10 @@ class TelegramNotifyRetryTests(unittest.TestCase):
     def test_retries_explicit_telegram_429_then_succeeds(self):
         success = io.BytesIO(json.dumps({"ok": True, "result": {}}).encode())
         responses = [_http_error(429, b'{"parameters":{"retry_after":1}}'), success]
-        with patch.object(telegram_notify.urllib.request, "urlopen", side_effect=responses) as urlopen, \\
-             patch.object(telegram_notify.time, "sleep") as sleep:
+        with (
+            patch.object(telegram_notify.urllib.request, "urlopen", side_effect=responses) as urlopen,
+            patch.object(telegram_notify.time, "sleep") as sleep,
+        ):
             telegram_notify.send_message("test")
         self.assertEqual(urlopen.call_count, 2)
         sleep.assert_called_once_with(1)
