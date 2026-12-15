@@ -36,7 +36,9 @@ def send_message(text: str) -> None:
                 retry_after = int(error_body.get("parameters", {}).get("retry_after", 1))
             except (ValueError, TypeError, AttributeError):
                 pass
-            time.sleep(min(max(retry_after, 1), 5))
+            # Telegram's retry_after is authoritative. Do not truncate it to
+            # five seconds: doing so can trigger another 429 and lose the report.
+            time.sleep(max(retry_after, 1))
         except (urllib.error.URLError, TimeoutError) as exc:
             elapsed = max(0.0, time.monotonic() - send_started)
             reason = exc.reason if isinstance(exc, urllib.error.URLError) else exc
