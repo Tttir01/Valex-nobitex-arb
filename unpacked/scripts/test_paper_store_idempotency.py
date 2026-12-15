@@ -1,8 +1,9 @@
 """Rollback-only PostgreSQL integration check for durable paper idempotency.
 
-Two calls share one uncommitted transaction: the first records a simulated pair,
-the second must recognize it as a duplicate. The transaction is always rolled
-back, so this check leaves no rows or risk-state changes behind.
+Two store instances share one uncommitted database transaction: the first records
+a simulated pair, and the second must recognize it as a duplicate. This checks
+fresh-instance retry behavior, not an independent process/database connection.
+The transaction is always rolled back, leaving no rows or risk-state changes.
 """
 from __future__ import annotations
 
@@ -41,7 +42,7 @@ def main() -> int:
         execution_id = "rollback-check-" + uuid.uuid4().hex
         try:
             store = PostgresFiatPaperStore(dsn)
-            restarted_store = PostgresFiatPaperStore(dsn)
+            retry_store = PostgresFiatPaperStore(dsn)
             with patch.object(store, "_connect",
                               side_effect=lambda: RollbackOnlyConnection(connection)), \
                  patch.object(restarted_store, "_connect",
@@ -65,7 +66,7 @@ def main() -> int:
                     cooldown_seconds=0,
                 )
                 first = store.record_pair(**args)
-                # A fresh store instance represents a restarted worker/process.
+                # Retry through a fresh store instance; the DB transaction is shared.
                 second = restarted_store.record_pair(**args)
                 count = connection.execute(
                     "select count(*)::int as n from private.paper_orders where execution_id=%s",
@@ -81,7 +82,7 @@ def main() -> int:
             if first.get("daily_pnl_toman") != second.get("daily_pnl_toman"):
                 raise AssertionError("duplicate retry changed recovered daily PnL")
 
-            print("PAPER_IDEMPOTENCY_TEST_OK first=recorded restarted_worker_retry=duplicate legs=2 risk_unchanged=true rollback=true")
+            print("PAPER_IDEMPOTENCY_TEST_OK first=recorded fresh_instance_retry=duplicate legs=2 risk_unchanged=true rollback=true")
             return 0
         finally:
             connection.rollback()
