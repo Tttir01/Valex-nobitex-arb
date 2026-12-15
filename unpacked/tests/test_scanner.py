@@ -6,7 +6,7 @@ from pathlib import Path
 from unittest.mock import patch
 from live import opportunity_notify
 from live.exchanges import BitpinPublicClient, WallexClient, NobitexClient
-from live.cycle import (_top_of_book,_valid_orderbook,_net_pct,_net_profit_quote,ArbitrageOpportunity,execute_opportunity,execute_fiat_paper_opportunity,
+from live.cycle import (_top_of_book,_valid_orderbook,_orderbook_rejection_reason,_net_pct,_net_profit_quote,ArbitrageOpportunity,execute_opportunity,execute_fiat_paper_opportunity,
                         _level_price_qty,_buy_for_quote,_sell_base,
                         _nobitex_rial_book_to_toman,_book_levels,_wallex_book_with_single_fallback,_timestamp_epoch,_timestamp_age_seconds,_book_diagnostic,_wallex_stats_consistent,scan_opportunities)
 
@@ -173,6 +173,14 @@ class ScannerTests(unittest.TestCase):
         self.assertEqual(_top_of_book({"result":{"bids":[[99,1]],"asks":[[101,1]]}}),(99.0,101.0))
     def test_invalid_book(self):
         self.assertEqual(_top_of_book({}),(0.0,0.0))
+
+    def test_orderbook_rejection_reason_classifies_empty_and_crossed_books(self):
+        self.assertEqual(_orderbook_rejection_reason(0.0, 0.0), "empty_both_sides")
+        self.assertEqual(_orderbook_rejection_reason(0.0, 101.0), "empty_bid")
+        self.assertEqual(_orderbook_rejection_reason(99.0, 0.0), "empty_ask")
+        self.assertEqual(_orderbook_rejection_reason(101.0, 100.0), "locked_or_crossed")
+        self.assertEqual(_orderbook_rejection_reason(100.0, 121.0), "spread_over_limit")
+        self.assertIsNone(_orderbook_rejection_reason(99.0, 100.0))
 
     def test_empty_wallex_bulk_book_recovers_from_single_market_endpoint(self):
         class FakeWallex:
