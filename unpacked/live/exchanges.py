@@ -372,9 +372,20 @@ class WallexClient:
         from datetime import datetime, timezone
         query = urlencode({"symbol": symbol})
         url = f"{self.base}/v1/trades?{query}"
-        req = Request(url, headers={"Accept": "application/json"})
+        req = Request(url, headers={
+            "Accept": "application/json",
+            "Cache-Control": "no-cache, max-age=0",
+            "Pragma": "no-cache",
+        })
         with urlopen(req, timeout=HTTP_TIMEOUT) as resp:
             import json
+            headers = getattr(resp, "headers", None)
+            if headers is None:
+                info = getattr(resp, "info", None)
+                headers = info() if callable(info) else {}
+            cache_status = str(headers.get("X-Cache-Status") or "").strip().upper()
+            if cache_status == "HIT":
+                raise RuntimeError("Wallex recent-trades response was served from cache; freshness cannot be verified")
             payload = json.loads(resp.read())
         if not isinstance(payload, dict) or payload.get("success") is not True:
             raise RuntimeError("Wallex recent-trades response was not successful")
