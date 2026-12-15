@@ -48,6 +48,51 @@ class OpportunityNotifyTests(unittest.TestCase):
             self.assertIn("سود تحقق‌یافته نیست", message)
 
 
+    def test_paper_cooldown_is_reported_without_hiding_the_opportunity(self):
+        opportunity = ArbitrageOpportunity(
+            "COPXONTMN", "nobitex", "wallex", 17350209, 18000007, 2.5283, 8849.16,
+            quote_currency="TOMAN",
+        )
+        key = "COPXONTMN|nobitex|wallex"
+        with tempfile.TemporaryDirectory() as tmp:
+            with patch.dict("os.environ", {
+                "TELEGRAM_BOT_TOKEN": "test-token",
+                "TELEGRAM_CHAT_ID": "test-chat",
+                "TELEGRAM_ALERT_STATE": str(Path(tmp) / "history.json"),
+            }), patch("live.opportunity_notify.PUBLIC_SCAN_ONLY", False), patch(
+                "live.opportunity_notify.send_message"
+            ) as send:
+                notify_opportunities(
+                    [opportunity],
+                    balance_results={key: (True, "free balances sufficient")},
+                    paper_results={key: "NOT_RECORDED: FIAT_PAPER_COOLDOWN (59s)"},
+                )
+        message = "\\n".join(call.args[0] for call in send.call_args_list)
+        self.assertIn("COPXONTMN", message)
+        self.assertIn("2.528", message)
+        self.assertIn("PAPER_NOT_RECORDED", message)
+        self.assertIn("FIAT_PAPER_COOLDOWN (59s)", message)
+
+    def test_more_than_twenty_qualifying_opportunities_are_all_reported(self):
+        opportunities = [
+            ArbitrageOpportunity(
+                f"COIN{i:02d}TMN", "nobitex", "wallex", 100.0, 103.0, 2.5, 2500.0,
+                quote_currency="TOMAN",
+            ) for i in range(27)
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            with patch.dict("os.environ", {
+                "TELEGRAM_BOT_TOKEN": "test-token",
+                "TELEGRAM_CHAT_ID": "test-chat",
+                "TELEGRAM_ALERT_STATE": str(Path(tmp) / "history.json"),
+            }), patch("live.opportunity_notify.send_message") as send:
+                notify_opportunities(opportunities)
+        combined = "\\n".join(call.args[0] for call in send.call_args_list)
+        self.assertGreater(send.call_count, 1)
+        for i in range(27):
+            self.assertIn(f"COIN{i:02d}TMN", combined)
+        self.assertNotIn("فرصت دیگر؛ برای جلوگیری", combined)
+
     def test_balance_results_are_reflected_per_opportunity(self):
         opportunities = [
             ArbitrageOpportunity("TOSHITMN", "wallex", "nobitex", 19.2, 19.87, 2.274, 7959,
