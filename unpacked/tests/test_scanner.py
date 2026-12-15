@@ -63,6 +63,9 @@ class ScannerTests(unittest.TestCase):
         self.assertFalse(_wallex_stats_consistent(99.0,130.0,99.5,101.5))
         self.assertFalse(_wallex_stats_consistent(50.0,101.0,99.5,101.5))
         self.assertTrue(_wallex_stats_consistent(99.0,101.0,None,None))
+        self.assertFalse(_wallex_stats_consistent(float("nan"),101.0,99.5,101.5))
+        self.assertFalse(_wallex_stats_consistent(99.0,float("inf"),99.5,101.5))
+        self.assertFalse(_wallex_stats_consistent(99.0,101.0,99.5,float("nan")))
 
     def test_wallex_market_constraints_expose_independent_stats_prices(self):
         payload={"success":True,"result":{"symbols":{"XPLUSDT":{
