@@ -1,6 +1,7 @@
 import json
 import os
 import tempfile
+import time
 import unittest
 from datetime import datetime, timezone
 from types import SimpleNamespace
@@ -208,10 +209,22 @@ class TrianglePaperTests(unittest.TestCase):
         self.assertEqual(interrupted["filled"], 1)
         self.assertEqual(interrupted["open"], 1)
 
-        recovered = simulate_triangle_paper(
-            self.triangle, self.books, fee_buy=0, fee_sell=0,
-            slippage_bps=0, execution_id="restart-recovery",
-        )
+        # Recovery must finish an already-started paper cycle even if the
+        # daily risk threshold was reached after the process interruption.
+        with open(self.risk_path, "w", encoding="utf-8") as stream:
+            json.dump({
+                "mode": "triangle-paper-risk",
+                "day": datetime.now(timezone.utc).date().isoformat(),
+                "daily_pnl_toman": -1000.0,
+                "trade_count": 1,
+                "last_trade_ts": time.time(),
+                "recorded_execution_ids": [],
+            }, stream)
+        with patch("live.triangle_paper.MAX_DAILY_LOSS_TOMAN", 1000.0):
+            recovered = simulate_triangle_paper(
+                self.triangle, self.books, fee_buy=0, fee_sell=0,
+                slippage_bps=0, execution_id="restart-recovery",
+            )
         self.assertTrue(recovered["executed"])
         self.assertTrue(recovered["reconciliation"]["ok"])
         self.assertEqual(recovered["reconciliation"]["filled"], 3)
