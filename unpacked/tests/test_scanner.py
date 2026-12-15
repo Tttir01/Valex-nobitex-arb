@@ -79,6 +79,22 @@ class ScannerTests(unittest.TestCase):
         self.assertEqual(rules["stats_ask"],0.0473)
         self.assertEqual(rules["stats_last"],0.0470)
 
+    def test_wallex_market_constraints_reject_non_finite_stats_prices(self):
+        for raw in ("Infinity", "NaN", "-Infinity"):
+            payload={"success":True,"result":{"symbols":{"XPLUSDT":{
+                "minNotional":"10","minQty":"1","quoteAsset":"USDT",
+                "stats":{"bidPrice":raw,"askPrice":"0.0473","lastPrice":raw}
+            }}}}
+            class Response:
+                def __enter__(self): return self
+                def __exit__(self,*args): return False
+                def read(self): return json.dumps(payload).encode()
+            with patch("live.exchanges.urlopen",return_value=Response()):
+                rules=WallexClient().get_market_constraints("XPLUSDT")
+            self.assertIsNone(rules["stats_bid"],raw)
+            self.assertEqual(rules["stats_ask"],0.0473)
+            self.assertIsNone(rules["stats_last"],raw)
+
     def test_wallex_bulk_orderbooks_parse_documented_result_map(self):
         payload = {"success": True, "result": {
             "BTCUSDT": {"bids": [["10", "2"]], "asks": [["11", "3"]]},
