@@ -1,6 +1,7 @@
 """Minimal Telegram Bot API notifier. Never logs the bot token."""
 from __future__ import annotations
-import json, os, urllib.error, urllib.request
+import json, os, time, urllib.error, urllib.request
+
 
 def send_message(text: str) -> None:
     token = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
@@ -12,21 +13,37 @@ def send_message(text: str) -> None:
     url = f"https://api.telegram.org/bot{token}/sendMessage"
     payload = json.dumps({"chat_id": chat_id, "text": text, "disable_web_page_preview": True}).encode("utf-8")
     request = urllib.request.Request(url, data=payload, headers={"Content-Type": "application/json"}, method="POST")
-    try:
-        with urllib.request.urlopen(request, timeout=15) as response:
-            result = json.loads(response.read().decode("utf-8"))
-    except urllib.error.HTTPError as exc:
-        raise RuntimeError(f"Telegram API returned HTTP {exc.code}") from None
-    except (urllib.error.URLError, TimeoutError):
-        raise RuntimeError("Telegram connection failed or timed out") from None
-    if not result.get("ok"):
-        description = str(result.get("description", "unknown Telegram API error"))[:160]
-        raise RuntimeError(f"Telegram rejected the message: {description}")
+
+    # Retry only an explicit HTTP 429 response: Telegram confirms rate limiting,
+    # so the message was not accepted. Never retry timeouts/connection resets:
+    # delivery may have succeeded even if the response was lost.
+    for attempt in range(3):
+        try:
+            with urllib.request.urlopen(request, timeout=15) as response:
+                result = json.loads(response.read().decode("utf-8"))
+            if not result.get("ok"):
+                description = str(result.get("description", "unknown Telegram API error"))[:160]
+                raise RuntimeError(f"Telegram rejected the message: {description}")
+            return
+        except urllib.error.HTTPError as exc:
+            if exc.code != 429 or attempt == 2:
+                raise RuntimeError(f"Telegram API returned HTTP {exc.code}") from None
+            retry_after = 1
+            try:
+                error_body = json.loads(exc.read().decode("utf-8"))
+                retry_after = int(error_body.get("parameters", {}).get("retry_after", 1))
+            except (ValueError, TypeError, AttributeError):
+                pass
+            time.sleep(min(max(retry_after, 1), 5))
+        except (urllib.error.URLError, TimeoutError):
+            raise RuntimeError("Telegram connection failed or timed out; delivery status may be unknown; not retried to avoid duplicate messages") from None
+
 
 def main() -> int:
     send_message("✅ اتصال ربات آربیتراژ والکس و نوبیتکس برقرار شد.\nحالت فعلی: فقط پایش و شبیه‌سازی؛ معامله واقعی غیرفعال است.")
     print("Telegram test message sent successfully.")
     return 0
+
 
 if __name__ == "__main__":
     raise SystemExit(main())
