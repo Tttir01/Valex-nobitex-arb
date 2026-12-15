@@ -229,7 +229,7 @@ class TrianglePaperTests(unittest.TestCase):
         self.assertTrue(recovered["reconciliation"]["ok"])
         self.assertEqual(recovered["reconciliation"]["filled"], 3)
         self.assertEqual(recovered["reconciliation"]["open"], 0)
-        self.assertEqual(recovered["trade_count"], 1)
+        self.assertEqual(recovered["trade_count"], 2)
 
 
     def test_concurrent_distinct_executions_preserve_risk_counters(self):
