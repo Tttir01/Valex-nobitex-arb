@@ -361,13 +361,19 @@ def main():
             log.info(
                 "OPPORTUNITY CYCLE SUMMARY | markets_requested=%d qualifying_opportunities=%d "
                 "minimum_blocked=%d minimum_unknown=%d orderbooks_attempted=%d "
-                "orderbooks_received=%d invalid_orderbooks=%d stale_nobitex=%d "
-                "depth_ineligible=%d below_min_profit=%d stale_wallex=%d "
-                "balance_ready=%d theoretical=%d paper_attempts=%d paper_executed=%d paper_cap=%d virtual_inventory=%s",
+                "orderbooks_received=%d invalid_orderbooks=%d wallex_empty=%d wallex_wide=%d "
+                "wallex_locked=%d nobitex_empty=%d nobitex_wide=%d nobitex_locked=%d "
+                "stats_divergence=%d stale_nobitex=%d depth_ineligible=%d below_min_profit=%d "
+                "stale_wallex=%d balance_ready=%d theoretical=%d paper_attempts=%d "
+                "paper_executed=%d paper_cap=%d virtual_inventory=%s",
                 scan_stats.get("symbols_requested", len(symbols)), checked_count,
                 scan_stats.get("minimum_blocked", 0), scan_stats.get("minimum_unknown", 0),
                 scan_stats.get("orderbooks_attempted", 0), scan_stats.get("orderbooks_received", 0),
-                scan_stats.get("invalid_orderbooks", 0), scan_stats.get("stale_nobitex", 0),
+                scan_stats.get("invalid_orderbooks", 0),
+                scan_stats.get("wallex_empty", 0), scan_stats.get("wallex_wide", 0),
+                scan_stats.get("wallex_locked", 0), scan_stats.get("nobitex_empty", 0),
+                scan_stats.get("nobitex_wide", 0), scan_stats.get("nobitex_locked", 0),
+                scan_stats.get("stats_divergence", 0), scan_stats.get("stale_nobitex", 0),
                 scan_stats.get("depth_ineligible", 0), scan_stats.get("below_min_profit", 0),
                 scan_stats.get("stale_wallex", 0), balance_ready_count, theoretical_count,
                 paper_attempt_count, paper_executed_count, max_paper_attempts,
