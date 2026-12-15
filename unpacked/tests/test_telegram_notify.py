@@ -36,7 +36,22 @@ class TelegramNotifyRetryTests(unittest.TestCase):
         ):
             telegram_notify.send_message("test")
         self.assertEqual(urlopen.call_count, 2)
+        self.assertEqual(urlopen.call_args.kwargs["timeout"], 15)
         sleep.assert_called_once_with(1)
+
+    def test_uses_dedicated_bounded_telegram_timeout(self):
+        success = io.BytesIO(json.dumps({"ok": True, "result": {}}).encode())
+        with patch.dict(os.environ, {"TELEGRAM_HTTP_TIMEOUT": "30"}):
+            with patch.object(telegram_notify.urllib.request, "urlopen", return_value=success) as urlopen:
+                telegram_notify.send_message("test")
+        self.assertEqual(urlopen.call_args.kwargs["timeout"], 30)
+
+    def test_invalid_telegram_timeout_falls_back_to_default(self):
+        success = io.BytesIO(json.dumps({"ok": True, "result": {}}).encode())
+        with patch.dict(os.environ, {"TELEGRAM_HTTP_TIMEOUT": "not-a-number"}):
+            with patch.object(telegram_notify.urllib.request, "urlopen", return_value=success) as urlopen:
+                telegram_notify.send_message("test")
+        self.assertEqual(urlopen.call_args.kwargs["timeout"], 15)
 
     def test_does_not_retry_ambiguous_timeout(self):
         with patch.object(
