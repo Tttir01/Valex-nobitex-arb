@@ -146,5 +146,29 @@ class WallexTriangleFreshnessTests(unittest.TestCase):
         self.assertEqual(client.calls.count("BTCUSDT"), 1)
 
 
+    @patch("live.single_exchange_scan._filter_fresh_wallex_triangles")
+    @patch("live.single_exchange_scan.scan_exchange_triangles")
+    def test_optional_rejected_result_preserves_legacy_contract_and_exposes_stale(
+        self, scan_mock, freshness_mock
+    ):
+        stale = triangle(("USDTTMN", "BTCUSDT", "BTCTMN"))
+        scan_mock.return_value = [stale]
+        freshness_mock.return_value = ([], [(stale, "BTCUSDT:timestamp_unavailable")])
+
+        legacy = _scan_fresh_wallex_triangles(
+            "wallex", {}, 1000, 0.001, 0.001, FakeWallex({})
+        )
+        self.assertEqual(len(legacy), 3)
+
+        expanded = _scan_fresh_wallex_triangles(
+            "wallex", {}, 1000, 0.001, 0.001, FakeWallex({}),
+            include_rejected=True
+        )
+        self.assertEqual(len(expanded), 4)
+        self.assertEqual(expanded[0], [])
+        self.assertEqual(expanded[2], 1)
+        self.assertEqual(expanded[3], [(stale, "BTCUSDT:timestamp_unavailable")])
+
+
 if __name__ == "__main__":
     unittest.main()
