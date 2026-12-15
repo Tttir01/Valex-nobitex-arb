@@ -57,7 +57,7 @@ class PostgresPaperRoutingTests(unittest.TestCase):
                 quantity=1.0, buy_price=100.0, sell_price=99.0,
                 buy_cost=100.0, sell_proceeds=99.0, gross=-1.0,
                 fees=0.0, slippage_cost=0.0, transfer_cost=0.0,
-                net=-200.0, max_daily_loss=1000.0, cooldown_seconds=30,
+                net=-100.0, max_daily_loss=1000.0, cooldown_seconds=30,
             )
 
         self.assertFalse(result["executed"])
