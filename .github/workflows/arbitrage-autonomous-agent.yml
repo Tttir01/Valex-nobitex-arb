@@ -92,6 +92,13 @@ jobs:
           set -o pipefail
           python -m live.run_live --once --all-common-markets --amount 12 2>&1 | tee ../agent-scan.log
 
+      - name: Audit durable paper journal (read-only)
+        working-directory: unpacked
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+        run: |
+          python scripts/audit_paper_store.py
+
       - name: Run READ-ONLY single-exchange triangular scan
         working-directory: unpacked
         env:
