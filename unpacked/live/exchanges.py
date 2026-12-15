@@ -243,8 +243,11 @@ class WallexClient:
         def optional_price(key: str) -> float | None:
             try:
                 value = float(stats.get(key))
-                return value if value > 0 else None
-            except (TypeError, ValueError):
+                # Reject NaN and infinity from exchange metadata. Positive
+                # infinity otherwise passes the > 0 check and can make the
+                # divergence ratio evaluate to NaN (which compares false).
+                return value if math.isfinite(value) and value > 0 else None
+            except (TypeError, ValueError, OverflowError):
                 return None
         return {"min_notional": minimum, "min_qty": min_qty,
                 "quote_asset": str(row.get("quoteAsset", "")).upper(),
