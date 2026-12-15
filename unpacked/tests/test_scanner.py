@@ -377,6 +377,7 @@ class ScannerTests(unittest.TestCase):
             with patch.dict("os.environ", {
                 "FIAT_PAPER_LEDGER_PATH": str(Path(tmp)/"orders.json"),
                 "FIAT_PAPER_RISK_STATE_PATH": str(Path(tmp)/"risk.json"),
+                "SUPABASE_DB_URL": "",
             }):
                 first=execute_fiat_paper_opportunity(opp,10_000_000,execution_id="test-cycle")
                 second=execute_fiat_paper_opportunity(opp,10_000_000,execution_id="test-cycle")
