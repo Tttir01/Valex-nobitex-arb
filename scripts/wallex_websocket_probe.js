@@ -15,7 +15,7 @@ function summarize(channel, data) {
   const keys = data && typeof data === "object" ? Object.keys(data) : [];
   let levels = 0;
   if (channel.endsWith("@buyDepth") || channel.endsWith("@sellDepth")) {
-    levels = keys.filter((key) => /^\\d+$/.test(key)).length;
+    levels = keys.filter((key) => /^\d+$/.test(key)).length;
     if (Array.isArray(data)) levels = data.length;
   }
   return {
