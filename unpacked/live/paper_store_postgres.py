@@ -97,8 +97,19 @@ class PostgresFiatPaperStore:
             daily = float(risk["daily_pnl_toman"]) if risk["day"] == today else 0.0
             count = int(risk["trade_count"]) if risk["day"] == today else 0
             last_trade = risk["last_trade_ts"] if risk["day"] == today else None
-            if daily <= -abs(float(max_daily_loss)):
+            loss_limit = abs(float(max_daily_loss))
+            if daily <= -loss_limit:
                 return {"executed": False, "error": f"FIAT_PAPER_DAILY_LOSS_LIMIT ({daily:.0f} Toman)"}
+            projected_daily = daily + float(net)
+            if projected_daily <= -loss_limit:
+                return {
+                    "executed": False,
+                    "error": (
+                        "FIAT_PAPER_PROJECTED_DAILY_LOSS_LIMIT "
+                        f"(current={daily:.0f}, projected={projected_daily:.0f}, "
+                        f"limit={loss_limit:.0f} Toman)"
+                    ),
+                }
             if last_trade is not None:
                 elapsed = (now - last_trade).total_seconds()
                 remaining = int(cooldown_seconds - elapsed)
