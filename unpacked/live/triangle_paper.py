@@ -214,6 +214,14 @@ def simulate_triangle_paper(triangle: Any, books: dict[str, dict], *,
             daily = risk["daily_pnl_toman"]
             if daily <= -float(MAX_DAILY_LOSS_TOMAN):
                 return {"executed": False, "error": "TRIANGLE_PAPER_DAILY_LOSS_LIMIT"}
+            projected_pnl = amount - float(triangle.start_toman)
+            projected_daily = daily + projected_pnl
+            if projected_daily <= -float(MAX_DAILY_LOSS_TOMAN):
+                return {
+                    "executed": False,
+                    "error": "TRIANGLE_PAPER_PROJECTED_DAILY_LOSS_LIMIT",
+                    "projected_daily_pnl_toman": projected_daily,
+                }
             last = risk["last_trade_ts"]
             remaining = float(COOLDOWN_SECONDS) - (time.time() - last)
             if last and remaining > 0:
