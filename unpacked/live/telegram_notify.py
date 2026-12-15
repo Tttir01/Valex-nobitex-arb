@@ -10,16 +10,17 @@ def send_message(text: str) -> None:
         raise RuntimeError("Telegram is not configured: set TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID")
     if not text or len(text) > 4000:
         raise ValueError("Telegram message must contain 1..4000 characters")
+    try:
+        timeout = max(1, min(60, int(os.getenv("TELEGRAM_HTTP_TIMEOUT", "15"))))
+    except (TypeError, ValueError, OverflowError):
+        timeout = 15
     url = f"https://api.telegram.org/bot{token}/sendMessage"
     payload = json.dumps({"chat_id": chat_id, "text": text, "disable_web_page_preview": True}).encode("utf-8")
     request = urllib.request.Request(url, data=payload, headers={"Content-Type": "application/json"}, method="POST")
-
-    # Retry only an explicit HTTP 429 response: Telegram confirms rate limiting,
-    # so the message was not accepted. Never retry timeouts/connection resets:
-    # delivery may have succeeded even if the response was lost.
+    # Retry only explicit HTTP 429 responses. Ambiguous network failures are never retried.
     for attempt in range(3):
         try:
-            with urllib.request.urlopen(request, timeout=15) as response:
+            with urllib.request.urlopen(request, timeout=timeout) as response:
                 result = json.loads(response.read().decode("utf-8"))
             if not result.get("ok"):
                 description = str(result.get("description", "unknown Telegram API error"))[:160]
