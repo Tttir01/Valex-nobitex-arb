@@ -39,6 +39,8 @@ jobs:
           PAPER_MODE: "true"
           PUBLIC_SCAN_ONLY: "false"
           ENABLE_LIVE_TRADING: "false"
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          PAPER_DB_REQUIRED: "true"
           HTTP_TIMEOUT: "10"
           WALLEX_API_KEY: ${{ secrets.WALLEX_API_KEY }}
           WALLEX_SECRET: ${{ secrets.WALLEX_SECRET }}
