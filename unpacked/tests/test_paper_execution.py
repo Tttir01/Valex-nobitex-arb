@@ -90,6 +90,7 @@ class PaperExecutionIntegrationTests(unittest.TestCase):
             with patch.dict("os.environ", {
                 "FIAT_PAPER_LEDGER_PATH": str(ledger_path),
                 "FIAT_PAPER_RISK_STATE_PATH": str(risk_path),
+                "SUPABASE_DB_URL": "",
             }):
                 result = execute_fiat_paper_opportunity(opp, amount_toman=2000.0,
                                                         execution_id="fiat-scan-1")
