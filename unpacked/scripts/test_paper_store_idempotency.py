@@ -65,7 +65,8 @@ def main() -> int:
                     cooldown_seconds=0,
                 )
                 first = store.record_pair(**args)
-                # A fresh store instance represents a restarted worker/process.\n                second = restarted_store.record_pair(**args)
+                # A fresh store instance represents a restarted worker/process.
+                second = restarted_store.record_pair(**args)
                 count = connection.execute(
                     "select count(*)::int as n from private.paper_orders where execution_id=%s",
                     (execution_id,),
