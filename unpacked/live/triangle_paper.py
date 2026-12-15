@@ -168,13 +168,15 @@ def simulate_triangle_paper(triangle: Any, books: dict[str, dict], *,
     tag = hashlib.sha256(identity.encode("utf-8")).hexdigest()[:24]
     ledger = PaperLedger(os.getenv("TRIANGLE_PAPER_LEDGER_PATH", "data/triangle-paper-orders.json"))
     client_ids = [f"{tag}-leg-{i}" for i in range(1, 4)]
-    prior = {item.client_order_id for item in ledger.list_orders()}
-    existing_legs = sum(item in prior for item in client_ids)
-    duplicate = existing_legs == len(client_ids)
-    recovering = 0 < existing_legs < len(client_ids)
-
     risk_path = Path(os.getenv("TRIANGLE_PAPER_RISK_STATE_PATH", "data/triangle-paper-risk.json"))
     with _risk_state_lock(risk_path):
+        # Read the ledger only after acquiring the cross-process risk lock.
+        # Otherwise a caller waiting behind another execution can act on a
+        # stale pre-lock snapshot and misreport a completed execution as new.
+        prior = {item.client_order_id for item in ledger.list_orders()}
+        existing_legs = sum(item in prior for item in client_ids)
+        duplicate = existing_legs == len(client_ids)
+        recovering = 0 < existing_legs < len(client_ids)
         risk_path = Path(os.getenv("TRIANGLE_PAPER_RISK_STATE_PATH", "data/triangle-paper-risk.json"))
         try:
             risk = json.loads(risk_path.read_text(encoding="utf-8"))
