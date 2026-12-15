@@ -101,7 +101,7 @@ jobs:
         run: |
           python scripts/audit_paper_store.py
 
-      - name: Verify durable paper retry idempotency (independent DB connection, isolated fixture)
+      - name: Verify durable paper retry idempotency (fresh Python process, isolated fixture)
         working-directory: unpacked
         env:
           PYTHONPATH: .
