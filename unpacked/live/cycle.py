@@ -354,13 +354,17 @@ def scan_opportunities(wallex:WallexClient,nobitex:NobitexClient,
             # Diagnostic only: this never relaxes the scanner's safety filters.
             stats_bid=wallex_rules.get("stats_bid")
             stats_ask=wallex_rules.get("stats_ask")
-            if stats_bid and stats_ask and wb>0 and wa>0:
-                bid_gap=abs(wb-float(stats_bid))/float(stats_bid)*100.0
-                ask_gap=abs(wa-float(stats_ask))/float(stats_ask)*100.0
+            if (stats_bid is not None or stats_ask is not None) and wb>0 and wa>0:
+                bid_gap=(f"{abs(wb-float(stats_bid))/float(stats_bid)*100.0:.2f}%"
+                         if stats_bid is not None else "n/a")
+                ask_gap=(f"{abs(wa-float(stats_ask))/float(stats_ask)*100.0:.2f}%"
+                         if stats_ask is not None else "n/a")
                 if not _wallex_stats_consistent(wb,wa,stats_bid,stats_ask):
                     log.warning(
-                        "WALLEX BOOK/MARKET-STATS DIVERGENCE %s | depth_bid=%.10g stats_bid=%.10g bid_gap=%.2f%% | depth_ask=%.10g stats_ask=%.10g ask_gap=%.2f%%",
-                        symbol,wb,float(stats_bid),bid_gap,wa,float(stats_ask),ask_gap,
+                        "WALLEX BOOK/MARKET-STATS DIVERGENCE %s | depth_bid=%.10g stats_bid=%s bid_gap=%s | depth_ask=%.10g stats_ask=%s ask_gap=%s | stats_last=%s",
+                        symbol,wb,stats_bid if stats_bid is not None else "n/a",bid_gap,
+                        wa,stats_ask if stats_ask is not None else "n/a",ask_gap,
+                        wallex_rules.get("stats_last"),
                     )
                     if diagnostics is not None:
                         diagnostics.append({"symbol":symbol,
