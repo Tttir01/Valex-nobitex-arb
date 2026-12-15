@@ -136,7 +136,7 @@ def _wallex_stats_consistent(bid:float,ask:float,stats_bid:float|None,
             reference=float(reference)
         except (TypeError,ValueError,OverflowError):
             return False
-        if reference<=0:
+        if not math.isfinite(reference) or reference<=0:
             return False
         if abs(observed-reference)/reference*100.0>max_gap_pct:
             return False
