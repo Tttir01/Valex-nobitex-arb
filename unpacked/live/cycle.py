@@ -95,12 +95,29 @@ def _book_diagnostic(depth:Any,limit:int=3)->dict:
     }
 
 
+def _orderbook_rejection_reason(bid:float,ask:float,max_spread_pct:float=20.0)->str|None:
+    """Return a precise fail-closed reason for an unusable top-of-book quote."""
+    if bid<=0 and ask<=0:
+        return "empty_both_sides"
+    if bid<=0:
+        return "empty_bid"
+    if ask<=0:
+        return "empty_ask"
+    if bid>=ask:
+        return "locked_or_crossed"
+    if max_spread_pct<=0:
+        return "invalid_spread_limit"
+    spread_pct=(ask-bid)/bid*100.0
+    if not math.isfinite(spread_pct):
+        return "non_finite_spread"
+    if spread_pct>max_spread_pct:
+        return "spread_over_limit"
+    return None
+
+
 def _valid_orderbook(bid:float,ask:float,max_spread_pct:float=20.0)->bool:
     """Reject empty, locked, crossed, and implausibly wide books before depth analysis."""
-    if bid<=0 or ask<=0 or bid>=ask or max_spread_pct<=0:
-        return False
-    spread_pct=(ask-bid)/bid*100.0
-    return spread_pct<=max_spread_pct
+    return _orderbook_rejection_reason(bid,ask,max_spread_pct) is None
 
 def _wallex_stats_consistent(bid:float,ask:float,stats_bid:float|None,
                              stats_ask:float|None,max_gap_pct:float=20.0)->bool:
@@ -352,13 +369,17 @@ def scan_opportunities(wallex:WallexClient,nobitex:NobitexClient,
             continue
         if not _valid_orderbook(wb,wa) or not _valid_orderbook(nb,na):
             bump("invalid_orderbooks")
+            wallex_reason=_orderbook_rejection_reason(wb,wa)
+            nobitex_reason=_orderbook_rejection_reason(nb,na)
             if diagnostics is not None:
-                diagnostics.append({"symbol":symbol,"reason":"دفتر سفارش نامعتبر یا دارای اختلاف قیمت غیرعادی",
+                diagnostics.append({"symbol":symbol,
+                    "reason":f"دفتر سفارش نامعتبر؛ والکس: {wallex_reason or 'معتبر'}؛ نوبیتکس: {nobitex_reason or 'معتبر'}",
                     "quote_currency":quote_currency})
             log.warning(
                 "INVALID ORDERBOOK %s; skipped fail-closed "
-                "(Wallex bid=%s ask=%s valid=%s; Nobitex bid=%s ask=%s valid=%s)",
-                symbol, wb, wa, _valid_orderbook(wb,wa), nb, na, _valid_orderbook(nb,na),
+                "(Wallex bid=%s ask=%s reason=%s; Nobitex bid=%s ask=%s reason=%s)",
+                symbol, wb, wa, wallex_reason or "valid",
+                nb, na, nobitex_reason or "valid",
             )
             continue
         wallex_spread=(wa-wb)/wb*100.0
