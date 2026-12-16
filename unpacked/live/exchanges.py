@@ -520,73 +520,6 @@ class BitpinPublicClient:
     BASE = "https://api.bitpin.org"
     MAX_AGE_SECONDS = 180
 
-    def get_depths(self, symbols: list[str], max_workers: int = 32) -> dict[str, dict]:
-        """Fetch individual public books concurrently as a fallback to /v3/orderbook/all.
-
-        Only books with a valid exchange lastUpdate no older than 180 seconds are
-        returned. Missing/failed symbols are omitted so the scanner rejects them
-        individually; no stale or timestamp-less book is ever substituted.
-        """
-        import concurrent.futures
-        import logging
-
-        started = time.time()
-        accepted: dict[str, dict] = {}
-        rejected = 0
-
-        def fetch(symbol: str) -> tuple[str, dict | None]:
-            payload = self.get_depth(symbol)
-            if not isinstance(payload, dict) or payload.get("status", "ok") != "ok":
-                return symbol, None
-            raw_stamp = payload.get("lastUpdate")
-            try:
-                stamp = float(raw_stamp)
-                if stamp > 10_000_000_000:
-                    stamp /= 1000.0
-            except (TypeError, ValueError, OverflowError):
-                return symbol, None
-            age = time.time() - stamp
-            if not math.isfinite(age) or age < -30 or age > 180:
-                return symbol, None
-            if not isinstance(payload.get("bids"), list) or not payload["bids"]:
-                return symbol, None
-            if not isinstance(payload.get("asks"), list) or not payload["asks"]:
-                return symbol, None
-            return symbol, payload
-
-        unique_symbols = sorted({str(x).strip().upper() for x in symbols if str(x).strip()})
-        with concurrent.futures.ThreadPoolExecutor(
-            max_workers=max(1, min(int(max_workers), 32))
-        ) as pool:
-            futures = {pool.submit(fetch, symbol): symbol for symbol in unique_symbols}
-            for future in concurrent.futures.as_completed(futures):
-                symbol = futures[future]
-                try:
-                    key, book = future.result()
-                    if book is None:
-                        rejected += 1
-                    else:
-                        accepted[key] = book
-                except Exception:
-                    rejected += 1
-
-        elapsed = time.time() - started
-        # Individual responses must form a bounded collection, not a long-running
-        # mixture of snapshots. The exchange timestamps are independently checked
-        # above; this cap also prevents an excessively slow fallback cycle.
-        if elapsed > 180:
-            raise RuntimeError(
-                f"Nobitex individual-book fallback exceeded 180 seconds ({elapsed:.1f}s)"
-            )
-        logging.getLogger("live.exchanges").warning(
-            "NOBITEX INDIVIDUAL-BOOK FALLBACK | requested=%d accepted=%d rejected=%d "
-            "elapsed_seconds=%.2f max_age_seconds=180",
-            len(unique_symbols), len(accepted), rejected, elapsed,
-        )
-        if not accepted:
-            raise RuntimeError("Nobitex individual-book fallback returned no fresh valid books")
-        return accepted
-
     def get_usdt_toman_rate(self) -> float:
         from datetime import datetime, timezone
 
@@ -695,6 +628,73 @@ class NobitexClient:
             return {"ok": False, "error": f"HTTP {e.code}: {e.read().decode()[:300]}"}
 
     # ── public ────────────────────────────────────────────────────────────
+
+    def get_depths(self, symbols: list[str], max_workers: int = 32) -> dict[str, dict]:
+        """Fetch individual public books concurrently as a fallback to /v3/orderbook/all.
+
+        Only books with a valid exchange lastUpdate no older than 180 seconds are
+        returned. Missing/failed symbols are omitted so the scanner rejects them
+        individually; no stale or timestamp-less book is ever substituted.
+        """
+        import concurrent.futures
+        import logging
+
+        started = time.time()
+        accepted: dict[str, dict] = {}
+        rejected = 0
+
+        def fetch(symbol: str) -> tuple[str, dict | None]:
+            payload = self.get_depth(symbol)
+            if not isinstance(payload, dict) or payload.get("status", "ok") != "ok":
+                return symbol, None
+            raw_stamp = payload.get("lastUpdate")
+            try:
+                stamp = float(raw_stamp)
+                if stamp > 10_000_000_000:
+                    stamp /= 1000.0
+            except (TypeError, ValueError, OverflowError):
+                return symbol, None
+            age = time.time() - stamp
+            if not math.isfinite(age) or age < -30 or age > 180:
+                return symbol, None
+            if not isinstance(payload.get("bids"), list) or not payload["bids"]:
+                return symbol, None
+            if not isinstance(payload.get("asks"), list) or not payload["asks"]:
+                return symbol, None
+            return symbol, payload
+
+        unique_symbols = sorted({str(x).strip().upper() for x in symbols if str(x).strip()})
+        with concurrent.futures.ThreadPoolExecutor(
+            max_workers=max(1, min(int(max_workers), 32))
+        ) as pool:
+            futures = {pool.submit(fetch, symbol): symbol for symbol in unique_symbols}
+            for future in concurrent.futures.as_completed(futures):
+                symbol = futures[future]
+                try:
+                    key, book = future.result()
+                    if book is None:
+                        rejected += 1
+                    else:
+                        accepted[key] = book
+                except Exception:
+                    rejected += 1
+
+        elapsed = time.time() - started
+        # Individual responses must form a bounded collection, not a long-running
+        # mixture of snapshots. The exchange timestamps are independently checked
+        # above; this cap also prevents an excessively slow fallback cycle.
+        if elapsed > 180:
+            raise RuntimeError(
+                f"Nobitex individual-book fallback exceeded 180 seconds ({elapsed:.1f}s)"
+            )
+        logging.getLogger("live.exchanges").warning(
+            "NOBITEX INDIVIDUAL-BOOK FALLBACK | requested=%d accepted=%d rejected=%d "
+            "elapsed_seconds=%.2f max_age_seconds=180",
+            len(unique_symbols), len(accepted), rejected, elapsed,
+        )
+        if not accepted:
+            raise RuntimeError("Nobitex individual-book fallback returned no fresh valid books")
+        return accepted
 
     def get_markets(self) -> list[str]:
         """Return open Nobitex symbols; fall back to fresh all-books after stats timeouts."""
