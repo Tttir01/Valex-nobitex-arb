@@ -104,8 +104,21 @@ def _get_markets_with_retry(exchange_name: str, client: Any, attempts: int = 3,
 def discover_common_symbols(wallex: WallexClient, nobitex: NobitexClient) -> list[str]:
     """Discover common USDT and Toman-quoted spot markets on both exchanges."""
     wallex_symbols = _get_markets_with_retry("Wallex", wallex)
-    nobitex_symbols = _get_markets_with_retry("Nobitex", nobitex)
-    common = wallex_symbols & nobitex_symbols
+    try:
+        nobitex_symbols = _get_markets_with_retry("Nobitex", nobitex)
+        common = wallex_symbols & nobitex_symbols
+    except Exception as exc:
+        # Market discovery is advisory here: the cross-exchange scanner will
+        # request each candidate Nobitex book individually and accept only
+        # exchange-timestamped books within the 180-second freshness limit.
+        # Do not infer that a Wallex symbol exists on Nobitex; absent books are
+        # rejected by the scanner, never synthesized.
+        log.warning(
+            "NOBITEX MARKET CATALOGUE UNAVAILABLE; using Wallex symbols only as "
+            "individual-book candidates: %s: %s",
+            type(exc).__name__, str(exc)[:180],
+        )
+        common = wallex_symbols
     selected = sorted(
         s for s in common
         if (s.endswith("USDT") or s.endswith("TMN")) and len(s) > 4
