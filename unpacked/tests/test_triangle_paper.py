@@ -398,6 +398,7 @@ class TrianglePaperTests(unittest.TestCase):
         )
         self.assertEqual(usdt_buy["fee_asset"], "BTC")
         self.assertAlmostEqual(usdt_buy["fee_rate"], 0.0013)
+        self.assertAlmostEqual(usdt_buy["fee_amount"], 10.0 * 0.0013)
         self.assertAlmostEqual(btc_received, 10.0 * (1.0 - 0.0013))
 
         toman_sell, toman_received = _leg_fill(
@@ -408,6 +409,7 @@ class TrianglePaperTests(unittest.TestCase):
         )
         self.assertEqual(toman_sell["fee_asset"], "TMN")
         self.assertAlmostEqual(toman_sell["fee_rate"], 0.0025)
+        self.assertAlmostEqual(toman_sell["fee_amount"], 100.0 * 0.0025)
         self.assertAlmostEqual(toman_received, 100.0 * (1.0 - 0.0025))
 
 
