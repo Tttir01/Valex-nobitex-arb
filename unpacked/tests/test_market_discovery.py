@@ -1,6 +1,9 @@
+import json
+import time
 import unittest
 from unittest.mock import Mock, patch
 
+from live.exchanges import NobitexClient
 from live.run_live import discover_common_symbols, _paper_virtual_inventory_enabled
 
 
@@ -58,6 +61,24 @@ class MarketDiscoveryTests(unittest.TestCase):
             discover_common_symbols(wallex, nobitex),
             ["BTCUSDT", "DOGEUSDT", "ETHTMN"],
         )
+
+
+    def test_nobitex_stats_timeout_falls_back_to_only_fresh_all_orderbooks(self):
+        now_ms = int(time.time() * 1000)
+        response = Mock()
+        response.__enter__ = Mock(return_value=response)
+        response.__exit__ = Mock(return_value=False)
+        response.read.return_value = json.dumps({
+            "status": "ok",
+            "BTCIRT": {"lastUpdate": now_ms, "bids": [["1", "2"]], "asks": [["2", "3"]]},
+            "USDTIRT": {"lastUpdate": now_ms - 30_000, "bids": [["1", "2"]], "asks": [["2", "3"]]},
+            "OLDIRT": {"lastUpdate": now_ms - 181_000, "bids": [["1", "2"]], "asks": [["2", "3"]]},
+            "EMPTYIRT": {"lastUpdate": now_ms, "bids": [], "asks": [["2", "3"]]},
+            "BTCUSDT": {"lastUpdate": now_ms, "bids": [["1", "2"]], "asks": [["2", "3"]]},
+        }).encode()
+        with patch("live.exchanges.urlopen", side_effect=[TimeoutError("stats timeout"), response]):
+            markets = NobitexClient().get_markets()
+        self.assertEqual(markets, ["BTCTMN", "BTCUSDT", "USDTTMN"])
 
     def test_market_catalogue_error_fails_after_three_attempts(self):
         wallex = Mock()
