@@ -525,8 +525,8 @@ def scan_opportunities(wallex:WallexClient,nobitex:NobitexClient,
                             wallex_trade_age_cache[symbol]=trade_stamp
                         trade_fetch_elapsed=max(0.0,time.monotonic()-trade_fetch_started)
                         trade_age=time.time()-trade_stamp
-                        log.info("WALLEX TRADE ACTIVITY CHECK %s | age_seconds=%.1f fetch_seconds=%.3f cached=%s threshold_seconds=%d" % WALLEX_MAX_TRADE_AGE_SECONDS",
-                                 symbol,trade_age,trade_fetch_elapsed,trade_timestamp_cached)
+                        log.info("WALLEX TRADE ACTIVITY CHECK %s | age_seconds=%.1f fetch_seconds=%.3f cached=%s threshold_seconds=%d",
+                                 symbol,trade_age,trade_fetch_elapsed,trade_timestamp_cached,WALLEX_MAX_TRADE_AGE_SECONDS)
                         if not _wallex_trade_age_is_fresh(trade_age):
                             if diagnostics is not None:
                                 diagnostics.append({"symbol":symbol,"reason":"فعالیت معاملاتی والکس قدیمی است",
