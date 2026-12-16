@@ -65,7 +65,8 @@ def _leg_fill(amount: float, source: str, target: str, market: str, book: dict,
             return None
         avg = quote_spent / base_qty
         return ({"side": "buy", "quantity": base_qty, "price": avg,
-                 "fee_rate": fee_buy, "fee_asset": base},
+                 "fee_rate": fee_buy, "fee_asset": base,
+                 "fee_amount": base_qty * fee_buy},
                 base_qty * (1.0 - fee_buy) * (1.0 - slip))
 
     if source == base and target == quote:
@@ -83,7 +84,8 @@ def _leg_fill(amount: float, source: str, target: str, market: str, book: dict,
             return None
         avg = quote_received / base_sold
         return ({"side": "sell", "quantity": base_sold, "price": avg,
-                 "fee_rate": fee_sell, "fee_asset": quote},
+                 "fee_rate": fee_sell, "fee_asset": quote,
+                 "fee_amount": quote_received * fee_sell},
                 quote_received * (1.0 - fee_sell) * (1.0 - slip))
     return None
 
