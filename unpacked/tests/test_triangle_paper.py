@@ -9,7 +9,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from live.single_exchange import find_toman_triangles
-from live.triangle_paper import simulate_triangle_paper
+from live.triangle_paper import simulate_triangle_paper, _leg_fill
 
 
 
@@ -384,6 +384,31 @@ class TrianglePaperTests(unittest.TestCase):
         self.assertEqual(risk["trade_count"], 1)
         self.assertEqual(len(risk["recorded_execution_ids"]), 1)
         self.assertAlmostEqual(risk["daily_pnl_toman"], executions[0]["paper_pnl_toman"])
+
+
+    def test_nobitex_quote_market_taker_fees_are_applied_per_leg(self):
+        # Nobitex base-tier taker fees: 0.13% on USDT quote markets
+        # and 0.25% on Toman quote markets. Fees are charged in the
+        # asset received by each leg.
+        usdt_buy, btc_received = _leg_fill(
+            100.0, "USDT", "BTC", "BTCUSDT",
+            {"asks": [["10", "100"]], "bids": [["9.9", "100"]]},
+            0.0025, 0.0025, 0,
+            {"USDT": (0.0013, 0.0013), "TMN": (0.0025, 0.0025)},
+        )
+        self.assertEqual(usdt_buy["fee_asset"], "BTC")
+        self.assertAlmostEqual(usdt_buy["fee_rate"], 0.0013)
+        self.assertAlmostEqual(btc_received, 10.0 * (1.0 - 0.0013))
+
+        toman_sell, toman_received = _leg_fill(
+            1.0, "BTC", "TMN", "BTCTMN",
+            {"bids": [["100", "100"]], "asks": [["101", "100"]]},
+            0.0025, 0.0025, 0,
+            {"USDT": (0.0013, 0.0013), "TMN": (0.0025, 0.0025)},
+        )
+        self.assertEqual(toman_sell["fee_asset"], "TMN")
+        self.assertAlmostEqual(toman_sell["fee_rate"], 0.0025)
+        self.assertAlmostEqual(toman_received, 100.0 * (1.0 - 0.0025))
 
 
 if __name__ == "__main__":
