@@ -31,6 +31,31 @@ from config import (
 )
 
 
+def wallex_bulk_snapshot_is_eligible(meta: dict | None,
+                                     max_age_seconds: float = 180.0) -> tuple[bool, str]:
+    """Require an uncached, successful Wallex bulk snapshot with bounded HTTP age.
+
+    This is a transport/cache freshness gate, not an exchange-side book timestamp.
+    """
+    if not isinstance(meta, dict):
+        return False, "snapshot_metadata_missing"
+    if meta.get("response_status") != 200:
+        return False, "http_status_not_200"
+    cache_status = str(meta.get("cache_status") or "").strip().upper()
+    if cache_status != "MISS":
+        return False, f"cache_status_{cache_status or 'UNKNOWN'}"
+    try:
+        upper = float(meta.get("response_age_upper_bound_seconds"))
+        elapsed = float(meta.get("request_elapsed_seconds"))
+    except (TypeError, ValueError, OverflowError):
+        return False, "http_age_metadata_missing"
+    if not math.isfinite(upper) or not math.isfinite(elapsed) or upper < 0 or elapsed < 0:
+        return False, "http_age_metadata_invalid"
+    if upper + elapsed > float(max_age_seconds):
+        return False, f"http_snapshot_age_over_{max_age_seconds:g}s"
+    return True, "eligible_http_snapshot"
+
+
 # ── data types ──────────────────────────────────────────────────────────────
 
 @dataclass
