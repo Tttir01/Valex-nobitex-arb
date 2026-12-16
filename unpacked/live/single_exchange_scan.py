@@ -7,7 +7,7 @@ import math
 import time
 
 from config import TRADE_AMOUNT_TOMAN, MIN_PROFIT_PCT, FEE_BUY, FEE_SELL, SLIPPAGE_BPS
-from live.exchanges import WallexClient, NobitexClient
+from live.exchanges import WallexClient, NobitexClient, wallex_bulk_snapshot_is_eligible
 from live.account import WallexAccount, NobitexAccount
 from live.balance_gate import free_balance
 from live.single_exchange import scan_exchange_triangles
@@ -208,6 +208,14 @@ def run(amount_toman: float) -> list:
                          fee_schedule["TMN"][0], fee_schedule["TMN"][1],
                          fee_schedule["USDT"][0], fee_schedule["USDT"][1])
             books = client.get_all_depths()
+            if name == "wallex":
+                snapshot_meta = getattr(client, "last_depth_snapshot_meta", {}) or {}
+                snapshot_ok, snapshot_reason = wallex_bulk_snapshot_is_eligible(
+                    snapshot_meta, WALLEX_MAX_TRADE_AGE_SECONDS
+                )
+                if not snapshot_ok:
+                    raise RuntimeError(f"Wallex bulk order book freshness rejected: {snapshot_reason}")
+                log.info("WALLEX TRIANGLE BULK SNAPSHOT ACCEPTED | %s", snapshot_reason)
             scan_successes += 1
             now = time.time()
             if name == "nobitex":
