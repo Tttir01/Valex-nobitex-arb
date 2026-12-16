@@ -335,6 +335,16 @@ def run(amount_toman: float) -> list:
                         paper_result.get("paper_pnl_toman", 0.0),
                         paper_result.get("duplicate", False),
                     )
+                    for leg_index, leg in enumerate(paper_result.get("legs", []), start=1):
+                        log.info(
+                            "TRIANGLE PAPER LEG FEE | venue=%s leg=%d market=%s side=%s "
+                            "fee_rate=%.6f fee_amount=%.12g fee_asset=%s",
+                            name, leg_index, leg.get("market", "unknown"),
+                            leg.get("side", "unknown"),
+                            float(leg.get("fee_rate", 0.0)),
+                            float(leg.get("fee_amount", 0.0)),
+                            leg.get("fee_asset", "unknown"),
+                        )
                 else:
                     log.warning("TRIANGLE PAPER NOT EXECUTED | venue=%s reason=%s",
                                 name, paper_result.get("error", "unknown"))
