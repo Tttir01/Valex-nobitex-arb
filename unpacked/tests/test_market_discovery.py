@@ -66,6 +66,7 @@ class MarketDiscoveryTests(unittest.TestCase):
     def test_nobitex_stats_timeout_falls_back_to_only_fresh_all_orderbooks(self):
         now_ms = int(time.time() * 1000)
         response = MagicMock()
+        response.__enter__.return_value = response
         response.read.return_value = json.dumps({
             "status": "ok",
             "BTCIRT": {"lastUpdate": now_ms, "bids": [["1", "2"]], "asks": [["2", "3"]]},
