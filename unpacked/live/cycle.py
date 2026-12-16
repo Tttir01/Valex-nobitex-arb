@@ -309,8 +309,19 @@ def scan_opportunities(wallex:WallexClient,nobitex:NobitexClient,
                 log.error("WALLEX BULK SNAPSHOT REJECTED | reason=%s; cross-exchange cycle aborted fail-closed",
                           wallex_snapshot_reason)
                 return []
-            nobitex_books = nobitex.get_all_depths()
-            log.info("BULK ORDERBOOKS | Wallex=%d Nobitex=%d | wallex_snapshot=%s",
+            try:
+                nobitex_books = nobitex.get_all_depths()
+                log.info("NOBITEX BULK ORDERBOOKS ACCEPTED | books=%d", len(nobitex_books))
+            except Exception as bulk_error:
+                individual_fetch = getattr(nobitex, "get_depths", None)
+                if not callable(individual_fetch):
+                    raise
+                log.warning(
+                    "NOBITEX BULK ORDERBOOK FAILED; trying fresh per-market fallback: %s: %s",
+                    type(bulk_error).__name__, str(bulk_error)[:180],
+                )
+                nobitex_books = individual_fetch(symbols)
+            log.info("ORDERBOOKS READY | Wallex=%d Nobitex=%d | wallex_snapshot=%s",
                      len(wallex_books), len(nobitex_books), wallex_snapshot_reason)
         except Exception as exc:
             log.error("BULK ORDERBOOK FETCH FAILED; cycle aborted fail-closed: %s: %s",
