@@ -104,8 +104,10 @@ def _get_markets_with_retry(exchange_name: str, client: Any, attempts: int = 3,
 def discover_common_symbols(wallex: WallexClient, nobitex: NobitexClient) -> list[str]:
     """Discover common USDT and Toman-quoted spot markets on both exchanges."""
     wallex_symbols = _get_markets_with_retry("Wallex", wallex)
+    nobitex_count: int | str = "unavailable"
     try:
         nobitex_symbols = _get_markets_with_retry("Nobitex", nobitex)
+        nobitex_count = len(nobitex_symbols)
         common = wallex_symbols & nobitex_symbols
     except Exception as exc:
         # Market discovery is advisory here: the cross-exchange scanner will
@@ -126,8 +128,8 @@ def discover_common_symbols(wallex: WallexClient, nobitex: NobitexClient) -> lis
     usdt_count = sum(s.endswith("USDT") for s in selected)
     toman_count = sum(s.endswith("TMN") for s in selected)
     log.info(
-        "MARKET DISCOVERY | Wallex=%d Nobitex=%d common=%d common_USDT=%d common_Toman=%d",
-        len(wallex_symbols), len(nobitex_symbols), len(common), usdt_count, toman_count,
+        "MARKET DISCOVERY | Wallex=%d Nobitex=%s common=%d common_USDT=%d common_Toman=%d",
+        len(wallex_symbols), nobitex_count, len(common), usdt_count, toman_count,
     )
     if not selected:
         raise RuntimeError("No common open USDT or Toman markets were found; scan aborted safely")
