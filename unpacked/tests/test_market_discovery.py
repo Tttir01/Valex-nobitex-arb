@@ -74,6 +74,14 @@ class MarketDiscoveryTests(unittest.TestCase):
             "EMPTYIRT": {"lastUpdate": now_ms, "bids": [], "asks": [["2", "3"]]},
             "BTCUSDT": {"lastUpdate": now_ms, "bids": [["1", "2"]], "asks": [["2", "3"]]},
         }).encode()
+        response.read.return_value = json.dumps({
+            "status": "ok",
+            "BTCIRT": {"lastUpdate": now_ms, "bids": [["1", "2"]], "asks": [["2", "3"]]},
+            "USDTIRT": {"lastUpdate": now_ms - 30_000, "bids": [["1", "2"]], "asks": [["2", "3"]]},
+            "OLDIRT": {"lastUpdate": now_ms - 181_000, "bids": [["1", "2"]], "asks": [["2", "3"]]},
+            "EMPTYIRT": {"lastUpdate": now_ms, "bids": [], "asks": [["2", "3"]]},
+            "BTCUSDT": {"lastUpdate": now_ms, "bids": [["1", "2"]], "asks": [["2", "3"]]},
+        }).encode()
         with patch("live.exchanges.urlopen", side_effect=[TimeoutError("stats timeout"), response]):
             markets = NobitexClient().get_markets()
         self.assertEqual(markets, ["BTCTMN", "BTCUSDT", "USDTTMN"])
