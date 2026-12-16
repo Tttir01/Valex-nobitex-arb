@@ -8,6 +8,81 @@ const WAIT_MS = Math.max(5000, Math.min(20000, Number(process.env.WALLEX_PROBE_W
 const channels = ["buyDepth", "sellDepth", "trade", "marketCap"].map((suffix) => `${SYMBOL}@${suffix}`);
 console.log(JSON.stringify({ event: "probe_start", symbol: SYMBOL, wait_ms: WAIT_MS, channels, mode: "public_read_only" }));
 
+async function probeRestFreshness() {
+  const endpoints = [
+    { name: "markets", url: "https://api.wallex.ir/v1/markets" },
+    { name: "single_depth", url: `https://api.wallex.ir/v1/depth?symbol=${encodeURIComponent(SYMBOL)}` },
+    { name: "latest_trades", url: `https://api.wallex.ir/v1/trades?symbol=${encodeURIComponent(SYMBOL)}` }
+  ];
+  for (let round = 1; round <= 3; round++) {
+    for (const endpoint of endpoints) {
+      const started = Date.now();
+      try {
+        const response = await fetch(endpoint.url, {
+          method: "GET",
+          headers: {
+            "Accept": "application/json",
+            "Cache-Control": "no-cache, no-store, max-age=0",
+            "Pragma": "no-cache",
+            "User-Agent": "wallex-readonly-diagnostic/1.0"
+          },
+          signal: AbortSignal.timeout(10000),
+          cache: "no-store"
+        });
+        const raw = await response.text();
+        let payload = null;
+        try { payload = JSON.parse(raw); } catch {}
+        const receivedAt = Date.now();
+        const headers = {
+          date: response.headers.get("date"),
+          age: response.headers.get("age"),
+          cache_control: response.headers.get("cache-control"),
+          cache_status: response.headers.get("x-cache-status"),
+          server: response.headers.get("server"),
+          etag: response.headers.get("etag")
+        };
+        const result = payload?.result || {};
+        const trades = Array.isArray(result.latestTrades) ? result.latestTrades : [];
+        const newest = trades.reduce((best, trade) => {
+          const stamp = typeof trade?.timestamp === "string" ? Date.parse(trade.timestamp) : NaN;
+          return Number.isFinite(stamp) && stamp > best ? stamp : best;
+        }, 0);
+        const marketStats = result.symbols?.[SYMBOL]?.stats || null;
+        const book = endpoint.name === "single_depth" ? result : null;
+        const ageSeconds = newest ? (receivedAt - newest) / 1000 : null;
+        console.log(JSON.stringify({
+          event: "rest_freshness_sample",
+          round,
+          endpoint: endpoint.name,
+          status: response.status,
+          ok: response.ok,
+          elapsed_ms: receivedAt - started,
+          headers,
+          success: payload?.success === true,
+          latest_trades_count: endpoint.name === "latest_trades" ? trades.length : undefined,
+          newest_trade_timestamp: newest ? new Date(newest).toISOString() : null,
+          newest_trade_age_seconds: ageSeconds,
+          newest_trade_fresh_within_180s: ageSeconds !== null && ageSeconds >= -30 && ageSeconds <= 180,
+          market_last_price: marketStats?.lastPrice ?? null,
+          depth_bid_levels: Array.isArray(book?.bid) ? book.bid.length : null,
+          depth_ask_levels: Array.isArray(book?.ask) ? book.ask.length : null,
+          depth_has_exchange_timestamp: false
+        }));
+      } catch (error) {
+        console.log(JSON.stringify({
+          event: "rest_freshness_error",
+          round,
+          endpoint: endpoint.name,
+          name: error?.name || null,
+          message: error?.message || String(error),
+          cause: error?.cause?.code || error?.cause?.message || null
+        }));
+      }
+    }
+    if (round < 3) await new Promise(resolve => setTimeout(resolve, 2000));
+  }
+}
+
 async function diagnosePollingHandshake(eio) {
   const url = `https://api.wallex.ir/socket.io/?EIO=${eio}&transport=polling&t=${Date.now()}`;
   try {
@@ -39,7 +114,7 @@ async function diagnosePollingHandshake(eio) {
 }
 
 (async () => {
-  await diagnosePollingHandshake(3);
+  await probeRestFreshness();\n  await diagnosePollingHandshake(3);
   await diagnosePollingHandshake(4);
   startSocketProbe();
 })();
