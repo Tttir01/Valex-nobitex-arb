@@ -207,7 +207,21 @@ def run(amount_toman: float) -> list:
                          "toman_buy=%.6f toman_sell=%.6f usdt_buy=%.6f usdt_sell=%.6f",
                          fee_schedule["TMN"][0], fee_schedule["TMN"][1],
                          fee_schedule["USDT"][0], fee_schedule["USDT"][1])
-            books = client.get_all_depths()
+            try:
+                books = client.get_all_depths()
+            except Exception as bulk_error:
+                if name != "nobitex":
+                    raise
+                # If Nobitex bulk books time out, use Wallex's public symbol list
+                # only as candidates. Each Nobitex book must still be fetched
+                # individually and pass its own exchange lastUpdate validation.
+                candidate_symbols = WallexClient().get_markets()
+                log.warning(
+                    "NOBITEX TRIANGLE BULK BOOKS UNAVAILABLE; trying fresh individual "
+                    "books for %d Wallex candidate symbols: %s: %s",
+                    len(candidate_symbols), type(bulk_error).__name__, str(bulk_error)[:180],
+                )
+                books = client.get_depths(candidate_symbols)
             if name == "wallex":
                 snapshot_meta = getattr(client, "last_depth_snapshot_meta", {}) or {}
                 snapshot_ok, snapshot_reason = wallex_bulk_snapshot_is_eligible(
