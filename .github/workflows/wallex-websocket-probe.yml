@@ -95,6 +95,14 @@ jobs:
           echo "=== Socket.IO polling handshake (Engine.IO 4 control) ==="
           curl -sS -i --max-time 12 "https://api.wallex.ir/socket.io/?EIO=4&transport=polling&t=wallexprobe"
           echo
+          echo "=== DNS resolution and TLS route ==="
+          getent ahosts api.wallex.ir | sort -u | head -n 12 || true
+          echo "=== Socket.IO Engine.IO 3 polling forced HTTP/1.1 ==="
+          curl --http1.1 -sS -i --max-time 12 "https://api.wallex.ir/socket.io/?EIO=3&transport=polling&t=wallexprobe-h1"
+          echo
+          echo "=== Socket.IO Engine.IO 4 polling forced HTTP/1.1 ==="
+          curl --http1.1 -sS -i --max-time 12 "https://api.wallex.ir/socket.io/?EIO=4&transport=polling&t=wallexprobe-h1"
+          echo
       - name: Probe public Wallex depth channels (read-only)
         env:
           WALLEX_PROBE_SYMBOL: USDTTMN
