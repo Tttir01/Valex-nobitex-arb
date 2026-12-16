@@ -626,6 +626,12 @@ class ScanStatsTests(unittest.TestCase):
 
     def test_failed_wallex_recovery_keeps_original_wide_spread_classification(self):
         class BulkWallex(self.FakeExchange):
+            last_depth_snapshot_meta = {
+                "response_status": 200,
+                "cache_status": "MISS",
+                "response_age_upper_bound_seconds": 2.0,
+                "request_elapsed_seconds": 0.5,
+            }
             def get_all_depths(self):
                 return {"TESTUSDT": {
                     "bid": [{"price": "50", "quantity": "5"}],
@@ -658,6 +664,12 @@ class ScanStatsTests(unittest.TestCase):
 
     def test_failed_wallex_refresh_preserves_initial_wide_spread_reason(self):
         class BulkWallex(self.FakeExchange):
+            last_depth_snapshot_meta = {
+                "response_status": 200,
+                "cache_status": "MISS",
+                "response_age_upper_bound_seconds": 2.0,
+                "request_elapsed_seconds": 0.5,
+            }
             def get_all_depths(self):
                 return {"TESTUSDT": {
                     "bid": [{"price": "40", "quantity": "5"}],
