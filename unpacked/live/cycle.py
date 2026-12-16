@@ -5,7 +5,7 @@ import math
 import time
 from dataclasses import dataclass
 from typing import Any
-from live.exchanges import WallexClient, NobitexClient
+from live.exchanges import WallexClient, NobitexClient, wallex_bulk_snapshot_is_eligible
 from live.risk import RiskManager
 from config import MIN_PROFIT_PCT,FEE_BUY,FEE_SELL,SLIPPAGE_BPS,TRANSFER_COST,PAPER_MODE,ENABLE_LIVE_TRADING,MAX_DAILY_LOSS_TOMAN,COOLDOWN_SECONDS
 
@@ -301,8 +301,17 @@ def scan_opportunities(wallex:WallexClient,nobitex:NobitexClient,
     if wallex_bulk and nobitex_bulk:
         try:
             wallex_books = wallex.get_all_depths()
+            wallex_snapshot_meta = getattr(wallex, "last_depth_snapshot_meta", {}) or {}
+            wallex_snapshot_ok, wallex_snapshot_reason = wallex_bulk_snapshot_is_eligible(
+                wallex_snapshot_meta, WALLEX_MAX_TRADE_AGE_SECONDS
+            )
+            if not wallex_snapshot_ok:
+                log.error("WALLEX BULK SNAPSHOT REJECTED | reason=%s; cross-exchange cycle aborted fail-closed",
+                          wallex_snapshot_reason)
+                return []
             nobitex_books = nobitex.get_all_depths()
-            log.info("BULK ORDERBOOKS | Wallex=%d Nobitex=%d", len(wallex_books), len(nobitex_books))
+            log.info("BULK ORDERBOOKS | Wallex=%d Nobitex=%d | wallex_snapshot=%s",
+                     len(wallex_books), len(nobitex_books), wallex_snapshot_reason)
         except Exception as exc:
             log.error("BULK ORDERBOOK FETCH FAILED; cycle aborted fail-closed: %s: %s",
                       type(exc).__name__, str(exc)[:240])
