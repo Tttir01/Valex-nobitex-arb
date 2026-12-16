@@ -114,7 +114,8 @@ async function diagnosePollingHandshake(eio) {
 }
 
 (async () => {
-  await probeRestFreshness();\n  await diagnosePollingHandshake(3);
+  await probeRestFreshness();
+  await diagnosePollingHandshake(3);
   await diagnosePollingHandshake(4);
   startSocketProbe();
 })();
