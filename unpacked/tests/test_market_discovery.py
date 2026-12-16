@@ -1,7 +1,7 @@
 import json
 import time
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import MagicMock, Mock, patch
 
 from live.exchanges import NobitexClient
 from live.run_live import discover_common_symbols, _paper_virtual_inventory_enabled
@@ -65,9 +65,7 @@ class MarketDiscoveryTests(unittest.TestCase):
 
     def test_nobitex_stats_timeout_falls_back_to_only_fresh_all_orderbooks(self):
         now_ms = int(time.time() * 1000)
-        response = Mock()
-        response.__enter__ = Mock(return_value=response)
-        response.__exit__ = Mock(return_value=False)
+        response = MagicMock()
         response.read.return_value = json.dumps({
             "status": "ok",
             "BTCIRT": {"lastUpdate": now_ms, "bids": [["1", "2"]], "asks": [["2", "3"]]},
