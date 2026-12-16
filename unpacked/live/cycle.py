@@ -11,6 +11,18 @@ from config import MIN_PROFIT_PCT,FEE_BUY,FEE_SELL,SLIPPAGE_BPS,TRANSFER_COST,PA
 
 log=logging.getLogger("live.cycle")
 
+# Keep cross-exchange Wallex activity validation aligned with the 180s
+# single-exchange triangle freshness policy. Never relax freshness on cache data.
+WALLEX_MAX_TRADE_AGE_SECONDS = 180
+
+def _wallex_trade_age_is_fresh(age_seconds:float, max_age_seconds:int=WALLEX_MAX_TRADE_AGE_SECONDS)->bool:
+    """Accept only plausible recent exchange trade timestamps."""
+    try:
+        age=float(age_seconds)
+    except (TypeError,ValueError):
+        return False
+    return math.isfinite(age) and -30 <= age <= max_age_seconds
+
 @dataclass
 class ArbitrageOpportunity:
     symbol:str
@@ -513,9 +525,9 @@ def scan_opportunities(wallex:WallexClient,nobitex:NobitexClient,
                             wallex_trade_age_cache[symbol]=trade_stamp
                         trade_fetch_elapsed=max(0.0,time.monotonic()-trade_fetch_started)
                         trade_age=time.time()-trade_stamp
-                        log.info("WALLEX TRADE ACTIVITY CHECK %s | age_seconds=%.1f fetch_seconds=%.3f cached=%s threshold_seconds=300",
+                        log.info("WALLEX TRADE ACTIVITY CHECK %s | age_seconds=%.1f fetch_seconds=%.3f cached=%s threshold_seconds=%d" % WALLEX_MAX_TRADE_AGE_SECONDS",
                                  symbol,trade_age,trade_fetch_elapsed,trade_timestamp_cached)
-                        if trade_age < -30 or trade_age > 300:
+                        if not _wallex_trade_age_is_fresh(trade_age):
                             if diagnostics is not None:
                                 diagnostics.append({"symbol":symbol,"reason":"فعالیت معاملاتی والکس قدیمی است",
                                     "estimated_net_pct":net,"estimated_net_quote":net_quote,
