@@ -8,9 +8,17 @@ from live import opportunity_notify
 from live.exchanges import BitpinPublicClient, WallexClient, NobitexClient
 from live.cycle import (_top_of_book,_valid_orderbook,_orderbook_rejection_reason,_net_pct,_net_profit_quote,ArbitrageOpportunity,execute_opportunity,execute_fiat_paper_opportunity,
                         _level_price_qty,_buy_for_quote,_sell_base,
-                        _nobitex_rial_book_to_toman,_book_levels,_wallex_book_with_single_fallback,_timestamp_epoch,_timestamp_age_seconds,_book_diagnostic,_wallex_stats_consistent,scan_opportunities)
+                        _nobitex_rial_book_to_toman,_book_levels,_wallex_book_with_single_fallback,_timestamp_epoch,_timestamp_age_seconds,_book_diagnostic,_wallex_stats_consistent,scan_opportunities,_wallex_trade_age_is_fresh,WALLEX_MAX_TRADE_AGE_SECONDS)
 
 class ScannerTests(unittest.TestCase):
+    def test_cross_exchange_wallex_freshness_uses_strict_180_second_window(self):
+        self.assertEqual(WALLEX_MAX_TRADE_AGE_SECONDS,180)
+        self.assertTrue(_wallex_trade_age_is_fresh(180.0))
+        self.assertFalse(_wallex_trade_age_is_fresh(180.1))
+        self.assertTrue(_wallex_trade_age_is_fresh(-30.0))
+        self.assertFalse(_wallex_trade_age_is_fresh(-30.1))
+        self.assertFalse(_wallex_trade_age_is_fresh(float("inf")))
+
     def test_timestamp_parser_accepts_milliseconds_and_iso8601(self):
         self.assertEqual(_timestamp_epoch(1700000000000),1700000000.0)
         self.assertEqual(_timestamp_epoch("2026-12-01T09:00:00Z"),1796115600.0)
