@@ -63,6 +63,45 @@ class MarketDiscoveryTests(unittest.TestCase):
         )
 
 
+    def test_nobitex_individual_book_fallback_accepts_only_fresh_timestamped_books(self):
+        now_ms = int(time.time() * 1000)
+        client = NobitexClient()
+        def fake_depth(symbol):
+            if symbol == "OLDUSDT":
+                stamp = now_ms - 181_000
+            elif symbol == "MISSINGUSDT":
+                stamp = None
+            else:
+                stamp = now_ms
+            payload = {"status": "ok", "bids": [["10", "2"]], "asks": [["11", "3"]]}
+            if stamp is not None:
+                payload["lastUpdate"] = stamp
+            return payload
+        with patch.object(client, "get_depth", side_effect=fake_depth):
+            books = client.get_depths(["BTCUSDT", "OLDUSDT", "MISSINGUSDT"])
+        self.assertEqual(list(books), ["BTCUSDT"])
+        self.assertIn("lastUpdate", books["BTCUSDT"])
+
+    def test_nobitex_individual_book_fallback_fails_when_no_fresh_books(self):
+        client = NobitexClient()
+        with patch.object(client, "get_depth", return_value={
+            "status": "ok", "lastUpdate": 1, "bids": [["10", "2"]], "asks": [["11", "3"]]
+        }):
+            with self.assertRaisesRegex(RuntimeError, "no fresh valid books"):
+                client.get_depths(["BTCUSDT"])
+
+    def test_wallex_symbols_are_used_as_candidates_when_nobitex_catalogue_times_out(self):
+        wallex = Mock()
+        nobitex = Mock()
+        wallex.get_markets.return_value = ["BTCUSDT", "ETHUSDT", "XRPUSDT"]
+        nobitex.get_markets.side_effect = TimeoutError("Nobitex catalogue timeout")
+        with patch("live.run_live.time.sleep"):
+            self.assertEqual(
+                discover_common_symbols(wallex, nobitex),
+                ["BTCUSDT", "ETHUSDT", "XRPUSDT"],
+            )
+        self.assertEqual(nobitex.get_markets.call_count, 3)
+
     def test_nobitex_stats_timeout_falls_back_to_only_fresh_all_orderbooks(self):
         now_ms = int(time.time() * 1000)
         response = MagicMock()
