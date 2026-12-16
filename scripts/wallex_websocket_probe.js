@@ -92,7 +92,8 @@ function finish(socket, reason) {
   if (!received.get(channels[0])?.valid || !received.get(channels[1])?.valid || !received.get(channels[2])?.valid) process.exitCode = 1;
 }
 
-function startSocketProbe() {\nconst socket = io("https://api.wallex.ir", {
+function startSocketProbe() {
+const socket = io("https://api.wallex.ir", {
   transports: ["websocket"],
   timeout: 10000,
   reconnection: false
@@ -136,4 +137,5 @@ socket.on("disconnect", (reason) => {
   if (!finished) finish(socket, "disconnected_before_probe_complete");
 });
 
-process.on("SIGINT", () => finish(socket, "interrupted"));\n}
+process.on("SIGINT", () => finish(socket, "interrupted"));
+}
