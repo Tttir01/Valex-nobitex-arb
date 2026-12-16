@@ -630,12 +630,63 @@ class NobitexClient:
     # ── public ────────────────────────────────────────────────────────────
 
     def get_markets(self) -> list[str]:
-        """Return currently open Nobitex spot symbols from public market stats."""
+        """Return open Nobitex symbols; fall back to fresh all-books after stats timeouts."""
+        import json
+
         url = f"{self.base}/market/stats"
-        req = Request(url, headers={"Accept": "application/json"})
-        with urlopen(req, timeout=HTTP_TIMEOUT) as resp:
-            import json
-            payload = json.loads(resp.read())
+        req = Request(url, headers={"Accept": "application/json", "Cache-Control": "no-cache"})
+        try:
+            with urlopen(req, timeout=HTTP_TIMEOUT) as resp:
+                payload = json.loads(resp.read())
+        except (TimeoutError, OSError) as stats_error:
+            # The public stats endpoint can time out independently of order-book
+            # delivery. The documented all-books endpoint also supplies lastUpdate,
+            # so use only books demonstrably updated within the scanner freshness cap.
+            fallback_url = f"{self.base}/v3/orderbook/all"
+            fallback_req = Request(
+                fallback_url,
+                headers={"Accept": "application/json", "Cache-Control": "no-cache"},
+            )
+            try:
+                with urlopen(fallback_req, timeout=HTTP_TIMEOUT) as resp:
+                    books_payload = json.loads(resp.read())
+            except Exception as fallback_error:
+                raise RuntimeError(
+                    "Nobitex market stats and all-orderbooks fallback both failed"
+                ) from fallback_error
+            if not isinstance(books_payload, dict) or books_payload.get("status") != "ok":
+                raise RuntimeError("Nobitex all-orderbooks fallback response was not successful")
+            now_ms = time.time() * 1000.0
+            symbols = []
+            for market, book in books_payload.items():
+                if market == "status" or not isinstance(book, dict):
+                    continue
+                try:
+                    updated_ms = float(book.get("lastUpdate"))
+                except (TypeError, ValueError, OverflowError):
+                    continue
+                age_seconds = (now_ms - updated_ms) / 1000.0
+                if not math.isfinite(age_seconds) or age_seconds < 0 or age_seconds > 180:
+                    continue
+                if not isinstance(book.get("bids"), list) or not book["bids"]:
+                    continue
+                if not isinstance(book.get("asks"), list) or not book["asks"]:
+                    continue
+                raw_symbol = str(market).upper().replace("_", "").replace("-", "")
+                if raw_symbol.endswith("IRT"):
+                    symbol = raw_symbol[:-3] + "TMN"
+                elif raw_symbol.endswith("RLS"):
+                    symbol = raw_symbol[:-3] + "TMN"
+                else:
+                    symbol = raw_symbol
+                if symbol and symbol != "GLOBAL":
+                    symbols.append(symbol)
+            if not symbols:
+                raise RuntimeError(
+                    "Nobitex all-orderbooks fallback contained no books updated within 180 seconds"
+                ) from stats_error
+            return sorted(set(symbols))
+
         if not isinstance(payload, dict) or payload.get("status") != "ok":
             raise RuntimeError("Nobitex market catalogue response was not successful")
         stats = payload.get("stats", {})
