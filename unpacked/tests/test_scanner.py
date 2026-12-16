@@ -5,12 +5,30 @@ import time
 from pathlib import Path
 from unittest.mock import patch
 from live import opportunity_notify
-from live.exchanges import BitpinPublicClient, WallexClient, NobitexClient
+from live.exchanges import BitpinPublicClient, WallexClient, NobitexClient, wallex_bulk_snapshot_is_eligible
 from live.cycle import (_top_of_book,_valid_orderbook,_orderbook_rejection_reason,_net_pct,_net_profit_quote,ArbitrageOpportunity,execute_opportunity,execute_fiat_paper_opportunity,
                         _level_price_qty,_buy_for_quote,_sell_base,
                         _nobitex_rial_book_to_toman,_book_levels,_wallex_book_with_single_fallback,_timestamp_epoch,_timestamp_age_seconds,_book_diagnostic,_wallex_stats_consistent,scan_opportunities,_wallex_trade_age_is_fresh,WALLEX_MAX_TRADE_AGE_SECONDS)
 
 class ScannerTests(unittest.TestCase):
+    def test_wallex_bulk_snapshot_requires_cache_miss_and_bounded_http_age(self):
+        good = {
+            "response_status": 200,
+            "cache_status": "MISS",
+            "response_age_upper_bound_seconds": 2.0,
+            "request_elapsed_seconds": 0.5,
+        }
+        self.assertEqual(wallex_bulk_snapshot_is_eligible(good), (True, "eligible_http_snapshot"))
+        for status in ("HIT", "BYPASS", None, "unknown"):
+            meta = dict(good, cache_status=status)
+            ok, reason = wallex_bulk_snapshot_is_eligible(meta)
+            self.assertFalse(ok, status)
+            self.assertIn("cache_status", reason)
+        self.assertFalse(wallex_bulk_snapshot_is_eligible(dict(good, response_status=503))[0])
+        self.assertFalse(wallex_bulk_snapshot_is_eligible(dict(good, response_age_upper_bound_seconds=None))[0])
+        self.assertFalse(wallex_bulk_snapshot_is_eligible(dict(good, response_age_upper_bound_seconds=179.8))[0])
+        self.assertFalse(wallex_bulk_snapshot_is_eligible(dict(good, request_elapsed_seconds=2.0,
+                                                               response_age_upper_bound_seconds=179.0))[0])
     def test_cross_exchange_wallex_freshness_uses_strict_180_second_window(self):
         self.assertEqual(WALLEX_MAX_TRADE_AGE_SECONDS,180)
         self.assertTrue(_wallex_trade_age_is_fresh(180.0))
