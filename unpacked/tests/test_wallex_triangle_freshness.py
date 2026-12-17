@@ -4,7 +4,8 @@ from unittest.mock import patch
 from live.single_exchange import Triangle, scan_exchange_triangles
 from live.exchanges import WallexClient
 from live.single_exchange_scan import (
-    _filter_fresh_wallex_triangles, _fresh_nobitex, _scan_fresh_wallex_triangles
+    _filter_fresh_wallex_triangles, _fresh_nobitex, _scan_fresh_wallex_triangles,
+    _filter_wallex_market_stats,
 )
 
 
@@ -169,6 +170,64 @@ class WallexTriangleFreshnessTests(unittest.TestCase):
         self.assertEqual(expanded[0], [])
         self.assertEqual(expanded[2], 1)
         self.assertEqual(expanded[3], [(stale, "BTCUSDT:timestamp_unavailable")])
+
+
+class WallexMarketStatsGuardTests(unittest.TestCase):
+    class Client:
+        def __init__(self, metadata):
+            self.metadata = metadata
+            self.calls = []
+
+        def get_market_constraints(self, symbol):
+            self.calls.append(symbol)
+            value = self.metadata.get(symbol)
+            if isinstance(value, Exception):
+                raise value
+            return value
+
+    def book(self, bid=100.0, ask=101.0):
+        return {"bids": [[str(bid), "10"]], "asks": [[str(ask), "10"]]}
+
+    def test_accepts_consistent_stats_and_exact_twenty_percent_boundary(self):
+        books = {"NORMAL": self.book(), "BOUNDARY": self.book(100, 101)}
+        client = self.Client({
+            "NORMAL": {"stats_bid": 100, "stats_ask": 101},
+            "BOUNDARY": {"stats_bid": 125, "stats_ask": 126.25},
+        })
+        accepted, rejected = _filter_wallex_market_stats(books, client)
+        self.assertEqual(set(accepted), {"NORMAL", "BOUNDARY"})
+        self.assertEqual(rejected, [])
+        self.assertEqual(client.calls, ["NORMAL", "BOUNDARY"])
+
+    def test_rejects_market_stats_divergence_over_twenty_percent(self):
+        books = {"MAGICTMN": self.book(20687, 20700)}
+        client = self.Client({
+            "MAGICTMN": {"stats_bid": 16694, "stats_ask": 20638},
+        })
+        accepted, rejected = _filter_wallex_market_stats(books, client)
+        self.assertEqual(accepted, {})
+        self.assertEqual(rejected[0][0], "MAGICTMN")
+
+    def test_rejects_invalid_reference_stats_and_unavailable_metadata(self):
+        books = {"INVALID": self.book(), "MISSING": self.book()}
+        client = self.Client({
+            "INVALID": {"stats_bid": None, "stats_ask": 101, "stats_invalid": True},
+            "MISSING": RuntimeError("metadata unavailable"),
+        })
+        accepted, rejected = _filter_wallex_market_stats(books, client)
+        self.assertEqual(accepted, {})
+        self.assertEqual(len(rejected), 2)
+        self.assertIn("invalid_market_stats", [reason for _, reason in rejected])
+        self.assertTrue(any(reason.startswith("market_stats_unavailable")
+                            for _, reason in rejected))
+
+    def test_missing_optional_stats_preserves_cross_exchange_guard_semantics(self):
+        books = {"NO_STATS": self.book()}
+        client = self.Client({"NO_STATS": {"stats_bid": None, "stats_ask": None}})
+        accepted, rejected = _filter_wallex_market_stats(books, client)
+        self.assertEqual(set(accepted), {"NO_STATS"})
+        self.assertEqual(rejected, [])
+
 
 
 class FakeHTTPResponse:
