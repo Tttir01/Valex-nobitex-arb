@@ -96,8 +96,12 @@ def _get_markets_with_retry(exchange_name: str, client: Any, attempts: int = 3,
                 exchange_name, attempt, attempts, type(exc).__name__, str(exc)[:180],
             )
             time.sleep(delay_seconds)
+    detail = (
+        f"; last_error={type(last_error).__name__}: {str(last_error)[:180]}"
+        if last_error is not None else ""
+    )
     raise RuntimeError(
-        f"{exchange_name} market discovery failed after {attempts} attempts"
+        f"{exchange_name} market discovery failed after {attempts} attempts{detail}"
     ) from last_error
 
 
