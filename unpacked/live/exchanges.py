@@ -643,9 +643,6 @@ class NobitexClient:
         accepted: dict[str, dict] = {}
         rejected_reasons: dict[str, int] = {}
 
-        def reject(reason: str) -> tuple[str, dict | None, str]:
-            return symbol, None, reason
-
         def fetch(symbol: str) -> tuple[str, dict | None, str | None]:
             try:
                 payload = self.get_depth(symbol)
