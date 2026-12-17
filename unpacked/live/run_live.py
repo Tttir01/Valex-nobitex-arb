@@ -411,9 +411,14 @@ def main():
                 except Exception as rate_exc:
                     usdt_toman_rate = None
                     http_status = getattr(rate_exc, "code", None)
+                    # Include a bounded, single-line public error detail so rate-source
+                    # failures can be diagnosed without exposing request headers/secrets.
+                    rate_error_detail = str(rate_exc).replace("\\n", " ").replace("\\r", " ")[:300]
                     log.warning(
-                        "Nobitex USDT/Toman rate unavailable; no third-exchange fallback is permitted: exception=%s http_status=%s",
-                        type(rate_exc).__name__, http_status if http_status is not None else "n/a",
+                        "Nobitex USDT/Toman rate unavailable; no third-exchange fallback is permitted: exception=%s http_status=%s detail=%s",
+                        type(rate_exc).__name__,
+                        http_status if http_status is not None else "n/a",
+                        rate_error_detail or "no_detail",
                     )
                 notify_opportunities(
                     opportunities, usdt_toman_rate=usdt_toman_rate, rate_source=rate_source,
