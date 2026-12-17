@@ -3,10 +3,37 @@ import unittest
 from types import SimpleNamespace
 
 from live.single_exchange import find_toman_triangles, _split_market, _convert
-from live.single_exchange_scan import _stale_triangle_report_lines, _split_report_message
+from live.single_exchange_scan import (
+    _nobitex_fallback_symbols, _stale_triangle_report_lines, _split_report_message,
+)
 
 
 class SingleExchangeTriangleTests(unittest.TestCase):
+    def test_nobitex_fallback_uses_only_its_own_active_market_catalogue(self):
+        class Client:
+            def get_markets(self):
+                return ["BTCUSDT", "USDTTMN", "BTCUSDT", ""]
+
+        self.assertEqual(
+            _nobitex_fallback_symbols(Client()), ["BTCUSDT", "USDTTMN"]
+        )
+
+    def test_nobitex_fallback_rejects_empty_market_catalogue(self):
+        class Client:
+            def get_markets(self):
+                return []
+
+        with self.assertRaisesRegex(RuntimeError, "catalogue is empty"):
+            _nobitex_fallback_symbols(Client())
+
+    def test_nobitex_fallback_rejects_invalid_market_catalogue(self):
+        class Client:
+            def get_markets(self):
+                return None
+
+        with self.assertRaisesRegex(RuntimeError, "catalogue is invalid"):
+            _nobitex_fallback_symbols(Client())
+
     def test_split_market_uses_longest_quote_suffix(self):
         self.assertEqual(_split_market("BTCUSDT"), ("BTC", "USDT"))
         self.assertEqual(_split_market("BTCTMN"), ("BTC", "TMN"))
