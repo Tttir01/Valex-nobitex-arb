@@ -437,17 +437,12 @@ def scan_opportunities(wallex:WallexClient,nobitex:NobitexClient,
             bump("invalid_orderbooks")
             wallex_reason=_orderbook_rejection_reason(wb,wa)
             nobitex_reason=_orderbook_rejection_reason(nb,na)
-            if wallex_recovery_failed:
-                if wallex_original_reason is not None:
-                    wallex_reason=wallex_original_reason
-                else:
-                    wallex_reason="recovery_failed"
+            if wallex_recovery_failed and wallex_original_reason is not None:
+                wallex_reason=wallex_original_reason
             for venue, reason in (("wallex", wallex_reason), ("nobitex", nobitex_reason)):
                 if reason is None:
                     continue
-                if venue=="wallex" and reason=="recovery_failed":
-                    bump("wallex_recovery_failed")
-                elif reason.startswith("empty_"):
+                if reason.startswith("empty_"):
                     bump(f"{venue}_empty")
                 elif reason == "spread_over_limit":
                     bump(f"{venue}_wide")
