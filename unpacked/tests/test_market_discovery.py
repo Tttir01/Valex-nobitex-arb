@@ -123,7 +123,10 @@ class MarketDiscoveryTests(unittest.TestCase):
         nobitex = Mock()
         wallex.get_markets.side_effect = TimeoutError("market list timeout")
         with patch("live.run_live.time.sleep") as sleep:
-            with self.assertRaisesRegex(RuntimeError, "Wallex market discovery failed after 3 attempts"):
+            with self.assertRaisesRegex(
+                RuntimeError,
+                r"Wallex market discovery failed after 3 attempts; last_error=TimeoutError: market list timeout",
+            ):
                 discover_common_symbols(wallex, nobitex)
         self.assertEqual(wallex.get_markets.call_count, 3)
         self.assertEqual(sleep.call_count, 2)
