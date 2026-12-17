@@ -413,7 +413,7 @@ def main():
                     http_status = getattr(rate_exc, "code", None)
                     # Include a bounded, single-line public error detail so rate-source
                     # failures can be diagnosed without exposing request headers/secrets.
-                    rate_error_detail = str(rate_exc).replace("\\n", " ").replace("\\r", " ")[:300]
+                    rate_error_detail = str(rate_exc).replace(chr(10), " ").replace(chr(13), " ")[:300]
                     log.warning(
                         "Nobitex USDT/Toman rate unavailable; no third-exchange fallback is permitted: exception=%s http_status=%s detail=%s",
                         type(rate_exc).__name__,
