@@ -641,27 +641,49 @@ class NobitexClient:
 
         started = time.time()
         accepted: dict[str, dict] = {}
-        rejected = 0
+        rejected_reasons: dict[str, int] = {}
 
-        def fetch(symbol: str) -> tuple[str, dict | None]:
-            payload = self.get_depth(symbol)
-            if not isinstance(payload, dict) or payload.get("status", "ok") != "ok":
-                return symbol, None
+        def reject(reason: str) -> tuple[str, dict | None, str]:
+            return symbol, None, reason
+
+        def fetch(symbol: str) -> tuple[str, dict | None, str | None]:
+            try:
+                payload = self.get_depth(symbol)
+            except Exception as exc:
+                # Keep diagnostics aggregate and non-sensitive; never log response bodies.
+                detail = str(exc)
+                http_code = next(
+                    (code for code in (403, 404, 405, 429, 500, 502, 503, 504)
+                     if f"HTTP {code}" in detail),
+                    None,
+                )
+                reason = f"http_{http_code}" if http_code else f"request_{type(exc).__name__}"
+                return symbol, None, reason
+            if not isinstance(payload, dict):
+                return symbol, None, "invalid_payload"
+            if payload.get("status", "ok") != "ok":
+                return symbol, None, "exchange_status_error"
             raw_stamp = payload.get("lastUpdate")
+            if raw_stamp is None:
+                return symbol, None, "timestamp_missing"
             try:
                 stamp = float(raw_stamp)
                 if stamp > 10_000_000_000:
                     stamp /= 1000.0
             except (TypeError, ValueError, OverflowError):
-                return symbol, None
+                return symbol, None, "timestamp_invalid"
             age = time.time() - stamp
-            if not math.isfinite(age) or age < -30 or age > 180:
-                return symbol, None
+            if not math.isfinite(age):
+                return symbol, None, "timestamp_invalid"
+            if age < -30:
+                return symbol, None, "timestamp_future"
+            if age > 180:
+                return symbol, None, "timestamp_stale"
             if not isinstance(payload.get("bids"), list) or not payload["bids"]:
-                return symbol, None
+                return symbol, None, "bids_empty"
             if not isinstance(payload.get("asks"), list) or not payload["asks"]:
-                return symbol, None
-            return symbol, payload
+                return symbol, None, "asks_empty"
+            return symbol, payload, None
 
         unique_symbols = sorted({str(x).strip().upper() for x in symbols if str(x).strip()})
         with concurrent.futures.ThreadPoolExecutor(
@@ -669,16 +691,18 @@ class NobitexClient:
         ) as pool:
             futures = {pool.submit(fetch, symbol): symbol for symbol in unique_symbols}
             for future in concurrent.futures.as_completed(futures):
-                symbol = futures[future]
                 try:
-                    key, book = future.result()
+                    key, book, reason = future.result()
                     if book is None:
-                        rejected += 1
+                        category = reason or "unknown"
+                        rejected_reasons[category] = rejected_reasons.get(category, 0) + 1
                     else:
                         accepted[key] = book
-                except Exception:
-                    rejected += 1
+                except Exception as exc:
+                    category = f"worker_{type(exc).__name__}"
+                    rejected_reasons[category] = rejected_reasons.get(category, 0) + 1
 
+        rejected = sum(rejected_reasons.values())
         elapsed = time.time() - started
         # Individual responses must form a bounded collection, not a long-running
         # mixture of snapshots. The exchange timestamps are independently checked
@@ -689,8 +713,10 @@ class NobitexClient:
             )
         logging.getLogger("live.exchanges").warning(
             "NOBITEX INDIVIDUAL-BOOK FALLBACK | requested=%d accepted=%d rejected=%d "
-            "elapsed_seconds=%.2f max_age_seconds=180",
-            len(unique_symbols), len(accepted), rejected, elapsed,
+            "rejection_reasons=%s elapsed_seconds=%.2f max_age_seconds=180",
+            len(unique_symbols), len(accepted), rejected,
+            ",".join(f"{key}:{value}" for key, value in sorted(rejected_reasons.items())) or "none",
+            elapsed,
         )
         if not accepted:
             raise RuntimeError("Nobitex individual-book fallback returned no fresh valid books")
