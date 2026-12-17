@@ -918,8 +918,6 @@ class NobitexClient:
     def get_usdt_toman_rate(self) -> float:
         """Return a fresh USDT/IRT mid-price in toman; use documented bulk book as fallback."""
         from datetime import datetime, timezone
-        from urllib.error import HTTPError
-
         try:
             payload = self.get_depth("USDTIRT")
             book = payload
@@ -930,16 +928,16 @@ class NobitexClient:
             if not any(f"HTTP {code}" in detail for code in (403, 404, 405)):
                 raise
             single_error = detail
-            # Nobitex documents /v3/orderbook/all; some egress routes reject
-            # individual market paths while allowing the bulk public endpoint.
+            # Use the dedicated documented bulk method. get_depth("all") would
+            # incorrectly request /v3/orderbook/ALL rather than /v3/orderbook/all.
             try:
-                payload = self.get_depth("all")
-            except RuntimeError as bulk_exc:
+                payload = self.get_all_depths()
+            except Exception as bulk_exc:
                 raise RuntimeError(
                     f"USDTIRT single-market request failed ({single_error}); "
                     f"bulk orderbook fallback failed ({bulk_exc})"
                 ) from bulk_exc
-            book = payload.get("USDTIRT") if isinstance(payload, dict) else None
+            book = payload.get("USDTTMN", payload.get("USDTIRT")) if isinstance(payload, dict) else None
 
         if not isinstance(book, dict) or book.get("status", "ok") != "ok":
             raise RuntimeError("Nobitex USDTIRT order book is unavailable")
