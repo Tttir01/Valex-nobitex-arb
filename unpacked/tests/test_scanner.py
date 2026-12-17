@@ -660,7 +660,9 @@ class ScanStatsTests(unittest.TestCase):
         self.assertEqual(stats["invalid_orderbooks"], 1)
         self.assertEqual(stats["wallex_wide"], 1)
         self.assertEqual(stats["wallex_empty"], 0)
-        self.assertEqual(stats["wallex_recovery_failed"], 0)
+        self.assertEqual(stats["wallex_recovery_attempted"], 1)
+        self.assertEqual(stats["wallex_recovery_succeeded"], 0)
+        self.assertEqual(stats["wallex_recovery_failed"], 1)
 
     def test_failed_wallex_refresh_preserves_initial_wide_spread_reason(self):
         class BulkWallex(self.FakeExchange):
@@ -700,6 +702,9 @@ class ScanStatsTests(unittest.TestCase):
         self.assertEqual(stats["invalid_orderbooks"], 1)
         self.assertEqual(stats["wallex_wide"], 1)
         self.assertEqual(stats["wallex_empty"], 0)
+        self.assertEqual(stats["wallex_recovery_attempted"], 1)
+        self.assertEqual(stats["wallex_recovery_succeeded"], 0)
+        self.assertEqual(stats["wallex_recovery_failed"], 1)
 
     def test_scan_stats_count_valid_books_and_profit_rejections(self):
         wallex = self.FakeExchange({
