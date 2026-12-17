@@ -650,7 +650,7 @@ class NobitexClient:
                 # Keep diagnostics aggregate and non-sensitive; never log response bodies.
                 detail = str(exc)
                 import re
-                http_match = re.search(r"\\bHTTP\\s+(\\d{3})\\b", detail, re.IGNORECASE)
+                http_match = re.search(r"\bHTTP\s+(\d{3})\b", detail, re.IGNORECASE)
                 http_code = int(http_match.group(1)) if http_match else None
                 reason = f"http_{http_code}" if http_code is not None else f"request_{type(exc).__name__}"
                 return symbol, None, reason
