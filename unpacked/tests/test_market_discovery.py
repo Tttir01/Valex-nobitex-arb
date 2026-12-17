@@ -118,6 +118,50 @@ class MarketDiscoveryTests(unittest.TestCase):
             markets = NobitexClient().get_markets()
         self.assertEqual(markets, ["BTCTMN", "BTCUSDT", "USDTTMN"])
 
+    def test_usdt_toman_rate_uses_documented_bulk_endpoint_after_single_market_403(self):
+        now_ms = int(time.time() * 1000)
+        client = NobitexClient()
+        with patch.object(client, "get_depth", side_effect=RuntimeError(
+            "Nobitex public orderbook HTTP 403"
+        )) as single, patch.object(client, "get_all_depths", return_value={
+            "USDTTMN": {
+                "status": "ok",
+                "lastUpdate": now_ms,
+                "bids": [["300000", "2"]],
+                "asks": [["302000", "3"]],
+            }
+        }) as bulk:
+            rate = client.get_usdt_toman_rate()
+        self.assertEqual(rate, 30100.0)
+        single.assert_called_once_with("USDTIRT")
+        bulk.assert_called_once_with()
+
+    def test_usdt_toman_rate_fails_closed_when_bulk_book_is_stale(self):
+        stale_ms = int(time.time() * 1000) - 181_000
+        client = NobitexClient()
+        with patch.object(client, "get_depth", side_effect=RuntimeError(
+            "Nobitex public orderbook HTTP 403"
+        )), patch.object(client, "get_all_depths", return_value={
+            "USDTTMN": {
+                "status": "ok",
+                "lastUpdate": stale_ms,
+                "bids": [["300000", "2"]],
+                "asks": [["302000", "3"]],
+            }
+        }):
+            with self.assertRaisesRegex(RuntimeError, "stale"):
+                client.get_usdt_toman_rate()
+
+    def test_usdt_toman_rate_fails_closed_when_bulk_endpoint_fails(self):
+        client = NobitexClient()
+        with patch.object(client, "get_depth", side_effect=RuntimeError(
+            "Nobitex public orderbook HTTP 403"
+        )), patch.object(client, "get_all_depths", side_effect=RuntimeError(
+            "Nobitex public bulk orderbook HTTP 403"
+        )):
+            with self.assertRaisesRegex(RuntimeError, "bulk orderbook fallback failed"):
+                client.get_usdt_toman_rate()
+
     def test_market_catalogue_error_fails_after_three_attempts(self):
         wallex = Mock()
         nobitex = Mock()
