@@ -378,6 +378,23 @@ def run(amount_toman: float) -> list:
                 f"{' → '.join(result['path'])} | سود/زیان شبیه‌سازی: "
                 f"{result['paper_pnl_toman']:,.0f} تومان | ۳ مرحله ثبت و تطبیق شد."
             )
+            message.append("   جزئیات کارمزد زیر برآورد شبیه‌سازی است، نه کارمزد واقعی معامله:")
+            for leg_index, leg in enumerate(result.get("legs", []), start=1):
+                try:
+                    fee_rate = float(leg.get("fee_rate", 0.0))
+                    fee_amount = float(leg.get("fee_amount", 0.0))
+                except (TypeError, ValueError, OverflowError):
+                    message.append(f"   مرحله {leg_index}: جزئیات کارمزد نامعتبر/ناموجود")
+                    continue
+                if not (math.isfinite(fee_rate) and math.isfinite(fee_amount)
+                        and fee_rate >= 0 and fee_amount >= 0):
+                    message.append(f"   مرحله {leg_index}: جزئیات کارمزد نامعتبر/ناموجود")
+                    continue
+                message.append(
+                    f"   مرحله {leg_index} | {leg.get('market', 'نامشخص')} "
+                    f"| {leg.get('side', 'نامشخص')} | نرخ کارمزد: {fee_rate * 100:.4f}٪ "
+                    f"| مبلغ: {fee_amount:.12g} {leg.get('fee_asset', 'واحد نامشخص')}"
+                )
     else:
         message.append("در این اجرا هیچ چرخه‌ای برای شبیه‌سازی PAPER واجد شرایط نشد.")
     for venue in ("wallex", "nobitex"):
