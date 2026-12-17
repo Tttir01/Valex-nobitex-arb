@@ -70,16 +70,17 @@ class ExchangeOrderAdapterTests(unittest.TestCase):
         )
         now_ms = int(time.time() * 1000)
         bulk = {
-            "status": "ok",
-            "USDTIRT": {
+            "USDTTMN": {
                 "status": "ok", "lastUpdate": now_ms,
                 "bids": [["600000", "10"]], "asks": [["602000", "12"]],
             },
         }
-        with patch.object(client, "get_depth", side_effect=[denied, bulk]) as depth:
+        with patch.object(client, "get_depth", side_effect=denied) as depth, patch.object(
+            client, "get_all_depths", return_value=bulk
+        ) as bulk_depth:
             self.assertEqual(client.get_usdt_toman_rate(), 60100.0)
-        self.assertEqual(depth.call_args_list[0].args, ("USDTIRT",))
-        self.assertEqual(depth.call_args_list[1].args, ("all",))
+        depth.assert_called_once_with("USDTIRT")
+        bulk_depth.assert_called_once_with()
 
 
     def test_nobitex_fiat_symbol_aliases_map_to_rial_quote(self):
