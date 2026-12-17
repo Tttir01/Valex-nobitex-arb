@@ -113,6 +113,28 @@ def _stale_triangle_report_lines(venue: str, rejected) -> list[str]:
     return lines
 
 
+def _paper_fee_report_lines(result: dict) -> list[str]:
+    """Format indicative per-leg paper fees; never describe them as actual charges."""
+    lines = ["   جزئیات کارمزد زیر برآورد شبیه‌سازی است، نه کارمزد واقعی معامله:"]
+    for leg_index, leg in enumerate(result.get("legs", []), start=1):
+        try:
+            fee_rate = float(leg.get("fee_rate", 0.0))
+            fee_amount = float(leg.get("fee_amount", 0.0))
+        except (TypeError, ValueError, OverflowError):
+            lines.append(f"   مرحله {leg_index}: جزئیات کارمزد نامعتبر/ناموجود")
+            continue
+        if not (math.isfinite(fee_rate) and math.isfinite(fee_amount)
+                and fee_rate >= 0 and fee_amount >= 0):
+            lines.append(f"   مرحله {leg_index}: جزئیات کارمزد نامعتبر/ناموجود")
+            continue
+        lines.append(
+            f"   مرحله {leg_index} | {leg.get('market', 'نامشخص')} "
+            f"| {leg.get('side', 'نامشخص')} | نرخ کارمزد: {fee_rate * 100:.4f}٪ "
+            f"| مبلغ: {fee_amount:.12g} {leg.get('fee_asset', 'واحد نامشخص')}"
+        )
+    return lines
+
+
 def _split_report_message(message: str, limit: int = 3800) -> list[str]:
     """Split long Telegram reports at line boundaries without dropping diagnostics."""
     if len(message) <= limit:
@@ -378,23 +400,7 @@ def run(amount_toman: float) -> list:
                 f"{' → '.join(result['path'])} | سود/زیان شبیه‌سازی: "
                 f"{result['paper_pnl_toman']:,.0f} تومان | ۳ مرحله ثبت و تطبیق شد."
             )
-            message.append("   جزئیات کارمزد زیر برآورد شبیه‌سازی است، نه کارمزد واقعی معامله:")
-            for leg_index, leg in enumerate(result.get("legs", []), start=1):
-                try:
-                    fee_rate = float(leg.get("fee_rate", 0.0))
-                    fee_amount = float(leg.get("fee_amount", 0.0))
-                except (TypeError, ValueError, OverflowError):
-                    message.append(f"   مرحله {leg_index}: جزئیات کارمزد نامعتبر/ناموجود")
-                    continue
-                if not (math.isfinite(fee_rate) and math.isfinite(fee_amount)
-                        and fee_rate >= 0 and fee_amount >= 0):
-                    message.append(f"   مرحله {leg_index}: جزئیات کارمزد نامعتبر/ناموجود")
-                    continue
-                message.append(
-                    f"   مرحله {leg_index} | {leg.get('market', 'نامشخص')} "
-                    f"| {leg.get('side', 'نامشخص')} | نرخ کارمزد: {fee_rate * 100:.4f}٪ "
-                    f"| مبلغ: {fee_amount:.12g} {leg.get('fee_asset', 'واحد نامشخص')}"
-                )
+            message.extend(_paper_fee_report_lines(result))
     else:
         message.append("در این اجرا هیچ چرخه‌ای برای شبیه‌سازی PAPER واجد شرایط نشد.")
     for venue in ("wallex", "nobitex"):
