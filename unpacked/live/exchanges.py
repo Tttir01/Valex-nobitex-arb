@@ -265,20 +265,28 @@ class WallexClient:
         if minimum <= 0 or min_qty <= 0:
             raise RuntimeError(f"Wallex minimum order fields invalid for {symbol}")
         stats = row.get("stats") if isinstance(row.get("stats"), dict) else {}
+        stats_invalid = False
         def optional_price(key: str) -> float | None:
-            try:
-                value = float(stats.get(key))
-                # Reject NaN and infinity from exchange metadata. Positive
-                # infinity otherwise passes the > 0 check and can make the
-                # divergence ratio evaluate to NaN (which compares false).
-                return value if math.isfinite(value) and value > 0 else None
-            except (TypeError, ValueError, OverflowError):
+            nonlocal stats_invalid
+            raw = stats.get(key)
+            if raw is None:
                 return None
+            try:
+                value = float(raw)
+                # Preserve malformed reference values as an explicit failure
+                # signal; do not confuse them with genuinely absent stats.
+                if math.isfinite(value) and value > 0:
+                    return value
+            except (TypeError, ValueError, OverflowError):
+                pass
+            stats_invalid = True
+            return None
         return {"min_notional": minimum, "min_qty": min_qty,
                 "quote_asset": str(row.get("quoteAsset", "")).upper(),
                 "stats_bid": optional_price("bidPrice"),
                 "stats_ask": optional_price("askPrice"),
-                "stats_last": optional_price("lastPrice")}
+                "stats_last": optional_price("lastPrice"),
+                "stats_invalid": stats_invalid}
 
     def get_depth(self, symbol: str) -> dict:
         """GET /v1/depth?symbol=SYMBOL — official public endpoint, no auth."""
