@@ -285,6 +285,7 @@ def scan_opportunities(wallex:WallexClient,nobitex:NobitexClient,
                 "orderbooks_received","stale_nobitex","invalid_orderbooks","depth_ineligible",
                 "below_min_profit","stale_wallex","qualifying_opportunities",
                 "stats_divergence","wallex_empty","wallex_wide","wallex_locked",
+                "wallex_recovery_attempted","wallex_recovery_succeeded",
                 "wallex_recovery_failed","nobitex_empty","nobitex_wide",
                 "nobitex_locked","other_invalid_book"):
         stats[key] = 0
@@ -383,10 +384,20 @@ def scan_opportunities(wallex:WallexClient,nobitex:NobitexClient,
                 )
                 refresh_suspicious=(wallex_suspicious and nobitex_valid
                                     and max(apparent_edge)>MIN_PROFIT_PCT)
-                w_depth,_=_wallex_book_with_single_fallback(
+                wallex_recovery_attempted=wallex_suspicious or refresh_suspicious
+                if wallex_recovery_attempted:
+                    bump("wallex_recovery_attempted")
+                w_depth,wallex_recovery_used=_wallex_book_with_single_fallback(
                     wallex,symbol,w_depth,force_refresh=refresh_suspicious
                 )
-                wallex_recovery_failed=not bool(w_depth)
+                wallex_recovery_failed=wallex_recovery_attempted and not bool(w_depth)
+                if wallex_recovery_attempted and not wallex_recovery_failed:
+                    bump("wallex_recovery_succeeded")
+                elif wallex_recovery_failed:
+                    bump("wallex_recovery_failed")
+                if wallex_recovery_attempted:
+                    log.info("WALLEX RECOVERY RESULT %s | attempted=true succeeded=%s failed=%s",
+                             symbol,not wallex_recovery_failed,wallex_recovery_failed)
                 nobitex_age=_timestamp_age_seconds(_unwrap_depth(n_depth).get("lastUpdate"))
                 if nobitex_age is None or nobitex_age < -30 or nobitex_age > 180:
                     bump("stale_nobitex")
