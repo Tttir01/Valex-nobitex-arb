@@ -11,7 +11,9 @@ from live.exchanges import WallexClient, NobitexClient, wallex_bulk_snapshot_is_
 from live.account import WallexAccount, NobitexAccount
 from live.balance_gate import free_balance
 from live.single_exchange import scan_exchange_triangles
-from live.cycle import _nobitex_rial_book_to_toman
+from live.cycle import (
+    _nobitex_rial_book_to_toman, _top_of_book, _wallex_stats_consistent,
+)
 from live.triangle_paper import simulate_triangle_paper
 from live.telegram_notify import send_message
 
@@ -19,6 +21,38 @@ log = logging.getLogger("live.single_exchange_scan")
 
 
 WALLEX_MAX_TRADE_AGE_SECONDS = 180
+
+WALLEX_STATS_MAX_GAP_PCT = 20.0
+
+
+def _filter_wallex_market_stats(books, client, max_gap_pct=WALLEX_STATS_MAX_GAP_PCT):
+    """Reject Wallex depth books that disagree with official market stats."""
+    accepted = {}
+    rejected = []
+    for symbol, book in books.items():
+        try:
+            constraints = client.get_market_constraints(symbol)
+            if constraints.get("stats_invalid"):
+                rejected.append((symbol, "invalid_market_stats"))
+                continue
+            bid, ask = _top_of_book(book)
+            if not _wallex_stats_consistent(
+                bid, ask, constraints.get("stats_bid"),
+                constraints.get("stats_ask"), max_gap_pct
+            ):
+                rejected.append((symbol, "market_stats_divergence_or_invalid_book"))
+                continue
+            accepted[symbol] = book
+        except Exception as exc:
+            rejected.append((symbol, f"market_stats_unavailable:{type(exc).__name__}"))
+    for symbol, reason in rejected:
+        log.warning("WALLEX TRIANGLE MARKET-STATS REJECTED | symbol=%s reason=%s",
+                    symbol, reason)
+    log.info("WALLEX TRIANGLE MARKET-STATS | accepted=%d rejected=%d max_gap_pct=%.2f",
+             len(accepted), len(rejected), max_gap_pct)
+    return accepted, rejected
+
+
 
 
 def _filter_fresh_wallex_triangles(candidates, wallex, max_age_seconds=WALLEX_MAX_TRADE_AGE_SECONDS):
@@ -252,6 +286,10 @@ def run(amount_toman: float) -> list:
                 if not snapshot_ok:
                     raise RuntimeError(f"Wallex bulk order book freshness rejected: {snapshot_reason}")
                 log.info("WALLEX TRIANGLE BULK SNAPSHOT ACCEPTED | %s", snapshot_reason)
+                books, stats_rejected = _filter_wallex_market_stats(books, client)
+                if stats_rejected:
+                    log.warning("WALLEX TRIANGLE MARKET-STATS FILTER | rejected=%d",
+                                len(stats_rejected))
             scan_successes += 1
             now = time.time()
             if name == "nobitex":
