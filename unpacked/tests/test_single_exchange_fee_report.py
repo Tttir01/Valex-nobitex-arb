@@ -18,7 +18,7 @@ class PaperFeeReportTests(unittest.TestCase):
         }
 
         lines = _paper_fee_report_lines(result)
-        report = "\\n".join(lines)
+        report = "\n".join(lines)
 
         self.assertIn("برآورد شبیه‌سازی است، نه کارمزد واقعی معامله", report)
         self.assertIn("مرحله 1 | BTCUSDT | buy | نرخ کارمزد: 0.1300٪ | مبلغ: 0.00013 BTC", report)
@@ -36,7 +36,7 @@ class PaperFeeReportTests(unittest.TestCase):
         }
 
         lines = _paper_fee_report_lines(result)
-        report = "\\n".join(lines)
+        report = "\n".join(lines)
 
         self.assertEqual(sum("نامعتبر/ناموجود" in line for line in lines), 2)
         self.assertNotIn("nan", report.lower())
