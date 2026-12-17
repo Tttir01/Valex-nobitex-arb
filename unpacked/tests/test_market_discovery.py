@@ -90,6 +90,33 @@ class MarketDiscoveryTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "no fresh valid books"):
                 client.get_depths(["BTCUSDT"])
 
+    def test_nobitex_individual_book_fallback_logs_rejection_categories(self):
+        now_ms = int(time.time() * 1000)
+        client = NobitexClient()
+
+        def fake_depth(symbol):
+            if symbol == "DENIEDUSDT":
+                raise RuntimeError("Nobitex public orderbook HTTP 403")
+            if symbol == "OLDUSDT":
+                return {"status": "ok", "lastUpdate": now_ms - 181_000,
+                        "bids": [["10", "2"]], "asks": [["11", "3"]]}
+            if symbol == "EMPTYUSDT":
+                return {"status": "ok", "lastUpdate": now_ms,
+                        "bids": [], "asks": [["11", "3"]]}
+            return {"status": "ok", "lastUpdate": now_ms,
+                    "bids": [["10", "2"]], "asks": [["11", "3"]]}
+
+        with patch.object(client, "get_depth", side_effect=fake_depth):
+            with self.assertLogs("live.exchanges", level="WARNING") as captured:
+                books = client.get_depths([
+                    "BTCUSDT", "DENIEDUSDT", "OLDUSDT", "EMPTYUSDT"
+                ])
+        self.assertEqual(list(books), ["BTCUSDT"])
+        message = "\\n".join(captured.output)
+        self.assertIn("http_403:1", message)
+        self.assertIn("timestamp_stale:1", message)
+        self.assertIn("bids_empty:1", message)
+
     def test_wallex_symbols_are_used_as_candidates_when_nobitex_catalogue_times_out(self):
         wallex = Mock()
         nobitex = Mock()
