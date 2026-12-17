@@ -55,6 +55,20 @@ def _filter_wallex_market_stats(books, client, max_gap_pct=WALLEX_STATS_MAX_GAP_
 
 
 
+def _nobitex_fallback_symbols(client) -> list[str]:
+    """Use Nobitex's own active-market catalogue for individual-book fallback."""
+    raw_symbols = client.get_markets()
+    if not isinstance(raw_symbols, (list, tuple, set)):
+        raise RuntimeError("Nobitex fallback market catalogue is invalid")
+    symbols = sorted({
+        str(symbol).strip().upper().replace("-", "").replace("_", "")
+        for symbol in raw_symbols if str(symbol).strip()
+    })
+    if not symbols:
+        raise RuntimeError("Nobitex fallback market catalogue is empty")
+    return symbols
+
+
 def _filter_fresh_wallex_triangles(candidates, wallex, max_age_seconds=WALLEX_MAX_TRADE_AGE_SECONDS):
     """Keep only triangles whose three Wallex legs have recent, valid public trades.
 
@@ -271,10 +285,10 @@ def run(amount_toman: float) -> list:
                 # If Nobitex bulk books time out, use Wallex's public symbol list
                 # only as candidates. Each Nobitex book must still be fetched
                 # individually and pass its own exchange lastUpdate validation.
-                candidate_symbols = WallexClient().get_markets()
+                candidate_symbols = _nobitex_fallback_symbols(client)
                 log.warning(
                     "NOBITEX TRIANGLE BULK BOOKS UNAVAILABLE; trying fresh individual "
-                    "books for %d Wallex candidate symbols: %s: %s",
+                    "books for %d Nobitex-listed symbols: %s: %s",
                     len(candidate_symbols), type(bulk_error).__name__, str(bulk_error)[:180],
                 )
                 books = client.get_depths(candidate_symbols)
