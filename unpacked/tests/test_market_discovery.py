@@ -97,6 +97,8 @@ class MarketDiscoveryTests(unittest.TestCase):
         def fake_depth(symbol):
             if symbol == "DENIEDUSDT":
                 raise RuntimeError("Nobitex public orderbook HTTP 403")
+            if symbol == "EDGEUSDT":
+                raise RuntimeError("Nobitex public orderbook HTTP 520")
             if symbol == "OLDUSDT":
                 return {"status": "ok", "lastUpdate": now_ms - 181_000,
                         "bids": [["10", "2"]], "asks": [["11", "3"]]}
@@ -109,11 +111,13 @@ class MarketDiscoveryTests(unittest.TestCase):
         with patch.object(client, "get_depth", side_effect=fake_depth):
             with self.assertLogs("live.exchanges", level="WARNING") as captured:
                 books = client.get_depths([
-                    "BTCUSDT", "DENIEDUSDT", "OLDUSDT", "EMPTYUSDT"
+                    "BTCUSDT", "DENIEDUSDT", "EDGEUSDT", "OLDUSDT", "EMPTYUSDT"
                 ])
         self.assertEqual(list(books), ["BTCUSDT"])
         message = "\\n".join(captured.output)
         self.assertIn("http_403:1", message)
+        self.assertIn("http_520:1", message)
+        self.assertNotIn("request_RuntimeError", message)
         self.assertIn("timestamp_stale:1", message)
         self.assertIn("bids_empty:1", message)
 
