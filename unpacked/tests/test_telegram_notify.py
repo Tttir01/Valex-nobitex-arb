@@ -76,6 +76,15 @@ class TelegramNotifyRetryTests(unittest.TestCase):
                 telegram_notify.send_message("test")
         urlopen.assert_called_once()
 
+    def test_reports_direct_connection_reset_without_retry(self):
+        with patch.object(
+            telegram_notify.urllib.request, "urlopen",
+            side_effect=ConnectionResetError("connection reset by peer"),
+        ) as urlopen:
+            with self.assertRaisesRegex(RuntimeError, "reason_type=ConnectionResetError.*delivery status may be unknown"):
+                telegram_notify.send_message("test")
+        urlopen.assert_called_once()
+
     def test_does_not_retry_http_500(self):
         with patch.object(
             telegram_notify.urllib.request, "urlopen", side_effect=_http_error(500)
