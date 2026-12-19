@@ -294,9 +294,22 @@ class WallexClient:
         from urllib.parse import urlencode
         query = urlencode({"symbol": symbol})
         url = f"{self.base}{WALLEX_DEPTH_PATH}?{query}"
-        req = Request(url, headers={"Accept": "application/json"})
+        req = Request(url, headers={
+            "Accept": "application/json",
+            "Cache-Control": "no-cache, max-age=0",
+            "Pragma": "no-cache",
+        })
         with urlopen(req, timeout=HTTP_TIMEOUT) as resp:
             import json
+            headers = getattr(resp, "headers", None)
+            if headers is None:
+                info = getattr(resp, "info", None)
+                headers = info() if callable(info) else {}
+            cache_status = str(headers.get("X-Cache-Status") or "").strip().upper()
+            if cache_status == "HIT":
+                raise RuntimeError(
+                    "Wallex single-orderbook response was served from cache; freshness cannot be verified"
+                )
             return json.loads(resp.read())
 
     def get_all_depths(self) -> dict[str, dict]:
