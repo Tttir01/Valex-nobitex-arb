@@ -217,7 +217,8 @@ class WallexMarketStatsGuardTests(unittest.TestCase):
         accepted, rejected = _filter_wallex_market_stats(books, client)
         self.assertEqual(accepted, {})
         self.assertEqual(len(rejected), 2)
-        self.assertIn("invalid_market_stats", [reason for _, reason in rejected])
+        self.assertTrue(any(reason.startswith("invalid_market_stats")
+                            for _, reason in rejected))
         self.assertTrue(any(reason.startswith("market_stats_unavailable")
                             for _, reason in rejected))
 
