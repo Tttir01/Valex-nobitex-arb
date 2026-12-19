@@ -32,11 +32,20 @@ def _filter_wallex_market_stats(books, client, max_gap_pct=WALLEX_STATS_MAX_GAP_
     for symbol, book in books.items():
         try:
             constraints = client.get_market_constraints(symbol)
-            if constraints.get("stats_invalid"):
-                fields = constraints.get("stats_invalid_fields") or ()
-                detail = ",".join(str(field) for field in fields) or "unknown"
+            invalid_fields = tuple(constraints.get("stats_invalid_fields") or ())
+            # Only bid/ask stats are reference inputs to this book-consistency
+            # guard. A missing/invalid lastPrice is not evidence that the
+            # executable bid/ask book is malformed, so keep it diagnostic-only.
+            invalid_quote_fields = tuple(
+                field for field in invalid_fields if field in ("bidPrice", "askPrice")
+            )
+            if invalid_quote_fields or (constraints.get("stats_invalid") and not invalid_fields):
+                detail = ",".join(invalid_quote_fields) or "unknown"
                 rejected.append((symbol, f"invalid_market_stats:{detail}"))
                 continue
+            if "lastPrice" in invalid_fields:
+                log.info("WALLEX TRIANGLE OPTIONAL LAST-PRICE INVALID | symbol=%s; bid/ask guard remains active",
+                         symbol)
             bid, ask = _top_of_book(book)
             if not _wallex_stats_consistent(
                 bid, ask, constraints.get("stats_bid"),
