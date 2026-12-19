@@ -125,6 +125,8 @@ class ScannerTests(unittest.TestCase):
             self.assertIsNone(rules["stats_bid"],raw)
             self.assertEqual(rules["stats_ask"],0.0473)
             self.assertIsNone(rules["stats_last"],raw)
+            self.assertTrue(rules["stats_invalid"])
+            self.assertEqual(rules["stats_invalid_fields"], ("bidPrice", "lastPrice"))
 
     def test_wallex_bulk_orderbooks_parse_documented_result_map(self):
         payload = {"success": True, "result": {
