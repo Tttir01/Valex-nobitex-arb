@@ -33,7 +33,9 @@ def _filter_wallex_market_stats(books, client, max_gap_pct=WALLEX_STATS_MAX_GAP_
         try:
             constraints = client.get_market_constraints(symbol)
             if constraints.get("stats_invalid"):
-                rejected.append((symbol, "invalid_market_stats"))
+                fields = constraints.get("stats_invalid_fields") or ()
+                detail = ",".join(str(field) for field in fields) or "unknown"
+                rejected.append((symbol, f"invalid_market_stats:{detail}"))
                 continue
             bid, ask = _top_of_book(book)
             if not _wallex_stats_consistent(
