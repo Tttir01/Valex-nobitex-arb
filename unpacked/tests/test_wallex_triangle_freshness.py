@@ -230,6 +230,31 @@ class WallexMarketStatsGuardTests(unittest.TestCase):
         self.assertEqual(rejected, [])
 
 
+    def test_invalid_optional_last_price_does_not_reject_valid_bid_ask_book(self):
+        books = {"VALID_QUOTES": self.book(100, 101)}
+        client = self.Client({
+            "VALID_QUOTES": {
+                "stats_bid": 100, "stats_ask": 101,
+                "stats_invalid": True, "stats_invalid_fields": ("lastPrice",),
+            },
+        })
+        accepted, rejected = _filter_wallex_market_stats(books, client)
+        self.assertEqual(set(accepted), {"VALID_QUOTES"})
+        self.assertEqual(rejected, [])
+
+    def test_invalid_bid_or_ask_reference_still_rejects_book(self):
+        books = {"INVALID_BID": self.book(100, 101)}
+        client = self.Client({
+            "INVALID_BID": {
+                "stats_bid": None, "stats_ask": 101,
+                "stats_invalid": True, "stats_invalid_fields": ("bidPrice",),
+            },
+        })
+        accepted, rejected = _filter_wallex_market_stats(books, client)
+        self.assertEqual(accepted, {})
+        self.assertEqual(rejected[0][1], "invalid_market_stats:bidPrice")
+
+
 
 class FakeHTTPResponse:
     def __init__(self, body, headers):
