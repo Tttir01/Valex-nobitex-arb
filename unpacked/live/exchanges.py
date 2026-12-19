@@ -265,9 +265,8 @@ class WallexClient:
         if minimum <= 0 or min_qty <= 0:
             raise RuntimeError(f"Wallex minimum order fields invalid for {symbol}")
         stats = row.get("stats") if isinstance(row.get("stats"), dict) else {}
-        stats_invalid = False
+        stats_invalid_fields = []
         def optional_price(key: str) -> float | None:
-            nonlocal stats_invalid
             raw = stats.get(key)
             if raw is None:
                 return None
@@ -279,14 +278,15 @@ class WallexClient:
                     return value
             except (TypeError, ValueError, OverflowError):
                 pass
-            stats_invalid = True
+            stats_invalid_fields.append(key)
             return None
         return {"min_notional": minimum, "min_qty": min_qty,
                 "quote_asset": str(row.get("quoteAsset", "")).upper(),
                 "stats_bid": optional_price("bidPrice"),
                 "stats_ask": optional_price("askPrice"),
                 "stats_last": optional_price("lastPrice"),
-                "stats_invalid": stats_invalid}
+                "stats_invalid": bool(stats_invalid_fields),
+                "stats_invalid_fields": tuple(stats_invalid_fields)}
 
     def get_depth(self, symbol: str) -> dict:
         """GET /v1/depth?symbol=SYMBOL — official public endpoint, no auth."""
