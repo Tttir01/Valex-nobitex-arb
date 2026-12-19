@@ -141,6 +141,38 @@ class ScannerTests(unittest.TestCase):
         self.assertIn("USDTTMN", books)
         self.assertTrue(mocked.call_args.args[0].full_url.endswith("/v2/depth/all"))
 
+    def test_wallex_single_depth_sends_no_cache_and_rejects_cache_hit(self):
+        payload = {"success": True, "result": {
+            "bid": [{"price": "99", "quantity": 2}],
+            "ask": [{"price": "101", "quantity": 3}],
+        }}
+        class Response:
+            headers = {"X-Cache-Status": "HIT"}
+            def __enter__(self): return self
+            def __exit__(self, *args): return False
+            def read(self): return json.dumps(payload).encode()
+        with patch("live.exchanges.urlopen", return_value=Response()) as mocked:
+            with self.assertRaisesRegex(RuntimeError, "served from cache"):
+                WallexClient().get_depth("BTCUSDT")
+        request = mocked.call_args.args[0]
+        self.assertEqual(request.get_header("Cache-control"), "no-cache, max-age=0")
+        self.assertEqual(request.get_header("Pragma"), "no-cache")
+        self.assertTrue(request.full_url.endswith("/v1/depth?symbol=BTCUSDT"))
+
+    def test_wallex_single_depth_accepts_cache_miss(self):
+        payload = {"success": True, "result": {
+            "bid": [{"price": "99", "quantity": 2}],
+            "ask": [{"price": "101", "quantity": 3}],
+        }}
+        class Response:
+            headers = {"X-Cache-Status": "MISS"}
+            def __enter__(self): return self
+            def __exit__(self, *args): return False
+            def read(self): return json.dumps(payload).encode()
+        with patch("live.exchanges.urlopen", return_value=Response()):
+            result = WallexClient().get_depth("BTCUSDT")
+        self.assertEqual(result, payload)
+
     def test_wallex_bulk_snapshot_records_http_freshness_headers(self):
         payload = {"success": True, "result": {
             "USDTTMN": {"bid": [["60000", "4"]], "ask": [["61000", "5"]]},
