@@ -1,12 +1,12 @@
 import unittest
 
-from live.single_exchange_scan import _wallex_individual_fallback_books
+from unittest.mock import patch\n\nfrom live.single_exchange_scan import (\n    _wallex_books_for_triangle_scan, _wallex_individual_fallback_books,\n)
 
 
 class FakeWallex:
     def __init__(self, rows):
         self.rows = rows
-        self.last_single_depth_meta = {}
+        self.last_single_depth_meta = {}\n        self.last_depth_snapshot_meta = {\"response_status\": 200, \"cache_status\": \"HIT\"}\n        self.depth_calls = []\n        self.bulk_book = {\"bulk\": True}
 
     def get_markets(self):
         return list(self.rows)
@@ -26,6 +26,43 @@ class FakeWallex:
 
 
 class WallexIndividualFallbackTests(unittest.TestCase):
+
+    def test_bulk_cache_hit_is_discarded_and_individual_books_are_used(self):
+        book = {
+            "bid": [{"price": "99", "quantity": "2"}],
+            "ask": [{"price": "101", "quantity": "3"}],
+        }
+        rows = {
+            "BTCUSDT": {"meta": {"response_status": 200, "cache_status": "MISS"},
+                        "payload": {"success": True, "result": book}},
+        }
+        client = FakeWallex(rows)
+        with patch("live.single_exchange_scan.wallex_bulk_snapshot_is_eligible",
+                   return_value=(False, "cache_hit")):
+            books = _wallex_books_for_triangle_scan(client)
+        self.assertEqual(books, {"BTCUSDT": book})
+        self.assertNotIn("BULK", books)
+        self.assertEqual(client.depth_calls, ["BTCUSDT"])
+
+    def test_eligible_bulk_snapshot_is_used_without_individual_requests(self):
+        client = FakeWallex({
+            "BTCUSDT": {"meta": {"response_status": 200, "cache_status": "MISS"}},
+        })
+        with patch("live.single_exchange_scan.wallex_bulk_snapshot_is_eligible",
+                   return_value=(True, "eligible_http_snapshot")):
+            books = _wallex_books_for_triangle_scan(client)
+        self.assertEqual(books, {"BULK": {"bulk": True}})
+        self.assertEqual(client.depth_calls, [])
+
+    def test_rejected_bulk_snapshot_fails_closed_if_individual_fallback_fails(self):
+        client = FakeWallex({
+            "BTCUSDT": {"meta": {"response_status": 200, "cache_status": "HIT"}},
+        })
+        with patch("live.single_exchange_scan.wallex_bulk_snapshot_is_eligible",
+                   return_value=(False, "cache_hit")):
+            with self.assertRaisesRegex(RuntimeError, "no verified non-cache-HIT books"):
+                _wallex_books_for_triangle_scan(client)
+
     def test_http_200_cache_miss_or_unknown_is_accepted_and_unwrapped(self):
         book = {
             "bid": [{"price": "99", "quantity": "2"}],
