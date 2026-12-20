@@ -61,12 +61,80 @@ def _load_state(path: Path) -> dict:
         return {}
 
 
+
+
+_OUTBOX_KEY = "__telegram_outbox_v1__"
+
+
+def _persist_state(path: Path, state: dict) -> None:
+    """Atomically persist alert cooldowns and the multipart delivery outbox."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_name(path.name + ".tmp")
+    temporary.write_text(json.dumps(state, ensure_ascii=False, sort_keys=True), encoding="utf-8")
+    temporary.replace(path)
+
+
+def _send_pending_outbox(path: Path, state: dict) -> tuple[bool, bool]:
+    """Resume a saved multipart report; confirmed chunks are not resent.
+
+    Delivery is at-least-once across process crashes: a crash after Telegram
+    accepts a chunk but before its checkpoint is persisted can still duplicate
+    that one chunk. Telegram Bot API has no idempotency key for sendMessage.
+    """
+    pending = state.get(_OUTBOX_KEY)
+    if not isinstance(pending, dict):
+        return False, True
+    chunks = pending.get("chunks")
+    if not isinstance(chunks, list) or not all(isinstance(part, str) for part in chunks):
+        log.error("Telegram outbox is invalid; refusing to discard pending report")
+        return True, False
+    try:
+        next_part = int(pending.get("next_part", 0))
+    except (TypeError, ValueError):
+        log.error("Telegram outbox checkpoint is invalid; refusing to discard pending report")
+        return True, False
+    if next_part < 0 or next_part > len(chunks):
+        log.error("Telegram outbox checkpoint is out of range; refusing to discard pending report")
+        return True, False
+
+    try:
+        for index in range(next_part, len(chunks)):
+            send_message(chunks[index])
+            pending["next_part"] = index + 1
+            _persist_state(path, state)
+    except Exception as exc:
+        log.warning("Telegram multipart report paused at part %s/%s: %s",
+                    pending.get("next_part", next_part), len(chunks), str(exc)[:180])
+        return True, False
+
+    sent_at = pending.get("sent_at")
+    alert_keys = pending.get("alert_keys", [])
+    if isinstance(alert_keys, list):
+        for key in alert_keys:
+            if isinstance(key, str):
+                state[key] = sent_at
+    del state[_OUTBOX_KEY]
+    try:
+        _persist_state(path, state)
+    except OSError as exc:
+        log.warning("Telegram outbox completion could not be persisted: %s", type(exc).__name__)
+        return True, False
+    return True, True
+
 def notify_opportunities(opportunities: Iterable[ArbitrageOpportunity], usdt_toman_rate: float | None = None, rate_source: str = "نوبیتکس", rejected_diagnostics: Iterable[dict] = (), balance_results: dict[str, tuple[bool, str]] | None = None, paper_results: dict[str, str] | None = None) -> int:
     """Report every qualifying opportunity; cooldown suppresses alerts, not visibility."""
     token = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
     chat_id = os.getenv("TELEGRAM_CHAT_ID", "").strip()
     if not token or not chat_id:
         log.warning("Telegram report skipped: credentials are not configured")
+        return 0
+
+    path = _state_path()
+    state = _load_state(path)
+    had_pending, pending_ok = _send_pending_outbox(path, state)
+    if had_pending:
+        # Finish the previous report before creating a new one. This prevents
+        # a fresh scan from overwriting an interrupted multipart delivery.
         return 0
 
     items = list(opportunities)
@@ -86,8 +154,6 @@ def notify_opportunities(opportunities: Iterable[ArbitrageOpportunity], usdt_tom
             positive_rejected.append(row)
     now = int(time.time())
     cooldown = max(60, int(os.getenv("TELEGRAM_ALERT_COOLDOWN_SECONDS", "3600")))
-    path = _state_path()
-    state = _load_state(path)
     fresh: list[ArbitrageOpportunity] = []
     keys: list[str] = []
     freshness: dict[int, bool] = {}
@@ -286,24 +352,25 @@ def notify_opportunities(opportunities: Iterable[ArbitrageOpportunity], usdt_tom
         lines.append("⚠️ سودهای این بخش صرفاً محاسبه اولیه‌اند و به‌دلیل رد کنترل ایمنی، قابل معامله یا سود قطعی محسوب نمی‌شوند.")
 
     message = "\n".join(lines)
+    parts = _split_telegram_message(message)
+    if len(parts) > 1:
+        parts = [f"📄 بخش {index} از {len(parts)}\n" + part
+                 for index, part in enumerate(parts, 1)]
+    state[_OUTBOX_KEY] = {
+        "chunks": parts,
+        "next_part": 0,
+        "sent_at": now,
+        "alert_keys": keys,
+    }
     try:
-        parts = _split_telegram_message(message)
-        for part_index, part in enumerate(parts, 1):
-            if len(parts) > 1:
-                part = f"📄 بخش {part_index} از {len(parts)}\n" + part
-            send_message(part)
-    except Exception as exc:
-        log.warning("Telegram scan report failed: %s", str(exc)[:180])
+        _persist_state(path, state)
+    except OSError as exc:
+        log.warning("Telegram outbox could not be saved; report was not sent: %s", type(exc).__name__)
         return 0
 
-    for key in keys:
-        state[key] = now
-    if keys:
-        try:
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(json.dumps(state, ensure_ascii=False, sort_keys=True), encoding="utf-8")
-        except OSError as exc:
-            log.warning("Telegram alert history could not be saved: %s", type(exc).__name__)
+    had_outbox, delivered = _send_pending_outbox(path, state)
+    if not had_outbox or not delivered:
+        return 0
 
     log.info(
         "Telegram scan report sent successfully (qualifying=%d, fresh_alerts=%d)",
