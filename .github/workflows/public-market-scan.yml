@@ -39,13 +39,6 @@ jobs:
             unpacked/data/fiat-paper-orders.json
             unpacked/data/fiat-paper-risk.json
           key: ${{ runner.os }}-telegram-alert-history-${{ github.run_id }}-${{ github.run_attempt }}
-
-      - name: Save Telegram multipart outbox
-        if: always()
-        uses: actions/cache/save@v4
-        with:
-          path: unpacked/data/telegram-alert-history.json
-          key: ${{ runner.os }}-telegram-outbox-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
             ${{ runner.os }}-telegram-alert-history-
 
@@ -130,3 +123,11 @@ jobs:
             unpacked/data/fiat-paper-orders.json
             unpacked/data/fiat-paper-risk.json
           key: ${{ runner.os }}-telegram-alert-history-${{ github.run_id }}-${{ github.run_attempt }}
+
+
+      - name: Save Telegram multipart outbox
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: unpacked/data/telegram-alert-history.json
+          key: ${{ runner.os }}-telegram-outbox-${{ github.run_id }}-${{ github.run_attempt }}
