@@ -188,6 +188,14 @@ def _wallex_individual_fallback_books(client, max_workers: int = 4, client_facto
             accepted[symbol] = result
 
     elapsed = max(0.0, time.monotonic() - started)
+    summary = {
+        "catalogue": len(symbols), "accepted": len(accepted), "rejected": rejected,
+        "cache_hits": cache_hits, "http_errors": http_errors,
+        "invalid_books": invalid_books, "other_errors": other_errors,
+        "workers": workers, "elapsed_seconds": round(elapsed, 2),
+        "rejection_reasons": dict(reasons),
+    }
+    client.last_triangle_book_meta = summary
     log.warning(
         "WALLEX INDIVIDUAL-BOOK FALLBACK | catalogue=%d accepted=%d rejected=%d "
         "cache_hits=%d http_errors=%d invalid_books=%d other_errors=%d "
@@ -480,29 +488,47 @@ def run(amount_toman: float) -> list:
                 # the order book itself is stale. Record when this bulk snapshot
                 # was received, then let the triangle engine reject invalid,
                 # crossed, empty, wide-spread, or insufficient-depth books.
-                snapshot_meta = getattr(client, "last_depth_snapshot_meta", {}) or {}
-                age_lower = snapshot_meta.get("response_age_lower_bound_seconds")
-                age_upper = snapshot_meta.get("response_age_upper_bound_seconds")
-                date_delta = snapshot_meta.get("date_delta_seconds")
-                elapsed = snapshot_meta.get("request_elapsed_seconds")
-                log.info(
-                    "WALLEX BOOK SOURCE | source=%s received_at=%.3f books=%d "
-                    "exchange_timestamp=not_provided status=%s date_header=%s "
-                    "date_delta_seconds=%s age_header=%s response_age_bounds=%s..%s "
-                    "request_elapsed_seconds=%s cache_control=%s cache_status=%s "
-                    "request_cache_bypass=%s",
-                    getattr(client, "last_triangle_book_source", "unknown"),
-                    now, len(books), snapshot_meta.get("response_status"),
-                    snapshot_meta.get("date_header") or "missing",
-                    f"{date_delta:.3f}" if isinstance(date_delta, (int, float)) else "unknown",
-                    snapshot_meta.get("age_header_seconds"),
-                    f"{age_lower:.3f}" if isinstance(age_lower, (int, float)) else "unknown",
-                    f"{age_upper:.3f}" if isinstance(age_upper, (int, float)) else "unknown",
-                    f"{elapsed:.3f}" if isinstance(elapsed, (int, float)) else "unknown",
-                    snapshot_meta.get("cache_control") or "missing",
-                    snapshot_meta.get("cache_status") or "missing",
-                    snapshot_meta.get("request_cache_bypass", False),
-                )
+                source = getattr(client, "last_triangle_book_source", "unknown")
+                if source == "individual_fallback":
+                    # The bulk request was rejected; its HIT metadata must not
+                    # be presented as if it described the individually fetched
+                    # books. The fallback summary aggregates every worker.
+                    fallback = getattr(client, "last_triangle_book_meta", {}) or {}
+                    log.info(
+                        "WALLEX BOOK SOURCE | source=individual_fallback received_at=%.3f "
+                        "books=%d catalogue=%s individual_accepted=%s individual_rejected=%s "
+                        "individual_cache_hits=%s individual_http_errors=%s "
+                        "individual_invalid_books=%s individual_other_errors=%s "
+                        "individual_elapsed_seconds=%s bulk_snapshot_rejected=true",
+                        now, len(books), fallback.get("catalogue", "unknown"),
+                        fallback.get("accepted", "unknown"), fallback.get("rejected", "unknown"),
+                        fallback.get("cache_hits", "unknown"), fallback.get("http_errors", "unknown"),
+                        fallback.get("invalid_books", "unknown"), fallback.get("other_errors", "unknown"),
+                        fallback.get("elapsed_seconds", "unknown"),
+                    )
+                else:
+                    snapshot_meta = getattr(client, "last_depth_snapshot_meta", {}) or {}
+                    age_lower = snapshot_meta.get("response_age_lower_bound_seconds")
+                    age_upper = snapshot_meta.get("response_age_upper_bound_seconds")
+                    date_delta = snapshot_meta.get("date_delta_seconds")
+                    elapsed = snapshot_meta.get("request_elapsed_seconds")
+                    log.info(
+                        "WALLEX BOOK SOURCE | source=%s received_at=%.3f books=%d "
+                        "exchange_timestamp=not_provided status=%s date_header=%s "
+                        "date_delta_seconds=%s age_header=%s response_age_bounds=%s..%s "
+                        "request_elapsed_seconds=%s cache_control=%s cache_status=%s "
+                        "request_cache_bypass=%s",
+                        source, now, len(books), snapshot_meta.get("response_status"),
+                        snapshot_meta.get("date_header") or "missing",
+                        f"{date_delta:.3f}" if isinstance(date_delta, (int, float)) else "unknown",
+                        snapshot_meta.get("age_header_seconds"),
+                        f"{age_lower:.3f}" if isinstance(age_lower, (int, float)) else "unknown",
+                        f"{age_upper:.3f}" if isinstance(age_upper, (int, float)) else "unknown",
+                        f"{elapsed:.3f}" if isinstance(elapsed, (int, float)) else "unknown",
+                        snapshot_meta.get("cache_control") or "missing",
+                        snapshot_meta.get("cache_status") or "missing",
+                        snapshot_meta.get("request_cache_bypass", False),
+                    )
             fresh_counts[name] = len(books)
             if name == "wallex":
                 # The bulk depth endpoint has no exchange timestamp. Validate
