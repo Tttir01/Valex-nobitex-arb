@@ -37,32 +37,38 @@ def _json_request(url: str, headers: dict, method: str = "GET",
         if payload is not None else None
     )
     req = Request(url, data=data, headers=headers, method=method)
-    try:
-        with urlopen(req, timeout=HTTP_TIMEOUT) as response:
-            result = json.loads(response.read().decode("utf-8"))
-    except HTTPError as exc:
-        # Keep diagnostics useful without logging response bodies or credentials.
-        raw_detail = exc.read().decode("utf-8", "replace")
-        safe_detail = ""
+    attempts = 3 if method.upper() == "GET" else 1
+    for attempt in range(attempts):
         try:
-            error_data = json.loads(raw_detail)
-            if isinstance(error_data, dict):
-                candidate = next(
-                    (error_data.get(key) for key in ("message", "code", "error")
-                     if isinstance(error_data.get(key), (str, int))),
-                    "",
-                )
-                safe_detail = str(candidate)
-        except (json.JSONDecodeError, TypeError):
-            pass
-        # Do not emit long opaque values that could be tokens or signatures.
-        import re
-        safe_detail = re.sub(r"[A-Za-z0-9_./+=:-]{25,}", "[redacted]", safe_detail)
-        safe_detail = " ".join(safe_detail.split())[:160]
-        suffix = f" ({safe_detail})" if safe_detail else ""
-        raise AccountAPIError(f"HTTP {exc.code}{suffix}") from exc
-    except (URLError, TimeoutError, json.JSONDecodeError) as exc:
-        raise AccountAPIError(f"Account API request failed: {type(exc).__name__}") from exc
+            with urlopen(req, timeout=HTTP_TIMEOUT) as response:
+                result = json.loads(response.read().decode("utf-8"))
+            break
+        except HTTPError as exc:
+            # Keep diagnostics useful without logging response bodies or credentials.
+            raw_detail = exc.read().decode("utf-8", "replace")
+            safe_detail = ""
+            try:
+                error_data = json.loads(raw_detail)
+                if isinstance(error_data, dict):
+                    candidate = next(
+                        (error_data.get(key) for key in ("message", "code", "error")
+                         if isinstance(error_data.get(key), (str, int))),
+                        "",
+                    )
+                    safe_detail = str(candidate)
+            except (json.JSONDecodeError, TypeError):
+                pass
+            # Do not emit long opaque values that could be tokens or signatures.
+            import re
+            safe_detail = re.sub(r"[A-Za-z0-9_./+=:-]{25,}", "[redacted]", safe_detail)
+            safe_detail = " ".join(safe_detail.split())[:160]
+            suffix = f" ({safe_detail})" if safe_detail else ""
+            raise AccountAPIError(f"HTTP {exc.code}{suffix}") from exc
+        except (URLError, TimeoutError, json.JSONDecodeError) as exc:
+            if method.upper() == "GET" and attempt + 1 < attempts:
+                time.sleep(0.4 * (attempt + 1))
+                continue
+            raise AccountAPIError(f"Account API request failed: {type(exc).__name__}") from exc
     if not isinstance(result, dict):
         raise AccountAPIError("Unexpected API response shape")
     return result
