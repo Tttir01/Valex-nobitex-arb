@@ -51,6 +51,7 @@ class WallexIndividualFallbackTests(unittest.TestCase):
         self.assertEqual(books, {"BTCUSDT": book})
         self.assertNotIn("BULK", books)
         self.assertEqual(client.depth_calls, ["BTCUSDT"])
+        self.assertEqual(client.last_triangle_book_source, "individual_fallback")
 
     def test_eligible_bulk_snapshot_is_used_without_individual_requests(self):
         client = FakeWallex({
@@ -61,6 +62,7 @@ class WallexIndividualFallbackTests(unittest.TestCase):
             books = _wallex_books_for_triangle_scan(client)
         self.assertEqual(books, {"BULK": {"bulk": True}})
         self.assertEqual(client.depth_calls, [])
+        self.assertEqual(client.last_triangle_book_source, "eligible_bulk")
 
     def test_rejected_bulk_snapshot_fails_closed_if_individual_fallback_fails(self):
         client = FakeWallex({
