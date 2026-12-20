@@ -5,6 +5,7 @@ import argparse
 import logging
 import math
 import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
 
 from config import TRADE_AMOUNT_TOMAN, MIN_PROFIT_PCT, FEE_BUY, FEE_SELL, SLIPPAGE_BPS
 from live.exchanges import WallexClient, NobitexClient, wallex_bulk_snapshot_is_eligible
@@ -80,12 +81,11 @@ def _nobitex_fallback_symbols(client) -> list[str]:
     return symbols
 
 
-def _wallex_individual_fallback_books(client):
-    """Recover Wallex books individually when the bulk snapshot is not provably fresh.
+def _wallex_individual_fallback_books(client, max_workers: int = 4, client_factory=None):
+    """Fetch individually verified books with isolated clients and bounded concurrency.
 
-    Accept HTTP 200 responses unless the exchange explicitly marks them as
-    cache HIT. Missing cache metadata retains the client's existing no-cache
-    behavior; candidate legs still require recent trade timestamps (<=180s).
+    Each worker owns its WallexClient so last_single_depth_meta cannot race
+    across symbols. Cache HIT, non-200, and malformed payloads remain rejected.
     """
     raw_symbols = client.get_markets()
     if not isinstance(raw_symbols, (list, tuple, set)):
@@ -97,6 +97,11 @@ def _wallex_individual_fallback_books(client):
     if not symbols:
         raise RuntimeError("Wallex fallback market catalogue is empty")
 
+    try:
+        workers = max(1, min(int(max_workers), 8))
+    except (TypeError, ValueError):
+        workers = 4
+    factory = client_factory or getattr(client, "new_depth_client", None) or WallexClient
     started = time.monotonic()
     accepted = {}
     rejected = 0
@@ -105,12 +110,36 @@ def _wallex_individual_fallback_books(client):
     invalid_books = 0
     other_errors = 0
     reasons = {}
-    for symbol in symbols:
+
+    def fetch_one(symbol):
+        worker_client = factory()
         try:
-            payload = client.get_depth(symbol)
-            meta = getattr(client, "last_single_depth_meta", {}) or {}
+            payload = worker_client.get_depth(symbol)
+            meta = dict(getattr(worker_client, "last_single_depth_meta", {}) or {})
+            return symbol, payload, meta, None
+        except Exception as exc:
+            meta = dict(getattr(worker_client, "last_single_depth_meta", {}) or {})
+            return symbol, None, meta, exc
+
+    with ThreadPoolExecutor(max_workers=workers, thread_name_prefix="wallex-depth") as pool:
+        futures = {pool.submit(fetch_one, symbol): symbol for symbol in symbols}
+        for future in as_completed(futures):
+            symbol, payload, meta, error = future.result()
             status = meta.get("response_status")
             cache_status = str(meta.get("cache_status") or "").strip().upper()
+            if error is not None:
+                rejected += 1
+                if cache_status == "HIT":
+                    cache_hits += 1
+                    reason = "cache_hit"
+                elif status is not None and status != 200:
+                    http_errors += 1
+                    reason = f"http_{status}"
+                else:
+                    other_errors += 1
+                    reason = type(error).__name__
+                reasons[reason] = reasons.get(reason, 0) + 1
+                continue
             if status != 200 or cache_status == "HIT":
                 rejected += 1
                 if cache_status == "HIT":
@@ -132,29 +161,14 @@ def _wallex_individual_fallback_books(client):
                 reasons["missing_book"] = reasons.get("missing_book", 0) + 1
                 continue
             accepted[symbol] = result
-        except Exception as exc:
-            rejected += 1
-            meta = getattr(client, "last_single_depth_meta", {}) or {}
-            status = meta.get("response_status")
-            cache_status = str(meta.get("cache_status") or "").strip().upper()
-            if cache_status == "HIT":
-                cache_hits += 1
-                reason = "cache_hit"
-            elif status is not None and status != 200:
-                http_errors += 1
-                reason = f"http_{status}"
-            else:
-                other_errors += 1
-                reason = type(exc).__name__
-            reasons[reason] = reasons.get(reason, 0) + 1
 
     elapsed = max(0.0, time.monotonic() - started)
     log.warning(
         "WALLEX INDIVIDUAL-BOOK FALLBACK | catalogue=%d accepted=%d rejected=%d "
         "cache_hits=%d http_errors=%d invalid_books=%d other_errors=%d "
-        "elapsed_seconds=%.2f rejection_reasons=%s",
+        "workers=%d elapsed_seconds=%.2f rejection_reasons=%s",
         len(symbols), len(accepted), rejected, cache_hits, http_errors,
-        invalid_books, other_errors, elapsed, reasons
+        invalid_books, other_errors, workers, elapsed, reasons
     )
     if not accepted:
         raise RuntimeError("Wallex individual fallback returned no verified non-cache-HIT books")
