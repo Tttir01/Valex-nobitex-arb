@@ -19,8 +19,8 @@ permissions:
 
 # Prefer the newest scan; do not leave newer scans queued behind a stale run.
 concurrency:
-  group: public-market-scan
-  cancel-in-progress: true
+  group: arbitrage-autonomous-live-agent
+  cancel-in-progress: false
 
 jobs:
   scan:
@@ -34,14 +34,35 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: |
-            unpacked/data/telegram-alert-history.json
             unpacked/data/paper-orders.json
             unpacked/data/risk-state.json
             unpacked/data/fiat-paper-orders.json
             unpacked/data/fiat-paper-risk.json
           key: ${{ runner.os }}-telegram-alert-history-${{ github.run_id }}-${{ github.run_attempt }}
+
+      - name: Save Telegram multipart outbox
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: unpacked/data/telegram-alert-history.json
+          key: ${{ runner.os }}-telegram-outbox-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
             ${{ runner.os }}-telegram-alert-history-
+
+      - name: Restore Telegram multipart outbox
+        uses: actions/cache/restore@v4
+        with:
+          path: unpacked/data/telegram-alert-history.json
+          key: ${{ runner.os }}-telegram-outbox-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            ${{ runner.os }}-telegram-outbox-
+
+      - name: Initialize Telegram outbox when cache is empty
+        run: |
+          mkdir -p unpacked/data
+          if [ ! -f unpacked/data/telegram-alert-history.json ]; then
+            printf '{}\n' > unpacked/data/telegram-alert-history.json
+          fi
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -100,11 +121,10 @@ jobs:
         run: python -m live.single_exchange_scan --amount-toman "${TRADE_AMOUNT_TOMAN}"
 
       - name: Save Telegram alert cooldown history
-        if: always() && (hashFiles('unpacked/data/telegram-alert-history.json') != '' || hashFiles('unpacked/data/paper-orders.json') != '' || hashFiles('unpacked/data/risk-state.json') != '' || hashFiles('unpacked/data/fiat-paper-orders.json') != '' || hashFiles('unpacked/data/fiat-paper-risk.json') != '')
+        if: always() && (hashFiles('unpacked/data/paper-orders.json') != '' || hashFiles('unpacked/data/risk-state.json') != '' || hashFiles('unpacked/data/fiat-paper-orders.json') != '' || hashFiles('unpacked/data/fiat-paper-risk.json') != '')
         uses: actions/cache/save@v4
         with:
           path: |
-            unpacked/data/telegram-alert-history.json
             unpacked/data/paper-orders.json
             unpacked/data/risk-state.json
             unpacked/data/fiat-paper-orders.json
