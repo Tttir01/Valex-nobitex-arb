@@ -91,9 +91,18 @@ def main() -> int:
         if any(row["status"] != "filled" or row["exchange"] != "wallex" for row in rows):
             raise AssertionError("triangle fixture contains an invalid venue or fill status")
 
+        # Verify the fixture and risk update disappear after rollback.
+        connection.rollback()
+        remaining = connection.execute(
+            "select count(*)::int as n from private.paper_triangle_legs where execution_id=%s",
+            (execution_id,),
+        ).fetchone()["n"]
+        if int(remaining) != 0:
+            raise AssertionError("rollback left triangle fixture rows in the database")
+        connection.rollback()
         print(
             "TRIANGLE_PAPER_POSTGRES_INTEGRATION_OK "
-            "three_filled_legs=true duplicate_replay=true transaction_rollback=true"
+            "three_filled_legs=true duplicate_replay=true rollback_verified=true"
         )
         return 0
     except Exception as exc:
