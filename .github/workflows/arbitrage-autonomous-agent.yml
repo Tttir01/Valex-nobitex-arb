@@ -69,7 +69,7 @@ jobs:
         run: |
           mkdir -p unpacked/data
           if [ ! -f unpacked/data/telegram-alert-history.json ]; then
-            printf '{}\\n' > unpacked/data/telegram-alert-history.json
+            printf '{}\n' > unpacked/data/telegram-alert-history.json
           fi
 
       - name: Initialize triangle PAPER state when cache is empty
