@@ -175,6 +175,30 @@ class ScannerTests(unittest.TestCase):
             result = WallexClient().get_depth("BTCUSDT")
         self.assertEqual(result, payload)
 
+    def test_wallex_single_depth_records_safe_http_diagnostics(self):
+        payload = {"success": True, "result": {
+            "bid": [{"price": "99", "quantity": 2}],
+            "ask": [{"price": "101", "quantity": 3}],
+        }}
+        class Response:
+            status = 200
+            headers = {"X-Cache-Status": "MISS", "Server": "edge"}
+            def __enter__(self): return self
+            def __exit__(self, *args): return False
+            def read(self): return json.dumps(payload).encode()
+        client = WallexClient()
+        with patch("live.exchanges.urlopen", return_value=Response()):
+            result = client.get_depth("BTCUSDT")
+        self.assertEqual(result, payload)
+        meta = client.last_single_depth_meta
+        self.assertEqual(meta["symbol"], "BTCUSDT")
+        self.assertEqual(meta["response_status"], 200)
+        self.assertEqual(meta["cache_status"], "MISS")
+        self.assertEqual(meta["bid_count"], 1)
+        self.assertEqual(meta["ask_count"], 1)
+        self.assertIsInstance(meta["elapsed_seconds"], float)
+        self.assertIsNone(meta["error_type"])
+
     def test_wallex_bulk_snapshot_records_http_freshness_headers(self):
         payload = {"success": True, "result": {
             "USDTTMN": {"bid": [["60000", "4"]], "ask": [["61000", "5"]]},
