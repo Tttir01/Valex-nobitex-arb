@@ -49,7 +49,9 @@ class WallexIndividualFallbackTests(unittest.TestCase):
     def test_all_unverified_books_fail_closed(self):
         rows = {
             "BTCUSDT": {"meta": {"response_status": 200, "cache_status": "HIT"}},
-            "ETHUSDT": {"meta": {"response_status": 200, "cache_status": None}},
+            "ETHUSDT": {"meta": {"response_status": 503, "cache_status": None}},
+            "XRPUSDT": {"meta": {"response_status": 200, "cache_status": "MISS"},
+                        "error": True},
         }
         with self.assertRaisesRegex(RuntimeError, "no verified non-cache-HIT books"):
             _wallex_individual_fallback_books(FakeWallex(rows))
