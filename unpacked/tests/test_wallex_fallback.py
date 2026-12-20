@@ -77,7 +77,7 @@ class WallexIndividualFallbackTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "no verified non-cache-HIT books"):
                 _wallex_books_for_triangle_scan(client)
 
-    def test_http_200_cache_miss_or_unknown_is_accepted_and_unwrapped(self):
+    def test_http_200_requires_explicit_cache_miss_and_unknown_is_rejected(self):
         book = {
             "bid": [{"price": "99", "quantity": "2"}],
             "ask": [{"price": "101", "quantity": "3"}],
@@ -93,18 +93,19 @@ class WallexIndividualFallbackTests(unittest.TestCase):
                          "payload": {"success": False, "result": {}}},
         }
         books = _wallex_individual_fallback_books(FakeWallex(rows))
-        self.assertEqual(set(books), {"BTCUSDT", "ETHUSDT"})
+        self.assertEqual(set(books), {"BTCUSDT"})
         self.assertEqual(books["BTCUSDT"], book)
-        self.assertEqual(books["ETHUSDT"], book)
         summary = FakeWallex(rows)
         verified = _wallex_individual_fallback_books(summary)
-        self.assertEqual(set(verified), {"BTCUSDT", "ETHUSDT"})
+        self.assertEqual(set(verified), {"BTCUSDT"})
         self.assertEqual(summary.last_triangle_book_meta["catalogue"], 5)
-        self.assertEqual(summary.last_triangle_book_meta["accepted"], 2)
-        self.assertEqual(summary.last_triangle_book_meta["rejected"], 3)
+        self.assertEqual(summary.last_triangle_book_meta["accepted"], 1)
+        self.assertEqual(summary.last_triangle_book_meta["rejected"], 4)
         self.assertEqual(summary.last_triangle_book_meta["cache_hits"], 1)
         self.assertEqual(summary.last_triangle_book_meta["http_errors"], 1)
         self.assertEqual(summary.last_triangle_book_meta["invalid_books"], 1)
+        self.assertEqual(summary.last_triangle_book_meta["other_errors"], 1)
+        self.assertEqual(summary.last_triangle_book_meta["rejection_reasons"]["cache_status_UNKNOWN"], 1)
 
     def test_all_unverified_books_fail_closed(self):
         rows = {
