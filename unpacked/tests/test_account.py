@@ -27,6 +27,28 @@ class AccountReadOnlyTests(unittest.TestCase):
         with self.assertRaises(AccountAPIError):
             _require_nobitex_ok({"status": "failed", "message": "denied"})
 
+
+    @patch.object(NobitexAccount, "_get")
+    def test_wallet_list_survives_optional_summary_endpoint_401(self, get_mock):
+        get_mock.side_effect = [
+            {"wallets": [{"currency": "tmn", "balance": {"available": "125000"}}]},
+            AccountAPIError("HTTP 401"),
+        ]
+        client = NobitexAccount()
+        rows = client.balances()
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["currency"], "tmn")
+        self.assertEqual(client.last_balance_summary_error, "AccountAPIError")
+        self.assertEqual(get_mock.call_args_list[0].args[0], "/users/wallets/list")
+        self.assertEqual(get_mock.call_args_list[1].args[0], "/v2/wallets")
+
+    @patch.object(NobitexAccount, "_get")
+    def test_wallet_list_still_fails_closed_when_primary_endpoint_fails(self, get_mock):
+        get_mock.side_effect = AccountAPIError("HTTP 401")
+        client = NobitexAccount()
+        with self.assertRaisesRegex(AccountAPIError, "/users/wallets/list"):
+            client.balances()
+
     def test_nobitex_post_allowlist_is_readonly(self):
         client = NobitexAccount()
         with self.assertRaises(AccountAPIError):
