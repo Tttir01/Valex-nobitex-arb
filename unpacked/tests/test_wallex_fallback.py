@@ -96,6 +96,15 @@ class WallexIndividualFallbackTests(unittest.TestCase):
         self.assertEqual(set(books), {"BTCUSDT", "ETHUSDT"})
         self.assertEqual(books["BTCUSDT"], book)
         self.assertEqual(books["ETHUSDT"], book)
+        summary = FakeWallex(rows)
+        verified = _wallex_individual_fallback_books(summary)
+        self.assertEqual(set(verified), {"BTCUSDT", "ETHUSDT"})
+        self.assertEqual(summary.last_triangle_book_meta["catalogue"], 5)
+        self.assertEqual(summary.last_triangle_book_meta["accepted"], 2)
+        self.assertEqual(summary.last_triangle_book_meta["rejected"], 3)
+        self.assertEqual(summary.last_triangle_book_meta["cache_hits"], 1)
+        self.assertEqual(summary.last_triangle_book_meta["http_errors"], 1)
+        self.assertEqual(summary.last_triangle_book_meta["invalid_books"], 1)
 
     def test_all_unverified_books_fail_closed(self):
         rows = {
