@@ -53,7 +53,7 @@ class AccountReadOnlyTests(unittest.TestCase):
         import base64
         from live.account import _nobitex_signature
 
-        private_seed = base64.urlsafe_b64encode(b"\\x01" * 32).decode("ascii")
+        private_seed = base64.urlsafe_b64encode(bytes([1]) * 32).decode("ascii")
         signature = _nobitex_signature(private_seed, b"1700000000GET/users/wallets/list")
         self.assertTrue(signature.endswith("="))
         self.assertEqual(len(base64.urlsafe_b64decode(signature)), 64)
