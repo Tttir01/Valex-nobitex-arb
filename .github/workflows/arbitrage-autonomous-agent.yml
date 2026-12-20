@@ -42,6 +42,18 @@ jobs:
         with:
           python-version: "3.11"
 
+      - name: Restore triangle PAPER state
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            unpacked/data/triangle-paper-orders.json
+            unpacked/data/triangle-paper-orders.json.lock
+            unpacked/data/triangle-paper-risk.json
+            unpacked/data/triangle-paper-risk.json.lock
+          key: ${{ runner.os }}-triangle-paper-state-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            ${{ runner.os }}-triangle-paper-state-
+
       - name: Install dependencies
         working-directory: unpacked
         run: |
@@ -149,6 +161,17 @@ jobs:
             echo "- Cross-exchange scan: see attached agent-scan.log"
             echo "- Single-exchange scan: see attached single-exchange-scan.log"
           } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Save triangle PAPER state
+        if: always() && (hashFiles('unpacked/data/triangle-paper-orders.json') != '' || hashFiles('unpacked/data/triangle-paper-risk.json') != '')
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            unpacked/data/triangle-paper-orders.json
+            unpacked/data/triangle-paper-orders.json.lock
+            unpacked/data/triangle-paper-risk.json
+            unpacked/data/triangle-paper-risk.json.lock
+          key: ${{ runner.os }}-triangle-paper-state-${{ github.run_id }}-${{ github.run_attempt }}
 
       - name: Upload diagnostics
         if: always()
