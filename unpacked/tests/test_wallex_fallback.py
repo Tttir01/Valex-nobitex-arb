@@ -7,12 +7,16 @@ from live.single_exchange_scan import (
 
 
 class FakeWallex:
-    def __init__(self, rows):
+    def __init__(self, rows, shared_calls=None):
         self.rows = rows
         self.last_single_depth_meta = {}
         self.last_depth_snapshot_meta = {"response_status": 200, "cache_status": "HIT"}
-        self.depth_calls = []
+        self.depth_calls = shared_calls if shared_calls is not None else []
         self.bulk_book = {"bulk": True}
+
+    def new_depth_client(self):
+        return FakeWallex(self.rows, self.depth_calls)
+
 
     def get_markets(self):
         return list(self.rows)
