@@ -161,6 +161,35 @@ def _wallex_individual_fallback_books(client):
     return accepted
 
 
+
+def _wallex_books_for_triangle_scan(client):
+    """Select only an eligible bulk snapshot or individually checked replacement books."""
+    bulk_error = None
+    try:
+        books = client.get_all_depths()
+    except Exception as exc:
+        bulk_error = exc
+        books = {}
+
+    snapshot_meta = getattr(client, "last_depth_snapshot_meta", {}) or {}
+    snapshot_ok, snapshot_reason = wallex_bulk_snapshot_is_eligible(
+        snapshot_meta, WALLEX_MAX_TRADE_AGE_SECONDS
+    )
+    if not snapshot_ok:
+        if bulk_error is not None:
+            log.warning("WALLEX TRIANGLE BULK UNAVAILABLE | error=%s",
+                        type(bulk_error).__name__)
+        log.warning(
+            "WALLEX TRIANGLE BULK SNAPSHOT REJECTED | reason=%s; "
+            "switching to individually checked non-cache-HIT books",
+            snapshot_reason
+        )
+        return _wallex_individual_fallback_books(client)
+
+    log.info("WALLEX TRIANGLE BULK SNAPSHOT ACCEPTED | %s", snapshot_reason)
+    return books
+
+
 def _filter_fresh_wallex_triangles(candidates, wallex, max_age_seconds=WALLEX_MAX_TRADE_AGE_SECONDS):
     """Keep only triangles whose three Wallex legs have recent, valid public trades.
 
@@ -369,12 +398,16 @@ def run(amount_toman: float) -> list:
                          "toman_buy=%.6f toman_sell=%.6f usdt_buy=%.6f usdt_sell=%.6f",
                          fee_schedule["TMN"][0], fee_schedule["TMN"][1],
                          fee_schedule["USDT"][0], fee_schedule["USDT"][1])
-            bulk_error = None
-            try:
-                books = client.get_all_depths()
-            except Exception as exc:
-                bulk_error = exc
-                if name == "nobitex":
+            if name == "wallex":
+                books = _wallex_books_for_triangle_scan(client)
+                books, stats_rejected = _filter_wallex_market_stats(books, client)
+                if stats_rejected:
+                    log.warning("WALLEX TRIANGLE MARKET-STATS FILTER | rejected=%d",
+                                len(stats_rejected))
+            else:
+                try:
+                    books = client.get_all_depths()
+                except Exception as exc:
                     # Nobitex individual books must still pass exchange lastUpdate.
                     candidate_symbols = _nobitex_fallback_symbols(client)
                     log.warning(
@@ -383,29 +416,6 @@ def run(amount_toman: float) -> list:
                         len(candidate_symbols), type(exc).__name__, str(exc)[:180],
                     )
                     books = client.get_depths(candidate_symbols)
-                else:
-                    books = {}
-            if name == "wallex":
-                snapshot_meta = getattr(client, "last_depth_snapshot_meta", {}) or {}
-                snapshot_ok, snapshot_reason = wallex_bulk_snapshot_is_eligible(
-                    snapshot_meta, WALLEX_MAX_TRADE_AGE_SECONDS
-                )
-                if not snapshot_ok:
-                    if bulk_error is not None:
-                        log.warning("WALLEX TRIANGLE BULK UNAVAILABLE | error=%s",
-                                    type(bulk_error).__name__)
-                    log.warning(
-                        "WALLEX TRIANGLE BULK SNAPSHOT REJECTED | reason=%s; "
-                        "switching to individually verified cache-MISS books",
-                        snapshot_reason
-                    )
-                    books = _wallex_individual_fallback_books(client)
-                else:
-                    log.info("WALLEX TRIANGLE BULK SNAPSHOT ACCEPTED | %s", snapshot_reason)
-                books, stats_rejected = _filter_wallex_market_stats(books, client)
-                if stats_rejected:
-                    log.warning("WALLEX TRIANGLE MARKET-STATS FILTER | rejected=%d",
-                                len(stats_rejected))
             scan_successes += 1
             now = time.time()
             if name == "nobitex":
