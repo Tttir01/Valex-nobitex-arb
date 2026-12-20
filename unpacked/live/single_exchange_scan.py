@@ -80,6 +80,62 @@ def _nobitex_fallback_symbols(client) -> list[str]:
     return symbols
 
 
+def _wallex_individual_fallback_books(client):
+    """Recover Wallex books individually when the bulk snapshot is not provably fresh.
+
+    Every accepted quote must come from HTTP 200 with an explicit cache MISS.
+    Candidate legs are still checked against recent exchange trade timestamps
+    (<=180s) before any triangle can be promoted.
+    """
+    raw_symbols = client.get_markets()
+    if not isinstance(raw_symbols, (list, tuple, set)):
+        raise RuntimeError("Wallex fallback market catalogue is invalid")
+    symbols = sorted({
+        str(symbol).strip().upper().replace("-", "").replace("_", "")
+        for symbol in raw_symbols if str(symbol).strip()
+    })
+    if not symbols:
+        raise RuntimeError("Wallex fallback market catalogue is empty")
+
+    accepted = {}
+    rejected = 0
+    reasons = {}
+    for symbol in symbols:
+        try:
+            payload = client.get_depth(symbol)
+            meta = getattr(client, "last_single_depth_meta", {}) or {}
+            status = meta.get("response_status")
+            cache_status = str(meta.get("cache_status") or "").strip().upper()
+            if status != 200 or cache_status != "MISS":
+                rejected += 1
+                reason = f"http_{status}_cache_{cache_status or 'UNKNOWN'}"
+                reasons[reason] = reasons.get(reason, 0) + 1
+                continue
+            if not isinstance(payload, dict) or payload.get("success") is not True:
+                rejected += 1
+                reasons["invalid_payload"] = reasons.get("invalid_payload", 0) + 1
+                continue
+            result = payload.get("result", payload.get("data"))
+            if not isinstance(result, dict):
+                rejected += 1
+                reasons["missing_book"] = reasons.get("missing_book", 0) + 1
+                continue
+            accepted[symbol] = payload
+        except Exception as exc:
+            rejected += 1
+            reason = type(exc).__name__
+            reasons[reason] = reasons.get(reason, 0) + 1
+
+    log.warning(
+        "WALLEX INDIVIDUAL-BOOK FALLBACK | catalogue=%d accepted_cache_miss=%d "
+        "rejected=%d rejection_reasons=%s",
+        len(symbols), len(accepted), rejected, reasons
+    )
+    if not accepted:
+        raise RuntimeError("Wallex individual fallback returned no verified cache-MISS books")
+    return accepted
+
+
 def _filter_fresh_wallex_triangles(candidates, wallex, max_age_seconds=WALLEX_MAX_TRADE_AGE_SECONDS):
     """Keep only triangles whose three Wallex legs have recent, valid public trades.
 
@@ -288,29 +344,39 @@ def run(amount_toman: float) -> list:
                          "toman_buy=%.6f toman_sell=%.6f usdt_buy=%.6f usdt_sell=%.6f",
                          fee_schedule["TMN"][0], fee_schedule["TMN"][1],
                          fee_schedule["USDT"][0], fee_schedule["USDT"][1])
+            bulk_error = None
             try:
                 books = client.get_all_depths()
-            except Exception as bulk_error:
-                if name != "nobitex":
-                    raise
-                # If Nobitex bulk books time out, use Wallex's public symbol list
-                # only as candidates. Each Nobitex book must still be fetched
-                # individually and pass its own exchange lastUpdate validation.
-                candidate_symbols = _nobitex_fallback_symbols(client)
-                log.warning(
-                    "NOBITEX TRIANGLE BULK BOOKS UNAVAILABLE; trying fresh individual "
-                    "books for %d Nobitex-listed symbols: %s: %s",
-                    len(candidate_symbols), type(bulk_error).__name__, str(bulk_error)[:180],
-                )
-                books = client.get_depths(candidate_symbols)
+            except Exception as exc:
+                bulk_error = exc
+                if name == "nobitex":
+                    # Nobitex individual books must still pass exchange lastUpdate.
+                    candidate_symbols = _nobitex_fallback_symbols(client)
+                    log.warning(
+                        "NOBITEX TRIANGLE BULK BOOKS UNAVAILABLE; trying individual "
+                        "books for %d Nobitex-listed symbols: %s: %s",
+                        len(candidate_symbols), type(exc).__name__, str(exc)[:180],
+                    )
+                    books = client.get_depths(candidate_symbols)
+                else:
+                    books = {}
             if name == "wallex":
                 snapshot_meta = getattr(client, "last_depth_snapshot_meta", {}) or {}
                 snapshot_ok, snapshot_reason = wallex_bulk_snapshot_is_eligible(
                     snapshot_meta, WALLEX_MAX_TRADE_AGE_SECONDS
                 )
                 if not snapshot_ok:
-                    raise RuntimeError(f"Wallex bulk order book freshness rejected: {snapshot_reason}")
-                log.info("WALLEX TRIANGLE BULK SNAPSHOT ACCEPTED | %s", snapshot_reason)
+                    if bulk_error is not None:
+                        log.warning("WALLEX TRIANGLE BULK UNAVAILABLE | error=%s",
+                                    type(bulk_error).__name__)
+                    log.warning(
+                        "WALLEX TRIANGLE BULK SNAPSHOT REJECTED | reason=%s; "
+                        "switching to individually verified cache-MISS books",
+                        snapshot_reason
+                    )
+                    books = _wallex_individual_fallback_books(client)
+                else:
+                    log.info("WALLEX TRIANGLE BULK SNAPSHOT ACCEPTED | %s", snapshot_reason)
                 books, stats_rejected = _filter_wallex_market_stats(books, client)
                 if stats_rejected:
                     log.warning("WALLEX TRIANGLE MARKET-STATS FILTER | rejected=%d",
