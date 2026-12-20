@@ -17,7 +17,7 @@ on:
 permissions:
   contents: read
 
-# Prefer the newest scan; do not leave newer scans queued behind a stale run.
+# Serialize public and autonomous scans so the shared Telegram outbox is never concurrently overwritten.
 concurrency:
   group: arbitrage-autonomous-live-agent
   cancel-in-progress: false
