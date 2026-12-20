@@ -184,8 +184,11 @@ def _wallex_books_for_triangle_scan(client):
             "switching to individually checked non-cache-HIT books",
             snapshot_reason
         )
-        return _wallex_individual_fallback_books(client)
+        books = _wallex_individual_fallback_books(client)
+        client.last_triangle_book_source = "individual_fallback"
+        return books
 
+    client.last_triangle_book_source = "eligible_bulk"
     log.info("WALLEX TRIANGLE BULK SNAPSHOT ACCEPTED | %s", snapshot_reason)
     return books
 
@@ -444,11 +447,12 @@ def run(amount_toman: float) -> list:
                 date_delta = snapshot_meta.get("date_delta_seconds")
                 elapsed = snapshot_meta.get("request_elapsed_seconds")
                 log.info(
-                    "WALLEX BULK SNAPSHOT | received_at=%.3f books=%d "
+                    "WALLEX BOOK SOURCE | source=%s received_at=%.3f books=%d "
                     "exchange_timestamp=not_provided status=%s date_header=%s "
                     "date_delta_seconds=%s age_header=%s response_age_bounds=%s..%s "
                     "request_elapsed_seconds=%s cache_control=%s cache_status=%s "
                     "request_cache_bypass=%s",
+                    getattr(client, "last_triangle_book_source", "unknown"),
                     now, len(books), snapshot_meta.get("response_status"),
                     snapshot_meta.get("date_header") or "missing",
                     f"{date_delta:.3f}" if isinstance(date_delta, (int, float)) else "unknown",
