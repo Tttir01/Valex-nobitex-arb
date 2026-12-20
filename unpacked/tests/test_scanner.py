@@ -38,6 +38,32 @@ class ScannerTests(unittest.TestCase):
         self.assertIn("book_ask=100", message)
         self.assertNotIn("\nnot-a-number", message)
 
+    def test_wallex_market_stats_divergence_logs_bounded_raw_book_levels(self):
+        class FakeWallex:
+            def get_market_constraints(self, symbol):
+                return {
+                    "stats_bid": 0.0643,
+                    "stats_ask": 0.0654,
+                    "stats_bid_raw": "'0.0643000000000000'",
+                    "stats_ask_raw": "'0.0654000000000000'",
+                    "stats_invalid": False,
+                    "stats_invalid_fields": (),
+                }
+        books = {"BATUSDT": {
+            "bid": [{"price": "0.0001", "quantity": "1200"}],
+            "ask": [{"price": "0.25", "quantity": "3"}],
+        }}
+        with self.assertLogs("live.single_exchange_scan", level="WARNING") as captured:
+            accepted, rejected = _filter_wallex_market_stats(books, FakeWallex())
+        self.assertEqual(accepted, {})
+        self.assertEqual(rejected, [("BATUSDT", "market_stats_divergence_or_invalid_book")])
+        message = "\\n".join(captured.output)
+        self.assertIn("book_levels=", message)
+        self.assertIn("0.0001", message)
+        self.assertIn("0.25", message)
+        diagnostic_line = next(line for line in captured.output if "book_levels=" in line)
+        self.assertLessEqual(len(diagnostic_line), 900)
+
     def test_wallex_bulk_snapshot_requires_cache_miss_and_bounded_http_age(self):
         good = {
             "response_status": 200,
