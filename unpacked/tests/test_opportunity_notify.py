@@ -238,5 +238,48 @@ class OpportunityNotifyTests(unittest.TestCase):
         self.assertIn("عمر آخرین معامله:", combined)
         self.assertNotIn("مورد ردشده دیگر ثبت شد", combined)
 
+
+    def test_multipart_failure_resumes_from_last_confirmed_chunk(self):
+        diagnostics = [{
+            "symbol": f"RESUME{i:03d}USDT",
+            "reason": "فعالیت معاملاتی والکس قدیمی است",
+            "age_seconds": 600 + i,
+            "estimated_net_pct": 3.0,
+            "estimated_net_quote": 0.3,
+            "quote_currency": "USDT",
+            "buy_exchange": "wallex",
+            "sell_exchange": "nobitex",
+        } for i in range(45)]
+        with tempfile.TemporaryDirectory() as tmp:
+            state_path = Path(tmp) / "history.json"
+            env = {
+                "TELEGRAM_BOT_TOKEN": "test-token",
+                "TELEGRAM_CHAT_ID": "test-chat",
+                "TELEGRAM_ALERT_STATE": str(state_path),
+            }
+            with patch.dict("os.environ", env), patch(
+                "live.opportunity_notify.send_message",
+                side_effect=[None, RuntimeError("simulated second-part failure")],
+            ) as first_send:
+                self.assertEqual(notify_opportunities([], rejected_diagnostics=diagnostics), 0)
+
+            saved = json.loads(state_path.read_text(encoding="utf-8"))
+            outbox = saved["__telegram_outbox_v1__"]
+            self.assertEqual(outbox["next_part"], 1)
+            self.assertGreater(len(outbox["chunks"]), 1)
+            first_confirmed_chunk = outbox["chunks"][0]
+
+            with patch.dict("os.environ", env), patch(
+                "live.opportunity_notify.send_message"
+            ) as resumed_send:
+                self.assertEqual(notify_opportunities([]), 0)
+
+            resumed_chunks = [call.args[0] for call in resumed_send.call_args_list]
+            self.assertEqual(resumed_chunks, outbox["chunks"][1:])
+            self.assertNotIn(first_confirmed_chunk, resumed_chunks)
+            final_state = json.loads(state_path.read_text(encoding="utf-8"))
+            self.assertNotIn("__telegram_outbox_v1__", final_state)
+            self.assertEqual(first_send.call_count, 2)
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
