@@ -19,6 +19,7 @@ on:
       - "unpacked/tests/test_*.py"
       - "unpacked/scripts/audit_paper_store.py"
       - "unpacked/scripts/test_paper_store_idempotency.py"
+      - "unpacked/scripts/test_triangle_paper_postgres_integration.py"
       - "unpacked/live/exchanges.py"
       - "unpacked/config.py"
   schedule:
@@ -149,6 +150,14 @@ jobs:
           SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
         run: |
           python scripts/test_paper_store_idempotency.py
+
+      - name: Verify three-leg PostgreSQL transaction (rollback-only fixture)
+        working-directory: unpacked
+        env:
+          PYTHONPATH: .
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+        run: |
+          python scripts/test_triangle_paper_postgres_integration.py
 
       - name: Run READ-ONLY single-exchange triangular scan
         working-directory: unpacked
