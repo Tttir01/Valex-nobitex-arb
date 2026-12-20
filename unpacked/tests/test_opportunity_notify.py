@@ -267,6 +267,12 @@ class OpportunityNotifyTests(unittest.TestCase):
             outbox = saved["__telegram_outbox_v1__"]
             self.assertEqual(outbox["next_part"], 1)
             self.assertGreater(len(outbox["chunks"]), 1)
+            self.assertRegex(outbox["report_id"], r"^[0-9a-f]{10}$")
+            for index, chunk in enumerate(outbox["chunks"], start=1):
+                self.assertTrue(chunk.startswith(
+                    f"📄 گزارش {outbox['report_id']} | بخش {index} از {len(outbox['chunks'])}\\n"
+                ))
+                self.assertLessEqual(len(chunk), 4000)
             first_confirmed_chunk = outbox["chunks"][0]
 
             with patch.dict("os.environ", env), patch(
