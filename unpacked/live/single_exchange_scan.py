@@ -49,16 +49,15 @@ def _filter_wallex_market_stats(books, client, max_gap_pct=WALLEX_STATS_MAX_GAP_
             bid, ask = _top_of_book(book)
             if invalid_quote_fields or (constraints.get("stats_invalid") and not invalid_fields):
                 detail = ",".join(invalid_quote_fields) or "unknown"
-                rejected.append((
-                    symbol,
-                    "invalid_market_stats:%s stats_bid_raw=%s stats_ask_raw=%s "
-                    "book_bid=%.16g book_ask=%.16g" % (
-                        detail,
-                        _bounded_price_diagnostic(constraints.get("stats_bid_raw", "<unavailable>")),
-                        _bounded_price_diagnostic(constraints.get("stats_ask_raw", "<unavailable>")),
-                        bid, ask,
-                    ),
-                ))
+                log.warning(
+                    "WALLEX TRIANGLE MARKET-STATS RAW | symbol=%s reason=invalid_market_stats:%s "
+                    "stats_bid_raw=%s stats_ask_raw=%s book_bid=%.16g book_ask=%.16g",
+                    symbol, detail,
+                    _bounded_price_diagnostic(constraints.get("stats_bid_raw", "<unavailable>")),
+                    _bounded_price_diagnostic(constraints.get("stats_ask_raw", "<unavailable>")),
+                    bid, ask,
+                )
+                rejected.append((symbol, f"invalid_market_stats:{detail}"))
                 continue
             if "lastPrice" in invalid_fields:
                 log.info("WALLEX TRIANGLE OPTIONAL LAST-PRICE INVALID | symbol=%s; bid/ask guard remains active",
@@ -67,19 +66,18 @@ def _filter_wallex_market_stats(books, client, max_gap_pct=WALLEX_STATS_MAX_GAP_
                 bid, ask, constraints.get("stats_bid"),
                 constraints.get("stats_ask"), max_gap_pct
             ):
-                rejected.append((
+                log.warning(
+                    "WALLEX TRIANGLE MARKET-STATS RAW | symbol=%s reason=divergence "
+                    "stats_bid_raw=%s stats_ask_raw=%s stats_bid=%.16g stats_ask=%.16g "
+                    "book_bid=%.16g book_ask=%.16g",
                     symbol,
-                    "market_stats_divergence_or_invalid_book "
-                    "stats_bid_raw=%s stats_ask_raw=%s "
-                    "stats_bid=%.16g stats_ask=%.16g "
-                    "book_bid=%.16g book_ask=%.16g" % (
-                        _bounded_price_diagnostic(constraints.get("stats_bid_raw", "<unavailable>")),
-                        _bounded_price_diagnostic(constraints.get("stats_ask_raw", "<unavailable>")),
-                        float(constraints.get("stats_bid") or 0.0),
-                        float(constraints.get("stats_ask") or 0.0),
-                        bid, ask,
-                    ),
-                ))
+                    _bounded_price_diagnostic(constraints.get("stats_bid_raw", "<unavailable>")),
+                    _bounded_price_diagnostic(constraints.get("stats_ask_raw", "<unavailable>")),
+                    float(constraints.get("stats_bid") or 0.0),
+                    float(constraints.get("stats_ask") or 0.0),
+                    bid, ask,
+                )
+                rejected.append((symbol, "market_stats_divergence_or_invalid_book"))
                 continue
             accepted[symbol] = book
         except Exception as exc:
