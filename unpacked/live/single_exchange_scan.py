@@ -83,9 +83,9 @@ def _nobitex_fallback_symbols(client) -> list[str]:
 def _wallex_individual_fallback_books(client):
     """Recover Wallex books individually when the bulk snapshot is not provably fresh.
 
-    Every accepted quote must come from HTTP 200 with an explicit cache MISS.
-    Candidate legs are still checked against recent exchange trade timestamps
-    (<=180s) before any triangle can be promoted.
+    Accept HTTP 200 responses unless the exchange explicitly marks them as
+    cache HIT. Missing cache metadata retains the client's existing no-cache
+    behavior; candidate legs still require recent trade timestamps (<=180s).
     """
     raw_symbols = client.get_markets()
     if not isinstance(raw_symbols, (list, tuple, set)):
@@ -106,7 +106,7 @@ def _wallex_individual_fallback_books(client):
             meta = getattr(client, "last_single_depth_meta", {}) or {}
             status = meta.get("response_status")
             cache_status = str(meta.get("cache_status") or "").strip().upper()
-            if status != 200 or cache_status != "MISS":
+            if status != 200 or cache_status == "HIT":
                 rejected += 1
                 reason = f"http_{status}_cache_{cache_status or 'UNKNOWN'}"
                 reasons[reason] = reasons.get(reason, 0) + 1
@@ -120,7 +120,9 @@ def _wallex_individual_fallback_books(client):
                 rejected += 1
                 reasons["missing_book"] = reasons.get("missing_book", 0) + 1
                 continue
-            accepted[symbol] = payload
+            # Match get_all_depths(): scanner input is the unwrapped book,
+            # not the API envelope containing {"success": true, "result": ...}.
+            accepted[symbol] = result
         except Exception as exc:
             rejected += 1
             reason = type(exc).__name__
@@ -132,7 +134,7 @@ def _wallex_individual_fallback_books(client):
         len(symbols), len(accepted), rejected, reasons
     )
     if not accepted:
-        raise RuntimeError("Wallex individual fallback returned no verified cache-MISS books")
+        raise RuntimeError("Wallex individual fallback returned no verified non-cache-HIT books")
     return accepted
 
 
