@@ -37,10 +37,12 @@ def _json_request(url: str, headers: dict, method: str = "GET",
         if payload is not None else None
     )
     req = Request(url, data=data, headers=headers, method=method)
-    attempts = 3 if method.upper() == "GET" else 1
+    is_read_only_get = method.upper() == "GET"
+    attempts = 4 if is_read_only_get else 1
+    request_timeout = max(float(HTTP_TIMEOUT), 15.0) if is_read_only_get else HTTP_TIMEOUT
     for attempt in range(attempts):
         try:
-            with urlopen(req, timeout=HTTP_TIMEOUT) as response:
+            with urlopen(req, timeout=request_timeout) as response:
                 result = json.loads(response.read().decode("utf-8"))
             break
         except HTTPError as exc:
@@ -65,8 +67,8 @@ def _json_request(url: str, headers: dict, method: str = "GET",
             suffix = f" ({safe_detail})" if safe_detail else ""
             raise AccountAPIError(f"HTTP {exc.code}{suffix}") from exc
         except (URLError, TimeoutError, json.JSONDecodeError) as exc:
-            if method.upper() == "GET" and attempt + 1 < attempts:
-                time.sleep(0.4 * (attempt + 1))
+            if is_read_only_get and attempt + 1 < attempts:
+                time.sleep(0.5 * (2 ** attempt))
                 continue
             raise AccountAPIError(f"Account API request failed: {type(exc).__name__}") from exc
     if not isinstance(result, dict):
