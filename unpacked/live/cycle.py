@@ -218,6 +218,52 @@ def _wallex_book_with_single_fallback(wallex:Any,symbol:str,bulk_book:dict,
     # normal validity gate rejects this market (fail closed).
     return {},False
 
+def _wallex_books_for_cross_exchange_scan(wallex:Any,symbols:list[str])->tuple[dict,str]:
+    """Use a verified bulk snapshot or fresh, individually verified Wallex books.
+
+    A cached/unknown bulk response is never used. The individual fallback is
+    limited to cross-exchange candidate symbols and still requires HTTP 200,
+    explicit X-Cache-Status=MISS, and the normal per-symbol trade-age guard.
+    """
+    bulk_error=None
+    try:
+        books=wallex.get_all_depths()
+    except Exception as exc:
+        books={}
+        bulk_error=exc
+    meta=getattr(wallex,"last_depth_snapshot_meta",{}) or {}
+    if bulk_error is None:
+        eligible,reason=wallex_bulk_snapshot_is_eligible(
+            meta,WALLEX_MAX_TRADE_AGE_SECONDS
+        )
+        if eligible:
+            return books,reason
+    else:
+        reason=f"bulk_fetch_{type(bulk_error).__name__}"
+    log.warning(
+        "WALLEX CROSS-EXCHANGE BULK SNAPSHOT REJECTED | reason=%s; "
+        "trying individually verified candidate books",reason
+    )
+    try:
+        # Lazy import avoids a module-import cycle: single_exchange_scan uses
+        # the cycle's shared pricing and freshness helpers.
+        from live.single_exchange_scan import _wallex_individual_fallback_books
+        fallback=_wallex_individual_fallback_books(
+            wallex,max_workers=4,symbols=symbols
+        )
+        log.warning(
+            "WALLEX CROSS-EXCHANGE FALLBACK ACCEPTED | requested=%d accepted=%d",
+            len(symbols),len(fallback)
+        )
+        return fallback,"individual_fallback_explicit_cache_miss"
+    except Exception as exc:
+        log.error(
+            "WALLEX CROSS-EXCHANGE FALLBACK FAILED | reason=%s error=%s",
+            reason,type(exc).__name__
+        )
+        raise RuntimeError("Wallex bulk and individually verified fallback unavailable") from exc
+
+
 def _net_profit_quote(spent:float,proceeds:float)->float:
     """Conservative estimated net P/L in quote currency after both-side fees and slippage."""
     if spent<=0 or proceeds<=0:
@@ -308,15 +354,9 @@ def scan_opportunities(wallex:WallexClient,nobitex:NobitexClient,
     wallex_books = nobitex_books = None
     if wallex_bulk and nobitex_bulk:
         try:
-            wallex_books = wallex.get_all_depths()
-            wallex_snapshot_meta = getattr(wallex, "last_depth_snapshot_meta", {}) or {}
-            wallex_snapshot_ok, wallex_snapshot_reason = wallex_bulk_snapshot_is_eligible(
-                wallex_snapshot_meta, WALLEX_MAX_TRADE_AGE_SECONDS
+            wallex_books, wallex_snapshot_reason = _wallex_books_for_cross_exchange_scan(
+                wallex,symbols
             )
-            if not wallex_snapshot_ok:
-                log.error("WALLEX BULK SNAPSHOT REJECTED | reason=%s; cross-exchange cycle aborted fail-closed",
-                          wallex_snapshot_reason)
-                return []
             try:
                 nobitex_books = nobitex.get_all_depths()
                 log.info("NOBITEX BULK ORDERBOOKS ACCEPTED | books=%d", len(nobitex_books))
