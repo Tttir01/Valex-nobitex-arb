@@ -57,6 +57,21 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-triangle-paper-state-
 
+      - name: Restore Telegram multipart outbox
+        uses: actions/cache/restore@v4
+        with:
+          path: unpacked/data/telegram-alert-history.json
+          key: ${{ runner.os }}-telegram-outbox-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            ${{ runner.os }}-telegram-outbox-
+
+      - name: Initialize Telegram outbox when cache is empty
+        run: |
+          mkdir -p unpacked/data
+          if [ ! -f unpacked/data/telegram-alert-history.json ]; then
+            printf '{}\\n' > unpacked/data/telegram-alert-history.json
+          fi
+
       - name: Initialize triangle PAPER state when cache is empty
         run: |
           python - <<'PY'
@@ -135,6 +150,13 @@ jobs:
         run: |
           set -o pipefail
           python -m live.run_live --once --all-common-markets --amount 12 2>&1 | tee ../agent-scan.log
+
+      - name: Save Telegram multipart outbox
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: unpacked/data/telegram-alert-history.json
+          key: ${{ runner.os }}-telegram-outbox-${{ github.run_id }}-${{ github.run_attempt }}
 
       - name: Audit durable paper journal (read-only)
         working-directory: unpacked
