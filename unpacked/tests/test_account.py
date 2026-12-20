@@ -2,7 +2,7 @@ import unittest
 from unittest.mock import patch
 from live.account import (
     WallexAccount, NobitexAccount, AccountAPIError,
-    _require_wallex_ok, _require_nobitex_ok,
+    _require_wallex_ok, _require_nobitex_ok, _json_request,
 )
 
 
@@ -35,6 +35,31 @@ class AccountReadOnlyTests(unittest.TestCase):
     def test_order_status_requires_identifier(self):
         with self.assertRaises(ValueError):
             NobitexAccount().order_status()
+
+    @patch("live.account.time.sleep")
+    @patch("live.account.urlopen")
+    def test_read_only_get_retries_transient_timeout(self, urlopen_mock, sleep_mock):
+        class Response:
+            def __enter__(self):
+                return self
+            def __exit__(self, *_args):
+                return False
+            def read(self):
+                return b'{"status":"ok"}'
+
+        urlopen_mock.side_effect = [TimeoutError("temporary"), Response()]
+        result = _json_request("https://example.invalid/read-only", {}, method="GET")
+        self.assertEqual(result, {"status": "ok"})
+        self.assertEqual(urlopen_mock.call_count, 2)
+        sleep_mock.assert_called_once_with(0.4)
+
+    @patch("live.account.time.sleep")
+    @patch("live.account.urlopen", side_effect=TimeoutError("temporary"))
+    def test_post_does_not_retry_timeout(self, urlopen_mock, sleep_mock):
+        with self.assertRaisesRegex(AccountAPIError, "TimeoutError"):
+            _json_request("https://example.invalid/read-only-post", {}, method="POST")
+        self.assertEqual(urlopen_mock.call_count, 1)
+        sleep_mock.assert_not_called()
 
 
 if __name__ == "__main__":
