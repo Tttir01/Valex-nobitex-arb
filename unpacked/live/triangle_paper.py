@@ -168,8 +168,28 @@ def simulate_triangle_paper(triangle: Any, books: dict[str, dict], *,
     identity = "|".join((str(triangle.exchange).lower(), *triangle.path,
                          *triangle.markets, f"{triangle.start_toman:.8f}", namespace))
     tag = hashlib.sha256(identity.encode("utf-8")).hexdigest()[:24]
-    ledger = PaperLedger(os.getenv("TRIANGLE_PAPER_LEDGER_PATH", "data/triangle-paper-orders.json"))
     client_ids = [f"{tag}-leg-{i}" for i in range(1, 4)]
+
+    # The deployed autonomous workflow requires the durable PostgreSQL journal.
+    # Local JSON remains available only for isolated/offline regression tests.
+    if os.getenv("TRIANGLE_PAPER_DB_REQUIRED", "").strip().lower() == "true":
+        from live.triangle_paper_store_postgres import PostgresTrianglePaperStore
+        durable = PostgresTrianglePaperStore().record_triangle(
+            execution_id=tag, exchange=str(triangle.exchange).lower(), legs=legs,
+            start_toman=float(triangle.start_toman), final_toman=amount,
+            max_daily_loss=float(MAX_DAILY_LOSS_TOMAN),
+            cooldown_seconds=int(COOLDOWN_SECONDS),
+        )
+        if durable.get("executed"):
+            durable.update({
+                "path": list(triangle.path),
+                "start_toman": float(triangle.start_toman),
+                "final_toman": amount,
+                "legs": legs,
+            })
+        return durable
+
+    ledger = PaperLedger(os.getenv("TRIANGLE_PAPER_LEDGER_PATH", "data/triangle-paper-orders.json"))
     risk_path = Path(os.getenv("TRIANGLE_PAPER_RISK_STATE_PATH", "data/triangle-paper-risk.json"))
     with _risk_state_lock(risk_path):
         # Read the ledger only after acquiring the cross-process risk lock.
