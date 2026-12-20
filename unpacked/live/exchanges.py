@@ -266,6 +266,11 @@ class WallexClient:
             raise RuntimeError(f"Wallex minimum order fields invalid for {symbol}")
         stats = row.get("stats") if isinstance(row.get("stats"), dict) else {}
         stats_invalid_fields = []
+        def bounded_raw(key: str) -> str:
+            raw = stats.get(key)
+            # repr() escapes control characters; cap output so malformed public
+            # metadata cannot inject multiline logs or create oversized records.
+            return repr(raw)[:64] if key in stats else "<missing>"
         def optional_price(key: str) -> float | None:
             raw = stats.get(key)
             if raw is None:
@@ -285,6 +290,9 @@ class WallexClient:
                 "stats_bid": optional_price("bidPrice"),
                 "stats_ask": optional_price("askPrice"),
                 "stats_last": optional_price("lastPrice"),
+                "stats_bid_raw": bounded_raw("bidPrice"),
+                "stats_ask_raw": bounded_raw("askPrice"),
+                "stats_last_raw": bounded_raw("lastPrice"),
                 "stats_invalid": bool(stats_invalid_fields),
                 "stats_invalid_fields": tuple(stats_invalid_fields)}
 
