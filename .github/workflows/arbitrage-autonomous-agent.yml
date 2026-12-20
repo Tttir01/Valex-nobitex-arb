@@ -160,6 +160,8 @@ jobs:
           WALLEX_API_KEY: ${{ secrets.WALLEX_API_KEY }}
           NOBITEX_API_KEY: ${{ secrets.NOBITEX_API_KEY }}
           NOBITEX_API_PRIVATE_KEY: ${{ secrets.NOBITEX_API_PRIVATE_KEY }}
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          TRIANGLE_PAPER_DB_REQUIRED: "true"
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           FEE_BUY: "0.0025"
