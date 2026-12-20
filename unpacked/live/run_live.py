@@ -12,7 +12,7 @@ from pathlib import Path
 from live.cycle import scan_opportunities, execute_opportunity, execute_fiat_paper_opportunity
 from live.exchanges import WallexClient, NobitexClient
 from live.risk import RiskManager
-from live.account import WallexAccount, NobitexAccount
+from live.account import WallexAccount, NobitexAccount, AccountAPIError
 from live.balance_gate import check_opportunity_balance, log_balance_snapshot
 from live.order_recovery import read_only_open_order_guard
 from live.exchange_order_store import ExchangeOrderStore, reconcile_unresolved_orders
@@ -30,6 +30,17 @@ logging.basicConfig(
 )
 log = logging.getLogger("live.run")
 _running = True
+
+
+def _safe_account_error(exc: Exception) -> str:
+    """Expose useful sanitized account diagnostics without leaking credentials."""
+    if not isinstance(exc, AccountAPIError):
+        return type(exc).__name__
+    import re
+    detail = re.sub(r"(?i)(api[-_ ]?key|signature|token|authorization)\\s*[:=]\\s*\\S+",
+                    r"\\1=[redacted]", str(exc))
+    detail = re.sub(r"[A-Za-z0-9_./+=:-]{20,}", "[redacted]", detail)
+    return f"{type(exc).__name__}: {' '.join(detail.split())[:160]}"
 
 
 def _paper_virtual_inventory_enabled() -> bool:
@@ -242,7 +253,7 @@ def main():
                 except Exception as account_exc:
                     account_ok = False
                     log.error("WALLEX BALANCE CHECK FAILED (read-only); paper execution disabled: %s",
-                              type(account_exc).__name__)
+                              _safe_account_error(account_exc))
                 try:
                     nobitex_wallets = NobitexAccount().balances()
                     log.info("NOBITEX READ-ONLY WALLETS loaded")
@@ -271,7 +282,7 @@ def main():
                         account_ok = False
                         log.error(
                             "OPEN-ORDER RECOVERY CHECK FAILED; paper execution disabled: %s",
-                            type(recovery_exc).__name__,
+                            _safe_account_error(recovery_exc),
                         )
                 if account_ok:
                     log.info("READ-ONLY BALANCES AND OPEN-ORDER CHECK loaded for both exchanges")
