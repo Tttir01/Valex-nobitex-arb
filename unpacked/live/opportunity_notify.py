@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import hashlib
 import logging
 import os
 import time
@@ -103,8 +104,13 @@ def _send_pending_outbox(path: Path, state: dict) -> tuple[bool, bool]:
             pending["next_part"] = index + 1
             _persist_state(path, state)
     except Exception as exc:
-        log.warning("Telegram multipart report paused at part %s/%s: %s",
-                    pending.get("next_part", next_part), len(chunks), str(exc)[:180])
+        log.warning(
+            "Telegram multipart report paused at part %s/%s (report_id=%s): %s; "
+            "next scan resumes from this unconfirmed part; duplicate delivery is "
+            "possible if Telegram accepted the request before the connection failed",
+            pending.get("next_part", next_part), len(chunks),
+            pending.get("report_id", "unknown"), str(exc)[:180],
+        )
         return True, False
 
     sent_at = pending.get("sent_at")
@@ -352,11 +358,15 @@ def notify_opportunities(opportunities: Iterable[ArbitrageOpportunity], usdt_tom
         lines.append("⚠️ سودهای این بخش صرفاً محاسبه اولیه‌اند و به‌دلیل رد کنترل ایمنی، قابل معامله یا سود قطعی محسوب نمی‌شوند.")
 
     message = "\n".join(lines)
-    parts = _split_telegram_message(message)
+    report_id = hashlib.sha256(message.encode("utf-8")).hexdigest()[:10]
+    parts = _split_telegram_message(message, limit=3650)
     if len(parts) > 1:
-        parts = [f"📄 بخش {index} از {len(parts)}\n" + part
-                 for index, part in enumerate(parts, 1)]
+        parts = [
+            f"📄 گزارش {report_id} | بخش {index} از {len(parts)}\n" + part
+            for index, part in enumerate(parts, 1)
+        ]
     state[_OUTBOX_KEY] = {
+        "report_id": report_id,
         "chunks": parts,
         "next_part": 0,
         "sent_at": now,
