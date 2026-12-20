@@ -180,6 +180,7 @@ class NobitexAccount:
         self.base = NOBITEX_BASE.rstrip("/")
         self.api_key = NOBITEX_API_KEY
         self.private_key = os.getenv("NOBITEX_API_PRIVATE_KEY", "")
+        self.last_balance_summary_error = None
 
     def _request(self, path: str, method: str = "GET",
                  params: dict | None = None, payload: dict | None = None) -> dict:
@@ -257,8 +258,14 @@ class NobitexAccount:
         # Official API documents GET /v2/wallets (not POST).
         try:
             summary = self._get("/v2/wallets")
+            self.last_balance_summary_error = None
         except AccountAPIError as exc:
-            raise AccountAPIError(f"/v2/wallets: {exc}") from exc
+            # The primary documented wallet-list endpoint already succeeded.
+            # Treat the secondary summary as an optional cross-check: if it is
+            # unavailable, retain the primary rows. Missing currencies remain
+            # absent and therefore cannot increase the balance-gated trade size.
+            self.last_balance_summary_error = type(exc).__name__
+            summary = {}
         rows = summary.get("wallets")
         summary_rows = []
         if isinstance(rows, dict):
