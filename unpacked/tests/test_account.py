@@ -51,7 +51,30 @@ class AccountReadOnlyTests(unittest.TestCase):
         result = _json_request("https://example.invalid/read-only", {}, method="GET")
         self.assertEqual(result, {"status": "ok"})
         self.assertEqual(urlopen_mock.call_count, 2)
-        sleep_mock.assert_called_once_with(0.4)
+        sleep_mock.assert_called_once_with(0.5)
+
+    @patch("live.account.time.sleep")
+    @patch("live.account.urlopen")
+    def test_read_only_get_uses_bounded_exponential_backoff(self, urlopen_mock, sleep_mock):
+        class Response:
+            def __enter__(self):
+                return self
+            def __exit__(self, *_args):
+                return False
+            def read(self):
+                return b'{"status":"ok"}'
+
+        urlopen_mock.side_effect = [
+            TimeoutError("temporary-1"),
+            TimeoutError("temporary-2"),
+            TimeoutError("temporary-3"),
+            Response(),
+        ]
+        result = _json_request("https://example.invalid/read-only", {}, method="GET")
+        self.assertEqual(result, {"status": "ok"})
+        self.assertEqual(urlopen_mock.call_count, 4)
+        self.assertEqual([call.args[0] for call in sleep_mock.call_args_list], [0.5, 1.0, 2.0])
+        self.assertTrue(all(call.kwargs["timeout"] >= 15 for call in urlopen_mock.call_args_list))
 
     @patch("live.account.time.sleep")
     @patch("live.account.urlopen", side_effect=TimeoutError("temporary"))
