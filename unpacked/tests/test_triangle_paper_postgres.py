@@ -129,6 +129,25 @@ class TrianglePostgresStoreTests(unittest.TestCase):
         self.assertFalse(any("insert into private.paper_triangle_legs" in q
                              for q, _ in self.db.statements))
 
+    def test_recent_trade_cooldown_blocks_before_any_leg_insert(self):
+        self.db.risk["last_trade_ts"] = datetime.now(timezone.utc)
+        result = self.call_store(cooldown_seconds=60)
+        self.assertFalse(result["executed"])
+        self.assertIn("TRIANGLE_PAPER_COOLDOWN", result["error"])
+        self.assertFalse(any("insert into private.paper_triangle_legs" in q
+                             for q, _ in self.db.statements))
+
+    def test_existing_triangle_without_same_day_risk_entry_is_quarantined(self):
+        self.db.existing = [
+            {"leg_index": 1, "status": "filled"},
+            {"leg_index": 2, "status": "filled"},
+            {"leg_index": 3, "status": "filled"},
+        ]
+        with self.assertRaisesRegex(RuntimeError, "PAPER_TRIANGLE_RISK_LEDGER_MISMATCH"):
+            self.call_store()
+        self.assertFalse(any("insert into private.paper_triangle_legs" in q
+                             for q, _ in self.db.statements))
+
     def test_requires_exactly_three_legs(self):
         with self.assertRaisesRegex(ValueError, "exactly three"):
             self.call_store(legs=sample_legs()[:2])
