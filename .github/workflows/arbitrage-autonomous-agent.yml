@@ -54,6 +54,33 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-triangle-paper-state-
 
+      - name: Initialize triangle PAPER state when cache is empty
+        run: |
+          python - <<'PY'
+          import json
+          from datetime import datetime, timezone
+          from pathlib import Path
+
+          data = Path("unpacked/data")
+          data.mkdir(parents=True, exist_ok=True)
+          initial = {
+              "triangle-paper-orders.json": {"mode": "paper", "orders": []},
+              "triangle-paper-risk.json": {
+                  "mode": "triangle-paper-risk",
+                  "day": datetime.now(timezone.utc).date().isoformat(),
+                  "daily_pnl_toman": 0.0,
+                  "trade_count": 0,
+                  "last_trade_ts": 0.0,
+                  "recorded_execution_ids": [],
+              },
+          }
+          for name, payload in initial.items():
+              path = data / name
+              if not path.exists():
+                  path.write_text(json.dumps(payload, sort_keys=True), encoding="utf-8")
+              path.with_name(path.name + ".lock").touch(exist_ok=True)
+          PY
+
       - name: Install dependencies
         working-directory: unpacked
         run: |
@@ -163,7 +190,7 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Save triangle PAPER state
-        if: always() && (hashFiles('unpacked/data/triangle-paper-orders.json') != '' || hashFiles('unpacked/data/triangle-paper-risk.json') != '')
+        if: always()
         uses: actions/cache/save@v4
         with:
           path: |
