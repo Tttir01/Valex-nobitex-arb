@@ -290,7 +290,8 @@ class WallexClient:
 
     def get_depth(self, symbol: str) -> dict:
         """GET /v1/depth?symbol=SYMBOL — official public endpoint, no auth."""
-        # Official Wallex public order book: GET /v1/depth?symbol=BTCUSDT
+        # Keep only a safe, bounded diagnostic snapshot; never retain request
+        # headers, credentials, or the raw exchange response.
         from urllib.parse import urlencode
         query = urlencode({"symbol": symbol})
         url = f"{self.base}{WALLEX_DEPTH_PATH}?{query}"
@@ -299,18 +300,59 @@ class WallexClient:
             "Cache-Control": "no-cache, max-age=0",
             "Pragma": "no-cache",
         })
-        with urlopen(req, timeout=HTTP_TIMEOUT) as resp:
-            import json
-            headers = getattr(resp, "headers", None)
-            if headers is None:
-                info = getattr(resp, "info", None)
-                headers = info() if callable(info) else {}
-            cache_status = str(headers.get("X-Cache-Status") or "").strip().upper()
-            if cache_status == "HIT":
-                raise RuntimeError(
-                    "Wallex single-orderbook response was served from cache; freshness cannot be verified"
+        started = time.monotonic()
+        self.last_single_depth_meta = {"symbol": str(symbol), "response_status": None,
+                                       "cache_status": None, "elapsed_seconds": None,
+                                       "error_type": None}
+        try:
+            with urlopen(req, timeout=HTTP_TIMEOUT) as resp:
+                import json
+                headers = getattr(resp, "headers", None)
+                if headers is None:
+                    info = getattr(resp, "info", None)
+                    headers = info() if callable(info) else {}
+                status = getattr(resp, "status", None)
+                if status is None:
+                    getcode = getattr(resp, "getcode", None)
+                    status = getcode() if callable(getcode) else None
+                cache_status = str(headers.get("X-Cache-Status") or "").strip().upper() or None
+                self.last_single_depth_meta.update({
+                    "response_status": status,
+                    "cache_status": cache_status,
+                })
+                raw = resp.read()
+                self.last_single_depth_meta["elapsed_seconds"] = round(
+                    max(0.0, time.monotonic() - started), 4
                 )
-            return json.loads(resp.read())
+                if cache_status == "HIT":
+                    raise RuntimeError(
+                        "Wallex single-orderbook response was served from cache; freshness cannot be verified"
+                    )
+                payload = json.loads(raw)
+                result = payload.get("result", payload.get("data", {})) if isinstance(payload, dict) else {}
+                book = result if isinstance(result, dict) else {}
+                bids = book.get("bid", book.get("bids", [])) or []
+                asks = book.get("ask", book.get("asks", [])) or []
+                self.last_single_depth_meta.update({
+                    "bid_count": len(bids) if isinstance(bids, (list, dict)) else 0,
+                    "ask_count": len(asks) if isinstance(asks, (list, dict)) else 0,
+                })
+                return payload
+        except HTTPError as exc:
+            headers = exc.headers or {}
+            self.last_single_depth_meta.update({
+                "response_status": exc.code,
+                "cache_status": str(headers.get("X-Cache-Status") or "").strip().upper() or None,
+                "elapsed_seconds": round(max(0.0, time.monotonic() - started), 4),
+                "error_type": "HTTPError",
+            })
+            raise
+        except Exception as exc:
+            self.last_single_depth_meta.update({
+                "elapsed_seconds": round(max(0.0, time.monotonic() - started), 4),
+                "error_type": type(exc).__name__,
+            })
+            raise
 
     def get_all_depths(self) -> dict[str, dict]:
         """Fetch Wallex bulk books and retain HTTP cache/freshness evidence.
