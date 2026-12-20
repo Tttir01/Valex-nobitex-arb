@@ -4,6 +4,7 @@ from unittest.mock import patch
 from live.single_exchange_scan import (
     _wallex_books_for_triangle_scan, _wallex_individual_fallback_books,
 )
+from live.cycle import _wallex_books_for_cross_exchange_scan
 
 
 class FakeWallex:
@@ -56,6 +57,23 @@ class WallexIndividualFallbackTests(unittest.TestCase):
         self.assertNotIn("BULK", books)
         self.assertEqual(client.depth_calls, ["BTCUSDT"])
         self.assertEqual(client.last_triangle_book_source, "individual_fallback")
+
+    def test_cross_exchange_uses_candidate_only_fallback_when_bulk_is_cached(self):
+        book = {
+            "bid": [{"price": "99", "quantity": "2"}],
+            "ask": [{"price": "101", "quantity": "3"}],
+        }
+        rows = {
+            "BTCUSDT": {"meta": {"response_status": 200, "cache_status": "MISS"},
+                        "payload": {"success": True, "result": book}},
+            "ETHUSDT": {"meta": {"response_status": 200, "cache_status": "MISS"},
+                        "payload": {"success": True, "result": book}},
+        }
+        client = FakeWallex(rows)
+        books, source = _wallex_books_for_cross_exchange_scan(client, ["BTCUSDT"])
+        self.assertEqual(books, {"BTCUSDT": book})
+        self.assertEqual(source, "individual_fallback_explicit_cache_miss")
+        self.assertEqual(client.depth_calls, ["BTCUSDT"])
 
     def test_eligible_bulk_snapshot_is_used_without_individual_requests(self):
         client = FakeWallex({
