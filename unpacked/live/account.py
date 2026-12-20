@@ -235,7 +235,10 @@ class NobitexAccount:
         collected: list[dict] = []
         for wallet_type in ("spot",):
             # Official docs: GET /users/wallets/list returns the complete wallet list.
-            data = self._get("/users/wallets/list")
+            try:
+                data = self._get("/users/wallets/list")
+            except AccountAPIError as exc:
+                raise AccountAPIError(f"/users/wallets/list: {exc}") from exc
             wallets = data.get("wallets")
             if not isinstance(wallets, list):
                 raise AccountAPIError(
@@ -250,7 +253,10 @@ class NobitexAccount:
         # Cross-check the read-only summary endpoint and merge missing currencies.
         # Nobitex documents /v2/wallets as an alternative wallet listing endpoint.
         # Official API documents GET /v2/wallets (not POST).
-        summary = self._get("/v2/wallets")
+        try:
+            summary = self._get("/v2/wallets")
+        except AccountAPIError as exc:
+            raise AccountAPIError(f"/v2/wallets: {exc}") from exc
         rows = summary.get("wallets")
         summary_rows = []
         if isinstance(rows, dict):
