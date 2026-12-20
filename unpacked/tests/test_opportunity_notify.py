@@ -270,7 +270,7 @@ class OpportunityNotifyTests(unittest.TestCase):
             self.assertRegex(outbox["report_id"], r"^[0-9a-f]{10}$")
             for index, chunk in enumerate(outbox["chunks"], start=1):
                 self.assertTrue(chunk.startswith(
-                    f"📄 گزارش {outbox['report_id']} | بخش {index} از {len(outbox['chunks'])}\\n"
+                    f"📄 گزارش {outbox['report_id']} | بخش {index} از {len(outbox['chunks'])}\n"
                 ))
                 self.assertLessEqual(len(chunk), 4000)
             first_confirmed_chunk = outbox["chunks"][0]
