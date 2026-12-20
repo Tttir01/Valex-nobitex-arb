@@ -53,7 +53,7 @@ def _json_request(url: str, headers: dict, method: str = "GET",
                 error_data = json.loads(raw_detail)
                 if isinstance(error_data, dict):
                     candidate = next(
-                        (error_data.get(key) for key in ("message", "code", "error")
+                        (error_data.get(key) for key in ("message", "code", "error", "detail")
                          if isinstance(error_data.get(key), (str, int))),
                         "",
                     )
@@ -114,7 +114,7 @@ def _nobitex_signature(private_key: str, message: bytes) -> str:
         raise AccountAPIError("Missing dependency: install cryptography")
     seed = _decode_private_key(private_key)
     signature = Ed25519PrivateKey.from_private_bytes(seed).sign(message)
-    return base64.urlsafe_b64encode(signature).decode("ascii").rstrip("=")
+    return base64.urlsafe_b64encode(signature).decode("ascii")
 
 
 class WallexAccount:
