@@ -13,7 +13,7 @@ from live.account import WallexAccount, NobitexAccount
 from live.balance_gate import free_balance
 from live.single_exchange import scan_exchange_triangles
 from live.cycle import (
-    _nobitex_rial_book_to_toman, _top_of_book, _wallex_stats_consistent,
+    _nobitex_rial_book_to_toman, _top_of_book, _book_diagnostic, _wallex_stats_consistent,
 )
 from live.triangle_paper import simulate_triangle_paper
 from live.telegram_notify import send_message
@@ -69,13 +69,13 @@ def _filter_wallex_market_stats(books, client, max_gap_pct=WALLEX_STATS_MAX_GAP_
                 log.warning(
                     "WALLEX TRIANGLE MARKET-STATS RAW | symbol=%s reason=divergence "
                     "stats_bid_raw=%s stats_ask_raw=%s stats_bid=%.16g stats_ask=%.16g "
-                    "book_bid=%.16g book_ask=%.16g",
+                    "book_bid=%.16g book_ask=%.16g book_levels=%s",
                     symbol,
                     _bounded_price_diagnostic(constraints.get("stats_bid_raw", "<unavailable>")),
                     _bounded_price_diagnostic(constraints.get("stats_ask_raw", "<unavailable>")),
                     float(constraints.get("stats_bid") or 0.0),
                     float(constraints.get("stats_ask") or 0.0),
-                    bid, ask,
+                    bid, ask, repr(_book_diagnostic(book, limit=3))[:512],
                 )
                 rejected.append((symbol, "market_stats_divergence_or_invalid_book"))
                 continue
