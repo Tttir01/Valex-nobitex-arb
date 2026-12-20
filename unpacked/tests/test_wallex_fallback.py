@@ -1,5 +1,4 @@
 import unittest
-
 from unittest.mock import patch
 
 from live.single_exchange_scan import (
@@ -11,14 +10,18 @@ class FakeWallex:
     def __init__(self, rows):
         self.rows = rows
         self.last_single_depth_meta = {}
-        self.last_depth_snapshot_meta = {\"response_status\": 200, \"cache_status\": \"HIT\"}
+        self.last_depth_snapshot_meta = {"response_status": 200, "cache_status": "HIT"}
         self.depth_calls = []
-        self.bulk_book = {\"bulk\": True}
+        self.bulk_book = {"bulk": True}
 
     def get_markets(self):
         return list(self.rows)
 
+    def get_all_depths(self):
+        return {"BULK": self.bulk_book}
+
     def get_depth(self, symbol):
+        self.depth_calls.append(symbol)
         row = self.rows[symbol]
         self.last_single_depth_meta = dict(row["meta"])
         if row.get("error"):
@@ -33,17 +36,15 @@ class FakeWallex:
 
 
 class WallexIndividualFallbackTests(unittest.TestCase):
-
     def test_bulk_cache_hit_is_discarded_and_individual_books_are_used(self):
         book = {
             "bid": [{"price": "99", "quantity": "2"}],
             "ask": [{"price": "101", "quantity": "3"}],
         }
-        rows = {
+        client = FakeWallex({
             "BTCUSDT": {"meta": {"response_status": 200, "cache_status": "MISS"},
                         "payload": {"success": True, "result": book}},
-        }
-        client = FakeWallex(rows)
+        })
         with patch("live.single_exchange_scan.wallex_bulk_snapshot_is_eligible",
                    return_value=(False, "cache_hit")):
             books = _wallex_books_for_triangle_scan(client)
