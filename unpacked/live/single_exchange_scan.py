@@ -106,13 +106,16 @@ def _nobitex_fallback_symbols(client) -> list[str]:
     return symbols
 
 
-def _wallex_individual_fallback_books(client, max_workers: int = 4, client_factory=None):
+def _wallex_individual_fallback_books(client, max_workers: int = 4, client_factory=None, symbols=None):
     """Fetch individually verified books with isolated clients and bounded concurrency.
 
     Each worker owns its WallexClient so last_single_depth_meta cannot race
     across symbols. Cache HIT, non-200, and malformed payloads remain rejected.
     """
-    raw_symbols = client.get_markets()
+    if symbols is None:
+        raw_symbols = client.get_markets()
+    else:
+        raw_symbols = symbols
     if not isinstance(raw_symbols, (list, tuple, set)):
         raise RuntimeError("Wallex fallback market catalogue is invalid")
     symbols = sorted({
