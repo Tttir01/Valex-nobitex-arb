@@ -105,6 +105,9 @@ class PostgresTrianglePaperStore:
                         or [int(row["leg_index"]) for row in existing] != [1, 2, 3]
                         or any(str(row["status"]).lower() != "filled" for row in existing)):
                     raise RuntimeError("PAPER_TRIANGLE_INCOMPLETE_QUARANTINED")
+                if (risk["day"] == today
+                        and execution_id not in list(risk["recorded_execution_ids"] or [])):
+                    raise RuntimeError("PAPER_TRIANGLE_RISK_LEDGER_MISMATCH")
                 daily = float(risk["daily_pnl_toman"]) if risk["day"] == today else 0.0
                 count = int(risk["trade_count"]) if risk["day"] == today else 0
                 db.execute(
