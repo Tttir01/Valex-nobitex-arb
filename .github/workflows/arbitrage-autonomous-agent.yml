@@ -7,6 +7,8 @@ on:
       - ".github/workflows/arbitrage-autonomous-agent.yml"
       - "unpacked/live/single_exchange.py"
       - "unpacked/live/triangle_paper.py"
+      - "unpacked/live/triangle_paper_store_postgres.py"
+      - "unpacked/sql/**"
       - "unpacked/live/single_exchange_scan.py"
       - "unpacked/live/cycle.py"
       - "unpacked/live/run_live.py"
