@@ -31,12 +31,12 @@ class ScannerTests(unittest.TestCase):
             accepted, rejected = _filter_wallex_market_stats(books, FakeWallex())
         self.assertEqual(accepted, {})
         self.assertEqual(len(rejected), 1)
-        message = "\\n".join(captured.output)
+        message = "\n".join(captured.output)
         self.assertIn("stats_bid_raw", message)
         self.assertIn("not-a-number", message)
         self.assertIn("book_bid=99", message)
         self.assertIn("book_ask=100", message)
-        self.assertNotIn("\\nnot-a-number", message)
+        self.assertNotIn("\nnot-a-number", message)
 
     def test_wallex_bulk_snapshot_requires_cache_miss_and_bounded_http_age(self):
         good = {
