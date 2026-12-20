@@ -5,12 +5,39 @@ import time
 from pathlib import Path
 from unittest.mock import patch
 from live import opportunity_notify
+from live.single_exchange_scan import _filter_wallex_market_stats
 from live.exchanges import BitpinPublicClient, WallexClient, NobitexClient, wallex_bulk_snapshot_is_eligible
 from live.cycle import (_top_of_book,_valid_orderbook,_orderbook_rejection_reason,_net_pct,_net_profit_quote,ArbitrageOpportunity,execute_opportunity,execute_fiat_paper_opportunity,
                         _level_price_qty,_buy_for_quote,_sell_base,
                         _nobitex_rial_book_to_toman,_book_levels,_wallex_book_with_single_fallback,_timestamp_epoch,_timestamp_age_seconds,_book_diagnostic,_wallex_stats_consistent,scan_opportunities,_wallex_trade_age_is_fresh,WALLEX_MAX_TRADE_AGE_SECONDS)
 
 class ScannerTests(unittest.TestCase):
+    def test_wallex_market_stats_rejection_logs_bounded_raw_reference_and_book_prices(self):
+        class FakeWallex:
+            def get_market_constraints(self, symbol):
+                return {
+                    "stats_bid": None,
+                    "stats_ask": 101.0,
+                    "stats_bid_raw": "'not-a-number'",
+                    "stats_ask_raw": "'101.0'",
+                    "stats_invalid": True,
+                    "stats_invalid_fields": ("bidPrice",),
+                }
+        books = {"TESTUSDT": {
+            "bid": [{"price": "99", "quantity": "2"}],
+            "ask": [{"price": "100", "quantity": "3"}],
+        }}
+        with self.assertLogs("live.single_exchange_scan", level="WARNING") as captured:
+            accepted, rejected = _filter_wallex_market_stats(books, FakeWallex())
+        self.assertEqual(accepted, {})
+        self.assertEqual(len(rejected), 1)
+        message = "\\n".join(captured.output)
+        self.assertIn("stats_bid_raw", message)
+        self.assertIn("not-a-number", message)
+        self.assertIn("book_bid=99", message)
+        self.assertIn("book_ask=100", message)
+        self.assertNotIn("\\nnot-a-number", message)
+
     def test_wallex_bulk_snapshot_requires_cache_miss_and_bounded_http_age(self):
         good = {
             "response_status": 200,
