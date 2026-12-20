@@ -108,6 +108,7 @@ class TrianglePostgresStoreTests(unittest.TestCase):
             {"leg_index": 2, "status": "filled"},
             {"leg_index": 3, "status": "filled"},
         ]
+        self.db.risk["recorded_execution_ids"] = ["triangle-fixture-1"]
         result = self.call_store()
         self.assertTrue(result["executed"])
         self.assertTrue(result["duplicate"])
