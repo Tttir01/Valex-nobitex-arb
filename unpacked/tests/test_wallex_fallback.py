@@ -1,12 +1,19 @@
 import unittest
 
-from unittest.mock import patch\n\nfrom live.single_exchange_scan import (\n    _wallex_books_for_triangle_scan, _wallex_individual_fallback_books,\n)
+from unittest.mock import patch
+
+from live.single_exchange_scan import (
+    _wallex_books_for_triangle_scan, _wallex_individual_fallback_books,
+)
 
 
 class FakeWallex:
     def __init__(self, rows):
         self.rows = rows
-        self.last_single_depth_meta = {}\n        self.last_depth_snapshot_meta = {\"response_status\": 200, \"cache_status\": \"HIT\"}\n        self.depth_calls = []\n        self.bulk_book = {\"bulk\": True}
+        self.last_single_depth_meta = {}
+        self.last_depth_snapshot_meta = {\"response_status\": 200, \"cache_status\": \"HIT\"}
+        self.depth_calls = []
+        self.bulk_book = {\"bulk\": True}
 
     def get_markets(self):
         return list(self.rows)
