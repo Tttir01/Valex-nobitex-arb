@@ -37,8 +37,8 @@ def _safe_account_error(exc: Exception) -> str:
     if not isinstance(exc, AccountAPIError):
         return type(exc).__name__
     import re
-    detail = re.sub(r"(?i)(api[-_ ]?key|signature|token|authorization)\\s*[:=]\\s*\\S+",
-                    r"\\1=[redacted]", str(exc))
+    detail = re.sub(r"(?i)(api[-_ ]?key|signature|token|authorization)\s*[:=]\s*\S+",
+                    r"\1=[redacted]", str(exc))
     detail = re.sub(r"[A-Za-z0-9_./+=:-]{20,}", "[redacted]", detail)
     return f"{type(exc).__name__}: {' '.join(detail.split())[:160]}"
 
