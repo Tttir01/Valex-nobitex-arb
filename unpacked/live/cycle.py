@@ -198,14 +198,21 @@ def _wallex_book_with_single_fallback(wallex:Any,symbol:str,bulk_book:dict,
             log.info("WALLEX SINGLE-BOOK RECOVERY %s reason=%s | bid=%.10g ask=%.10g",
                      symbol,reason,fresh_bid,fresh_ask)
             return refreshed,True
+        meta = getattr(wallex, "last_single_depth_meta", {}) or {}
         log.warning(
-            "WALLEX SINGLE-BOOK RECOVERY INVALID %s reason=%s | bid=%s ask=%s valid=%s | bulk=%s | single=%s",
+            "WALLEX SINGLE-BOOK RECOVERY INVALID %s reason=%s | bid=%s ask=%s valid=%s | http=%s cache=%s elapsed=%s bid_count=%s ask_count=%s | bulk=%s | single=%s",
             symbol,reason,fresh_bid,fresh_ask,_valid_orderbook(fresh_bid,fresh_ask),
+            meta.get("response_status"),meta.get("cache_status"),meta.get("elapsed_seconds"),
+            meta.get("bid_count"),meta.get("ask_count"),
             _book_diagnostic(bulk_book),_book_diagnostic(refreshed),
         )
     except Exception as exc:
-        log.warning("WALLEX SINGLE-BOOK RECOVERY FAILED %s reason=%s: %s: %s",
-                    symbol,reason,type(exc).__name__,str(exc)[:180])
+        meta = getattr(wallex, "last_single_depth_meta", {}) or {}
+        log.warning(
+            "WALLEX SINGLE-BOOK RECOVERY FAILED %s reason=%s error=%s | http=%s cache=%s elapsed=%s",
+            symbol,reason,type(exc).__name__,meta.get("response_status"),
+            meta.get("cache_status"),meta.get("elapsed_seconds"),
+        )
     # A failed refresh must not leave a known-suspicious bulk snapshot
     # available to downstream code. Return an empty book so every caller's
     # normal validity gate rejects this market (fail closed).
