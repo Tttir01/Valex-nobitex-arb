@@ -165,13 +165,19 @@ def _wallex_individual_fallback_books(client, max_workers: int = 4, client_facto
                     reason = type(error).__name__
                 reasons[reason] = reasons.get(reason, 0) + 1
                 continue
-            if status != 200 or cache_status == "HIT":
+            # An absent cache header is not proof of freshness. Accept only
+            # an explicit MISS; reject HIT, UNKNOWN, and every other status.
+            if status != 200 or cache_status != "MISS":
                 rejected += 1
                 if cache_status == "HIT":
                     cache_hits += 1
+                    reason = "cache_hit"
                 elif status != 200:
                     http_errors += 1
-                reason = f"http_{status}_cache_{cache_status or 'UNKNOWN'}"
+                    reason = f"http_{status}"
+                else:
+                    other_errors += 1
+                    reason = f"cache_status_{cache_status or 'UNKNOWN'}"
                 reasons[reason] = reasons.get(reason, 0) + 1
                 continue
             if not isinstance(payload, dict) or payload.get("success") is not True:
