@@ -331,8 +331,12 @@ class OpportunityNotifyTests(unittest.TestCase):
         ]
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "telegram-state.json"
-            with patch.dict(os.environ, {"TELEGRAM_REJECTED_DIAGNOSTIC_LIMIT": "30"}), \
-                 patch("live.opportunity_notify.send_message") as send:
+            with patch.dict("os.environ", {
+                "TELEGRAM_REJECTED_DIAGNOSTIC_LIMIT": "30",
+                "TELEGRAM_BOT_TOKEN": "test-token",
+                "TELEGRAM_CHAT_ID": "test-chat",
+                "TELEGRAM_ALERT_STATE": str(path),
+            }), patch("live.opportunity_notify.send_message") as send:
                 notify_opportunities([], rejected_diagnostics=diagnostics)
             sent = "\\n".join(call.args[0] for call in send.call_args_list)
             self.assertIn("REJECT0TMN", sent)
