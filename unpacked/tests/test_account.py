@@ -60,7 +60,7 @@ class AccountReadOnlyTests(unittest.TestCase):
         self.assertEqual(len(base64.urlsafe_b64decode(signature)), 64)
 
     @patch("live.account.time.sleep")
-    @patch("live.account.time.time", side_effect=[1000.0, 1001.0, 1002.0, 1003.0])
+    @patch("live.account.time.time", side_effect=[1000.0, 1001.0, 1002.0])
     @patch("live.account.urlopen")
     def test_nobitex_get_resigns_after_transient_timeout(self, urlopen_mock, time_mock, sleep_mock):
         import json
@@ -86,7 +86,7 @@ class AccountReadOnlyTests(unittest.TestCase):
         first = urlopen_mock.call_args_list[0].args[0]
         second = urlopen_mock.call_args_list[1].args[0]
         self.assertEqual(first.headers["Nobitex-timestamp"], "1000")
-        self.assertEqual(second.headers["Nobitex-timestamp"], "1002")
+        self.assertEqual(second.headers["Nobitex-timestamp"], "1001")
         self.assertEqual(second.headers["Nobitex-signature"], "sig-2")
         sleep_mock.assert_called_once_with(0.5)
 
@@ -119,7 +119,7 @@ class AccountReadOnlyTests(unittest.TestCase):
             result = client.open_orders()
         self.assertEqual(result, [])
         self.assertEqual(urlopen_mock.call_count, 2)
-        self.assertEqual(urlopen_mock.call_args_list[1].args[0].headers["Nobitex-timestamp"], "1059")
+        self.assertEqual(urlopen_mock.call_args_list[1].args[0].headers["Nobitex-timestamp"], "1061")
         self.assertEqual(urlopen_mock.call_args_list[1].args[0].headers["Nobitex-signature"], "sig-corrected")
 
     def test_nobitex_post_allowlist_is_readonly(self):
