@@ -316,6 +316,31 @@ class OpportunityNotifyTests(unittest.TestCase):
             self.assertNotIn("__telegram_outbox_v1__", final_state)
             self.assertEqual(first_send.call_count, 2)
 
+    def test_large_rejected_diagnostics_are_capped_but_qualified_opportunities_remain_complete(self):
+        diagnostics = [
+            {
+                "symbol": f"REJECT{i}TMN",
+                "reason": "wide spread",
+                "estimated_net_pct": 1.0 - i / 1000,
+                "estimated_net_quote": 1000 - i,
+                "quote_currency": "TOMAN",
+                "buy_exchange": "wallex",
+                "sell_exchange": "nobitex",
+            }
+            for i in range(75)
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "telegram-state.json"
+            with patch.dict(os.environ, {"TELEGRAM_REJECTED_DIAGNOSTIC_LIMIT": "30"}), \
+                 patch("live.opportunity_notify.send_message") as send:
+                notify_opportunities([], rejected_diagnostics=diagnostics)
+            sent = "\\n".join(call.args[0] for call in send.call_args_list)
+            self.assertIn("REJECT0TMN", sent)
+            self.assertIn("REJECT29TMN", sent)
+            self.assertNotIn("REJECT30TMN", sent)
+            self.assertIn("جزئیات 45 مورد ردشده دیگر", sent)
+            self.assertLessEqual(len(send.call_args_list), 3)
+
     def test_multipart_failure_at_late_part_resumes_from_checkpoint(self):
         chunks = [f"📄 گزارش late | بخش {i} از 29" for i in range(1, 30)]
         with tempfile.TemporaryDirectory() as tmp:
