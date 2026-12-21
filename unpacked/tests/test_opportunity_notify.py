@@ -316,5 +316,44 @@ class OpportunityNotifyTests(unittest.TestCase):
             self.assertNotIn("__telegram_outbox_v1__", final_state)
             self.assertEqual(first_send.call_count, 2)
 
+    def test_multipart_failure_at_late_part_resumes_from_checkpoint(self):
+        chunks = [f"📄 گزارش late | بخش {i} از 29" for i in range(1, 30)]
+        with tempfile.TemporaryDirectory() as tmp:
+            state_path = Path(tmp) / "history.json"
+            state_path.write_text(json.dumps({
+                "__telegram_outbox_v1__": {
+                    "alert_keys": [],
+                    "chunks": chunks,
+                    "next_part": 0,
+                    "report_id": "late",
+                    "sent_at": 1234,
+                }
+            }, ensure_ascii=False), encoding="utf-8")
+            env = {
+                "TELEGRAM_BOT_TOKEN": "test-token",
+                "TELEGRAM_CHAT_ID": "test-chat",
+                "TELEGRAM_ALERT_STATE": str(state_path),
+            }
+            with patch.dict("os.environ", env), patch(
+                "live.opportunity_notify.send_message",
+                side_effect=[None] * 25 + [RuntimeError("simulated connection reset")],
+            ) as first_send, patch("live.opportunity_notify.time.sleep"):
+                self.assertEqual(notify_opportunities([]), 0)
+
+            self.assertEqual(first_send.call_count, 26)
+            saved = json.loads(state_path.read_text(encoding="utf-8"))
+            self.assertEqual(saved["__telegram_outbox_v1__"]["next_part"], 25)
+
+            with patch.dict("os.environ", env), patch(
+                "live.opportunity_notify.send_message"
+            ) as resumed_send, patch("live.opportunity_notify.time.sleep"):
+                self.assertEqual(notify_opportunities([]), 0)
+
+            resumed_messages = [call.args[0] for call in resumed_send.call_args_list]
+            self.assertEqual(resumed_messages[:4], chunks[25:])
+            self.assertIn("گزارش خودکار اسکن آربیتراژ", resumed_messages[4])
+            final_state = json.loads(state_path.read_text(encoding="utf-8"))
+            self.assertNotIn("__telegram_outbox_v1__", final_state)
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
