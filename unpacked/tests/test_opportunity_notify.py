@@ -233,9 +233,12 @@ class OpportunityNotifyTests(unittest.TestCase):
                 notify_opportunities([], rejected_diagnostics=diagnostics)
         self.assertGreater(send.call_count, 1)
         combined = "\\n".join(call.args[0] for call in send.call_args_list)
-        for i in range(35):
+        for i in range(30):
             self.assertIn(f"STALE{i:03d}USDT", combined)
+        for i in range(30, 35):
+            self.assertNotIn(f"STALE{i:03d}USDT", combined)
         self.assertIn("عمر آخرین معامله:", combined)
+        self.assertIn("جزئیات 5 مورد ردشده دیگر", combined)
         self.assertNotIn("مورد ردشده دیگر ثبت شد", combined)
 
 
