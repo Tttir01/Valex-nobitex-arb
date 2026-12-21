@@ -2,7 +2,7 @@ name: Python validation
 
 on:
   push:
-    branches: [main]
+    branches: [main, fix/main-account-readonly-retries]
     paths:
       - "unpacked/**"
       - "deploy/github-telegram-poller/**"
