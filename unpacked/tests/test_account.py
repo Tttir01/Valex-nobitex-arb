@@ -41,6 +41,7 @@ class AccountReadOnlyTests(unittest.TestCase):
         self.assertEqual(client.last_balance_summary_error, "AccountAPIError")
         self.assertEqual(get_mock.call_args_list[0].args[0], "/users/wallets/list")
         self.assertEqual(get_mock.call_args_list[1].args[0], "/v2/wallets")
+        self.assertEqual(get_mock.call_args_list[1].kwargs, {"get_attempts": 1, "get_timeout": 5.0})
 
     @patch.object(NobitexAccount, "_get")
     def test_wallet_list_still_fails_closed_when_primary_endpoint_fails(self, get_mock):
@@ -106,6 +107,18 @@ class AccountReadOnlyTests(unittest.TestCase):
         self.assertEqual(urlopen_mock.call_count, 4)
         self.assertEqual([call.args[0] for call in sleep_mock.call_args_list], [0.5, 1.0, 2.0])
         self.assertTrue(all(call.kwargs["timeout"] >= 15 for call in urlopen_mock.call_args_list))
+
+    @patch("live.account.time.sleep")
+    @patch("live.account.urlopen", side_effect=TimeoutError("temporary"))
+    def test_optional_get_can_use_single_short_attempt(self, urlopen_mock, sleep_mock):
+        with self.assertRaisesRegex(AccountAPIError, "TimeoutError"):
+            _json_request(
+                "https://example.invalid/optional-summary", {}, method="GET",
+                get_attempts=1, get_timeout=5.0,
+            )
+        self.assertEqual(urlopen_mock.call_count, 1)
+        self.assertEqual(urlopen_mock.call_args.kwargs["timeout"], 5.0)
+        sleep_mock.assert_not_called()
 
     @patch("live.account.time.sleep")
     @patch("live.account.urlopen", side_effect=TimeoutError("temporary"))
