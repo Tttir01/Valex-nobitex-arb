@@ -70,7 +70,11 @@ def _json_request(url: str, headers: dict, method: str = "GET",
             safe_detail = re.sub(r"[A-Za-z0-9_./+=:-]{25,}", "[redacted]", safe_detail)
             safe_detail = " ".join(safe_detail.split())[:160]
             suffix = f" ({safe_detail})" if safe_detail else ""
-            raise AccountAPIError(f"HTTP {exc.code}{suffix}") from exc
+            error = AccountAPIError(f"HTTP {exc.code}{suffix}")
+            # Preserve only the standard HTTP Date header for safe clock-skew
+            # correction; never retain or log authentication headers or bodies.
+            error.server_date = exc.headers.get("Date") if exc.headers else None
+            raise error from exc
         except (URLError, TimeoutError, json.JSONDecodeError) as exc:
             if is_read_only_get and attempt + 1 < attempts:
                 time.sleep(0.5 * (2 ** attempt))
@@ -201,23 +205,63 @@ class NobitexAccount:
             json.dumps(payload, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
             if payload is not None else b""
         )
-        timestamp = str(int(time.time()))
-        signed_message = (timestamp + method.upper() + request_path).encode("utf-8") + raw_body
-        signature = _nobitex_signature(self.private_key, signed_message)
-        headers = {
-            "Accept": "application/json",
-            "Content-Type": "application/json",
-            "User-Agent": "TraderBot/ValexNobitexArb-1.0",
-            "Nobitex-Key": self.api_key,
-            "Nobitex-Signature": signature,
-            "Nobitex-Timestamp": timestamp,
-        }
-        result = _json_request(
-            self.base + request_path, headers, method,
-            raw_data=raw_body if payload is not None else None,
-            get_attempts=get_attempts, get_timeout=get_timeout,
-        )
-        return _require_nobitex_ok(result)
+        is_read_only_get = method.upper() == "GET"
+        attempts = (
+            max(1, int(get_attempts)) if get_attempts is not None else 4
+        ) if is_read_only_get else 1
+        request_timeout = (
+            float(get_timeout) if get_timeout is not None
+            else max(float(HTTP_TIMEOUT), 15.0)
+        ) if is_read_only_get else HTTP_TIMEOUT
+        clock_offset = 0.0
+        clock_resynced = False
+
+        for attempt in range(attempts):
+            # Re-sign every GET attempt. Reusing a timestamp after a slow
+            # network retry can exceed Nobitex's 30-second freshness window.
+            timestamp = str(int(time.time() + clock_offset))
+            signed_message = (timestamp + method.upper() + request_path).encode("utf-8") + raw_body
+            signature = _nobitex_signature(self.private_key, signed_message)
+            headers = {
+                "Accept": "application/json",
+                "Content-Type": "application/json",
+                "User-Agent": "TraderBot/ValexNobitexArb-1.0",
+                "Nobitex-Key": self.api_key,
+                "Nobitex-Signature": signature,
+                "Nobitex-Timestamp": timestamp,
+            }
+            try:
+                result = _json_request(
+                    self.base + request_path, headers, method,
+                    raw_data=raw_body if payload is not None else None,
+                    # Retry outside this function so every signed GET gets a
+                    # fresh timestamp and signature.
+                    get_attempts=1 if is_read_only_get else None,
+                    get_timeout=request_timeout if is_read_only_get else None,
+                )
+                return _require_nobitex_ok(result)
+            except AccountAPIError as exc:
+                message = str(exc).lower()
+                server_date = getattr(exc, "server_date", None)
+                if (
+                    is_read_only_get and not clock_resynced
+                    and "timestamp" in message and server_date
+                ):
+                    try:
+                        from email.utils import parsedate_to_datetime
+                        server_epoch = parsedate_to_datetime(server_date).timestamp()
+                        clock_offset = server_epoch - time.time()
+                        clock_resynced = True
+                        if attempt + 1 < attempts:
+                            continue
+                    except (TypeError, ValueError, OverflowError):
+                        pass
+                transient = "account api request failed:" in message
+                if is_read_only_get and transient and attempt + 1 < attempts:
+                    time.sleep(0.5 * (2 ** attempt))
+                    continue
+                raise
+        raise AccountAPIError("Nobitex request attempts exhausted")
 
     def _get(self, path: str, params: dict | None = None, *,
              get_attempts: int | None = None,
