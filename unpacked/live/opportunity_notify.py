@@ -138,10 +138,13 @@ def notify_opportunities(opportunities: Iterable[ArbitrageOpportunity], usdt_tom
     path = _state_path()
     state = _load_state(path)
     had_pending, pending_ok = _send_pending_outbox(path, state)
-    if had_pending:
-        # Finish the previous report before creating a new one. This prevents
-        # a fresh scan from overwriting an interrupted multipart delivery.
+    if had_pending and not pending_ok:
+        # Never overwrite an interrupted report that could not be fully resumed.
         return 0
+    if had_pending:
+        # The previous multipart report is now fully delivered. Continue and
+        # publish this scan too; returning here silently dropped one scan report.
+        log.info("Telegram previous multipart report resumed successfully; continuing with current scan")
 
     items = list(opportunities)
     rejected = list(rejected_diagnostics)
