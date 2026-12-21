@@ -59,6 +59,69 @@ class AccountReadOnlyTests(unittest.TestCase):
         self.assertTrue(signature.endswith("="))
         self.assertEqual(len(base64.urlsafe_b64decode(signature)), 64)
 
+    @patch("live.account.time.sleep")
+    @patch("live.account.time.time", side_effect=[1000.0, 1001.0, 1002.0, 1003.0])
+    @patch("live.account.urlopen")
+    def test_nobitex_get_resigns_after_transient_timeout(self, urlopen_mock, time_mock, sleep_mock):
+        import json
+        from urllib.error import URLError
+
+        class Response:
+            headers = {}
+            def __enter__(self):
+                return self
+            def __exit__(self, *_args):
+                return False
+            def read(self):
+                return b'{"status":"ok","orders":[]}'
+
+        urlopen_mock.side_effect = [URLError("temporary"), Response()]
+        client = NobitexAccount()
+        client.api_key = "test-public-key"
+        client.private_key = "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE="
+        with patch("live.account._nobitex_signature", side_effect=["sig-1", "sig-2"]):
+            result = client.open_orders()
+        self.assertEqual(result, [])
+        self.assertEqual(urlopen_mock.call_count, 2)
+        first = urlopen_mock.call_args_list[0].args[0]
+        second = urlopen_mock.call_args_list[1].args[0]
+        self.assertEqual(first.headers["Nobitex-timestamp"], "1000")
+        self.assertEqual(second.headers["Nobitex-timestamp"], "1002")
+        self.assertEqual(second.headers["Nobitex-signature"], "sig-2")
+        sleep_mock.assert_called_once_with(0.5)
+
+    @patch("live.account.time.time", side_effect=[1000.0, 1001.0, 1002.0])
+    @patch("live.account.urlopen")
+    def test_nobitex_get_resyncs_clock_from_server_date_on_timestamp_401(self, urlopen_mock, time_mock):
+        from email.message import Message
+        from urllib.error import HTTPError
+        from datetime import datetime, timezone
+        import email.utils
+
+        class Response:
+            headers = {}
+            def __enter__(self):
+                return self
+            def __exit__(self, *_args):
+                return False
+            def read(self):
+                return b'{"status":"ok","orders":[]}'
+
+        headers = Message()
+        headers["Date"] = email.utils.format_datetime(datetime.fromtimestamp(1060, timezone.utc), usegmt=True)
+        error = HTTPError("https://api.nobitex.ir/users/wallets/list", 401, "Unauthorized", headers, None)
+        error.fp = type("Body", (), {"read": lambda self: b'{"message":"timestamp value difference from now is more than 30 seconds"}'})()
+        urlopen_mock.side_effect = [error, Response()]
+        client = NobitexAccount()
+        client.api_key = "test-public-key"
+        client.private_key = "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE="
+        with patch("live.account._nobitex_signature", side_effect=["sig-old", "sig-corrected"]):
+            result = client.open_orders()
+        self.assertEqual(result, [])
+        self.assertEqual(urlopen_mock.call_count, 2)
+        self.assertEqual(urlopen_mock.call_args_list[1].args[0].headers["Nobitex-timestamp"], "1059")
+        self.assertEqual(urlopen_mock.call_args_list[1].args[0].headers["Nobitex-signature"], "sig-corrected")
+
     def test_nobitex_post_allowlist_is_readonly(self):
         client = NobitexAccount()
         with self.assertRaises(AccountAPIError):
