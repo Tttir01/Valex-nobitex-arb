@@ -109,8 +109,8 @@ class AccountReadOnlyTests(unittest.TestCase):
 
         headers = Message()
         headers["Date"] = email.utils.format_datetime(datetime.fromtimestamp(1060, timezone.utc), usegmt=True)
-        error = HTTPError("https://api.nobitex.ir/users/wallets/list", 401, "Unauthorized", headers, None)
-        error.fp = type("Body", (), {"read": lambda self: b'{"message":"timestamp value difference from now is more than 30 seconds"}'})()
+        error = HTTPError("https://api.nobitex.ir/market/orders/list", 401, "Unauthorized", headers, None)
+        error.read = lambda: b'{"message":"timestamp value difference from now is more than 30 seconds"}'
         urlopen_mock.side_effect = [error, Response()]
         client = NobitexAccount()
         client.api_key = "test-public-key"
