@@ -68,6 +68,14 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-telegram-outbox-
 
+      - name: Restore single-exchange Telegram heartbeat throttle
+        uses: actions/cache/restore@v4
+        with:
+          path: unpacked/data/single-exchange-heartbeat.json
+          key: ${{ runner.os }}-single-exchange-heartbeat-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            ${{ runner.os }}-single-exchange-heartbeat-
+
       - name: Initialize Telegram outbox when cache is empty
         run: |
           mkdir -p unpacked/data
@@ -161,6 +169,13 @@ jobs:
           path: unpacked/data/telegram-alert-history.json
           key: ${{ runner.os }}-telegram-outbox-${{ github.run_id }}-${{ github.run_attempt }}
 
+      - name: Save single-exchange Telegram heartbeat throttle
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: unpacked/data/single-exchange-heartbeat.json
+          key: ${{ runner.os }}-single-exchange-heartbeat-${{ github.run_id }}-${{ github.run_attempt }}
+
       - name: Audit durable paper journal (read-only)
         working-directory: unpacked
         env:
@@ -200,6 +215,8 @@ jobs:
           TRIANGLE_PAPER_DB_REQUIRED: "true"
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          SINGLE_EXCHANGE_HEARTBEAT_STATE: data/single-exchange-heartbeat.json
+          SINGLE_EXCHANGE_HEARTBEAT_SECONDS: "3600"
           FEE_BUY: "0.0025"
           FEE_SELL: "0.0025"
           MIN_PROFIT_PCT: "2.25"
@@ -249,6 +266,7 @@ jobs:
             single-exchange-scan.log
             unpacked/data/risk-state.json
             unpacked/data/telegram-alert-history.json
+            unpacked/data/single-exchange-heartbeat.json
             unpacked/data/triangle-paper-orders.json
             unpacked/data/triangle-paper-risk.json
           if-no-files-found: ignore
