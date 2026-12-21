@@ -29,7 +29,9 @@ class AccountAPIError(RuntimeError):
 
 
 def _json_request(url: str, headers: dict, method: str = "GET",
-                  payload: dict | None = None, raw_data: bytes | None = None) -> dict:
+                  payload: dict | None = None, raw_data: bytes | None = None,
+                  get_attempts: int | None = None,
+                  get_timeout: float | None = None) -> dict:
     if raw_data is not None and payload is not None:
         raise ValueError("Pass payload or raw_data, not both")
     data = raw_data if raw_data is not None else (
@@ -37,32 +39,47 @@ def _json_request(url: str, headers: dict, method: str = "GET",
         if payload is not None else None
     )
     req = Request(url, data=data, headers=headers, method=method)
-    try:
-        with urlopen(req, timeout=HTTP_TIMEOUT) as response:
-            result = json.loads(response.read().decode("utf-8"))
-    except HTTPError as exc:
-        # Keep diagnostics useful without logging response bodies or credentials.
-        raw_detail = exc.read().decode("utf-8", "replace")
-        safe_detail = ""
+    is_read_only_get = method.upper() == "GET"
+    attempts = (max(1, int(get_attempts)) if get_attempts is not None else 4) if is_read_only_get else 1
+    request_timeout = (
+        float(get_timeout) if get_timeout is not None
+        else max(float(HTTP_TIMEOUT), 15.0)
+    ) if is_read_only_get else HTTP_TIMEOUT
+    for attempt in range(attempts):
         try:
-            error_data = json.loads(raw_detail)
-            if isinstance(error_data, dict):
-                candidate = next(
-                    (error_data.get(key) for key in ("message", "code", "error")
-                     if isinstance(error_data.get(key), (str, int))),
-                    "",
-                )
-                safe_detail = str(candidate)
-        except (json.JSONDecodeError, TypeError):
-            pass
-        # Do not emit long opaque values that could be tokens or signatures.
-        import re
-        safe_detail = re.sub(r"[A-Za-z0-9_./+=:-]{25,}", "[redacted]", safe_detail)
-        safe_detail = " ".join(safe_detail.split())[:160]
-        suffix = f" ({safe_detail})" if safe_detail else ""
-        raise AccountAPIError(f"HTTP {exc.code}{suffix}") from exc
-    except (URLError, TimeoutError, json.JSONDecodeError) as exc:
-        raise AccountAPIError(f"Account API request failed: {type(exc).__name__}") from exc
+            with urlopen(req, timeout=request_timeout) as response:
+                result = json.loads(response.read().decode("utf-8"))
+            break
+        except HTTPError as exc:
+            # Keep diagnostics useful without logging response bodies or credentials.
+            raw_detail = exc.read().decode("utf-8", "replace")
+            safe_detail = ""
+            try:
+                error_data = json.loads(raw_detail)
+                if isinstance(error_data, dict):
+                    candidate = next(
+                        (error_data.get(key) for key in ("message", "code", "error", "detail")
+                         if isinstance(error_data.get(key), (str, int))),
+                        "",
+                    )
+                    safe_detail = str(candidate)
+            except (json.JSONDecodeError, TypeError):
+                pass
+            # Do not emit long opaque values that could be tokens or signatures.
+            import re
+            safe_detail = re.sub(r"[A-Za-z0-9_./+=:-]{25,}", "[redacted]", safe_detail)
+            safe_detail = " ".join(safe_detail.split())[:160]
+            suffix = f" ({safe_detail})" if safe_detail else ""
+            error = AccountAPIError(f"HTTP {exc.code}{suffix}")
+            # Preserve only the standard HTTP Date header for safe clock-skew
+            # correction; never retain or log authentication headers or bodies.
+            error.server_date = exc.headers.get("Date") if exc.headers else None
+            raise error from exc
+        except (URLError, TimeoutError, json.JSONDecodeError) as exc:
+            if is_read_only_get and attempt + 1 < attempts:
+                time.sleep(0.5 * (2 ** attempt))
+                continue
+            raise AccountAPIError(f"Account API request failed: {type(exc).__name__}") from exc
     if not isinstance(result, dict):
         raise AccountAPIError("Unexpected API response shape")
     return result
@@ -106,7 +123,7 @@ def _nobitex_signature(private_key: str, message: bytes) -> str:
         raise AccountAPIError("Missing dependency: install cryptography")
     seed = _decode_private_key(private_key)
     signature = Ed25519PrivateKey.from_private_bytes(seed).sign(message)
-    return base64.urlsafe_b64encode(signature).decode("ascii").rstrip("=")
+    return base64.urlsafe_b64encode(signature).decode("ascii")
 
 
 class WallexAccount:
@@ -172,9 +189,12 @@ class NobitexAccount:
         self.base = NOBITEX_BASE.rstrip("/")
         self.api_key = NOBITEX_API_KEY
         self.private_key = os.getenv("NOBITEX_API_PRIVATE_KEY", "")
+        self.last_balance_summary_error = None
 
     def _request(self, path: str, method: str = "GET",
-                 params: dict | None = None, payload: dict | None = None) -> dict:
+                 params: dict | None = None, payload: dict | None = None,
+                 get_attempts: int | None = None,
+                 get_timeout: float | None = None) -> dict:
         if not self.api_key:
             raise AccountAPIError("NOBITEX_API_KEY is not configured")
         if not self.private_key:
@@ -185,25 +205,69 @@ class NobitexAccount:
             json.dumps(payload, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
             if payload is not None else b""
         )
-        timestamp = str(int(time.time()))
-        signed_message = (timestamp + method.upper() + request_path).encode("utf-8") + raw_body
-        signature = _nobitex_signature(self.private_key, signed_message)
-        headers = {
-            "Accept": "application/json",
-            "Content-Type": "application/json",
-            "User-Agent": "TraderBot/ValexNobitexArb-1.0",
-            "Nobitex-Key": self.api_key,
-            "Nobitex-Signature": signature,
-            "Nobitex-Timestamp": timestamp,
-        }
-        result = _json_request(
-            self.base + request_path, headers, method,
-            raw_data=raw_body if payload is not None else None,
-        )
-        return _require_nobitex_ok(result)
+        is_read_only_get = method.upper() == "GET"
+        attempts = (
+            max(1, int(get_attempts)) if get_attempts is not None else 4
+        ) if is_read_only_get else 1
+        request_timeout = (
+            float(get_timeout) if get_timeout is not None
+            else max(float(HTTP_TIMEOUT), 15.0)
+        ) if is_read_only_get else HTTP_TIMEOUT
+        clock_offset = 0.0
+        clock_resynced = False
 
-    def _get(self, path: str, params: dict | None = None) -> dict:
-        return self._request(path, "GET", params=params)
+        for attempt in range(attempts):
+            # Re-sign every GET attempt. Reusing a timestamp after a slow
+            # network retry can exceed Nobitex's 30-second freshness window.
+            timestamp = str(int(time.time() + clock_offset))
+            signed_message = (timestamp + method.upper() + request_path).encode("utf-8") + raw_body
+            signature = _nobitex_signature(self.private_key, signed_message)
+            headers = {
+                "Accept": "application/json",
+                "Content-Type": "application/json",
+                "User-Agent": "TraderBot/ValexNobitexArb-1.0",
+                "Nobitex-Key": self.api_key,
+                "Nobitex-Signature": signature,
+                "Nobitex-Timestamp": timestamp,
+            }
+            try:
+                result = _json_request(
+                    self.base + request_path, headers, method,
+                    raw_data=raw_body if payload is not None else None,
+                    # Retry outside this function so every signed GET gets a
+                    # fresh timestamp and signature.
+                    get_attempts=1 if is_read_only_get else None,
+                    get_timeout=request_timeout if is_read_only_get else None,
+                )
+                return _require_nobitex_ok(result)
+            except AccountAPIError as exc:
+                message = str(exc).lower()
+                server_date = getattr(exc, "server_date", None)
+                if (
+                    is_read_only_get and not clock_resynced
+                    and "timestamp" in message and server_date
+                ):
+                    try:
+                        from email.utils import parsedate_to_datetime
+                        server_epoch = parsedate_to_datetime(server_date).timestamp()
+                        clock_offset = server_epoch - time.time()
+                        clock_resynced = True
+                        if attempt + 1 < attempts:
+                            continue
+                    except (TypeError, ValueError, OverflowError):
+                        pass
+                transient = "account api request failed:" in message
+                if is_read_only_get and transient and attempt + 1 < attempts:
+                    time.sleep(0.5 * (2 ** attempt))
+                    continue
+                raise
+        raise AccountAPIError("Nobitex request attempts exhausted")
+
+    def _get(self, path: str, params: dict | None = None, *,
+             get_attempts: int | None = None,
+             get_timeout: float | None = None) -> dict:
+        return self._request(path, "GET", params=params,
+                             get_attempts=get_attempts, get_timeout=get_timeout)
 
     def _readonly_post(self, path: str, payload: dict) -> dict:
         # POST endpoints are explicitly allow-listed and read-only.
@@ -229,7 +293,10 @@ class NobitexAccount:
         collected: list[dict] = []
         for wallet_type in ("spot",):
             # Official docs: GET /users/wallets/list returns the complete wallet list.
-            data = self._get("/users/wallets/list")
+            try:
+                data = self._get("/users/wallets/list")
+            except AccountAPIError as exc:
+                raise AccountAPIError(f"/users/wallets/list: {exc}") from exc
             wallets = data.get("wallets")
             if not isinstance(wallets, list):
                 raise AccountAPIError(
@@ -244,7 +311,19 @@ class NobitexAccount:
         # Cross-check the read-only summary endpoint and merge missing currencies.
         # Nobitex documents /v2/wallets as an alternative wallet listing endpoint.
         # Official API documents GET /v2/wallets (not POST).
-        summary = self._get("/v2/wallets")
+        try:
+            # This endpoint is an optional cross-check. Keep it bounded so an
+            # unavailable secondary endpoint cannot delay the primary wallet
+            # balance result for a full four-attempt retry cycle.
+            summary = self._get("/v2/wallets", get_attempts=1, get_timeout=5.0)
+            self.last_balance_summary_error = None
+        except AccountAPIError as exc:
+            # The primary documented wallet-list endpoint already succeeded.
+            # Treat the secondary summary as an optional cross-check: if it is
+            # unavailable, retain the primary rows. Missing currencies remain
+            # absent and therefore cannot increase the balance-gated trade size.
+            self.last_balance_summary_error = type(exc).__name__
+            summary = {}
         rows = summary.get("wallets")
         summary_rows = []
         if isinstance(rows, dict):
