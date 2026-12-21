@@ -4,7 +4,10 @@ This checklist is a release gate, not a claim that the system is production-read
 Scope is limited to Wallex and Nobitex. Live order placement, cancellation, withdrawal,
 and transfer remain disabled.
 
-## Verified on branch snapshot 0ef1c99fe99267571fe29d9115552e73e60988c4
+## Verified on branch snapshot 763716dc4a6dbf9cdd953a9f2436f998b8bbba64
+
+The latest Python validation evidence below is from this head. The most recent full
+scanner evidence is from the immediately preceding scanner head 0ef1c99fe99267571fe29d9115552e73e60988c4; it is intentionally not represented as a current-head scan.
 
 - [x] Branch head is ahead of main; main remains unchanged.
 - [x] Latest observed Python validation run completed successfully.
@@ -21,6 +24,28 @@ and transfer remain disabled.
 - [x] Telegram retry policy retries explicit HTTP 429 only; ambiguous connection failures
       are not retried because delivery may already have occurred.
 - [x] Persistent daily-risk state has restart and multi-process regression coverage.
+
+## Latest operational evidence (2026-12-20 scanner run; prior head 0ef1c99)
+
+- [x] Full autonomous READ-ONLY scanner workflow completed successfully:
+      https://github.com/Tttir01/Valex-nobitex-arb/actions/runs/50670755025
+- [x] Offline regression suite, durable paper journal audit, fresh-process retry
+      idempotency check, rollback-only PostgreSQL three-leg integration fixture,
+      cross-exchange scan, and separate single-exchange scan all completed successfully.
+- [x] Cross-exchange scan examined 293 markets; 1 qualifying candidate passed gates
+      and was recorded as PAPER using synthetic virtual inventory only.
+- [x] That paper result was XMRTMN Wallex-to-Nobitex: gross 17,642.58 Toman,
+      fees 1,794.11, slippage 1,435.29, transfer estimate 1,050.00,
+      net 13,363.19 Toman. This is simulated, not withdrawable profit.
+- [x] Two stale Wallex trade-activity candidates were suppressed (WLDUSDT 222.1s;
+      ZILTMN 15,151s), including one whose estimated net was otherwise positive.
+- [x] Cross-exchange diagnostics: 293 requested, 293 orderbooks received,
+      34 invalid Wallex books (5 empty, 29 wide), 34 Wallex recovery failures,
+      515 candidates below minimum profit.
+- [x] Separate single-exchange scan: Wallex 342 accepted books / 0 qualified;
+      Nobitex 574 accepted books / 0 qualified.
+- [x] Paper triangle artifact remained empty for this run; no single-exchange
+      triangle was recorded. Cross-exchange paper journal is a separate state path.
 
 ## Evidence limitations / still required before handoff
 
@@ -45,6 +70,22 @@ and transfer remain disabled.
 - [ ] Complete operator runbook, rollback instructions, and final handoff review.
 
 ## Current observed Actions evidence
+
+Run: https://github.com/Tttir01/Valex-nobitex-arb/actions/runs/50732753570
+Head: 763716dc4a6dbf9cdd953a9f2436f998b8bbba64
+Workflow: Python validation
+Job: validate — completed / success (2026-12-21)
+Evidence from job log: 286 unit tests passed in 7.420s; application imports passed;
+Wallex BTCUSDT REST smoke PASS; Nobitex BTCUSDT REST smoke PASS.
+Artifact: python-validation-report (ID 17408373838).
+
+Wallex WebSocket probe on prior scanner head failed at the public depth-channel probe:
+https://github.com/Tttir01/Valex-nobitex-arb/actions/runs/50670751959
+REST bulk depth and recent-trades endpoints returned HTTP 200 / Cache MISS in that
+probe, but the Socket.IO channel remains an operational limitation. A successful
+REST smoke test does not establish a reliable WebSocket feed.
+
+## Prior validation run
 
 Run: https://github.com/Tttir01/Valex-nobitex-arb/actions/runs/50670754973
 Head: 0ef1c99fe99267571fe29d9115552e73e60988c4
