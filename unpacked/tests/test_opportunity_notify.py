@@ -281,8 +281,12 @@ class OpportunityNotifyTests(unittest.TestCase):
                 self.assertEqual(notify_opportunities([]), 0)
 
             resumed_chunks = [call.args[0] for call in resumed_send.call_args_list]
-            self.assertEqual(resumed_chunks, outbox["chunks"][1:])
+            # Resume every unconfirmed part of the previous report first.
+            self.assertEqual(resumed_chunks[:len(outbox["chunks"]) - 1], outbox["chunks"][1:])
             self.assertNotIn(first_confirmed_chunk, resumed_chunks)
+            # Then send this scan's own report instead of returning after recovery.
+            self.assertIn("گزارش خودکار اسکن آربیتراژ", resumed_chunks[-1])
+            self.assertIn("فرصت‌های واجد شرایط: 0", resumed_chunks[-1])
             final_state = json.loads(state_path.read_text(encoding="utf-8"))
             self.assertNotIn("__telegram_outbox_v1__", final_state)
             self.assertEqual(first_send.call_count, 2)
