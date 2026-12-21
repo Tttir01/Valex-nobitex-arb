@@ -99,7 +99,16 @@ def _send_pending_outbox(path: Path, state: dict) -> tuple[bool, bool]:
         return True, False
 
     try:
+        try:
+            send_interval = max(1.0, min(10.0, float(os.getenv("TELEGRAM_MULTIPART_INTERVAL_SECONDS", "1.1"))))
+        except (TypeError, ValueError, OverflowError):
+            send_interval = 1.1
         for index in range(next_part, len(chunks)):
+            # Telegram recommends no more than one message per second per chat.
+            # Pace only between chunks sent in this process; never delay a resumed
+            # first chunk because the previous process may have stopped long ago.
+            if index > next_part:
+                time.sleep(send_interval)
             send_message(chunks[index])
             pending["next_part"] = index + 1
             _persist_state(path, state)
