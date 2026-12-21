@@ -340,7 +340,12 @@ def notify_opportunities(opportunities: Iterable[ArbitrageOpportunity], usdt_tom
             key=lambda row: _finite_float(row.get("estimated_net_pct")) if _finite_float(row.get("estimated_net_pct")) is not None else float("-inf"),
             reverse=True,
         )
-        for index, row in enumerate(ranked, 1):
+        # Keep Telegram delivery bounded: report every qualified opportunity above,
+        # but cap verbose rejected-market diagnostics and summarize the remainder.
+        # Rejected diagnostics are not executable opportunities; full counts remain
+        # available in the scan logs/artifact.
+        rejected_report_limit = max(1, min(50, int(os.getenv("TELEGRAM_REJECTED_DIAGNOSTIC_LIMIT", "30"))))
+        for index, row in enumerate(ranked[:rejected_report_limit], 1):
             symbol = str(row.get("symbol", "نامشخص"))
             reason = str(row.get("reason", "علت نامشخص"))[:300]
             pct = row.get("estimated_net_pct")
@@ -367,6 +372,11 @@ def notify_opportunities(opportunities: Iterable[ArbitrageOpportunity], usdt_tom
             if buy_price is not None and sell_price is not None:
                 prices = f" | VWAP خرید {buy_price:.10g} / فروش {sell_price:.10g}"
             lines.append(f"{index}) {symbol}{route} — رد شد: {reason}{detail}{prices}")
+        omitted_rejections = len(ranked) - min(len(ranked), rejected_report_limit)
+        if omitted_rejections:
+            lines.append(
+                f"… جزئیات {omitted_rejections} مورد ردشده دیگر برای کوتاه‌ماندن پیام تلگرام در فایل گزارش اجرا نگهداری شد."
+            )
         lines.append("⚠️ سودهای این بخش صرفاً محاسبه اولیه‌اند و به‌دلیل رد کنترل ایمنی، قابل معامله یا سود قطعی محسوب نمی‌شوند.")
 
     message = "\n".join(lines)
