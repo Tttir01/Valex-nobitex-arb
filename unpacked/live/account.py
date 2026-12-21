@@ -29,7 +29,9 @@ class AccountAPIError(RuntimeError):
 
 
 def _json_request(url: str, headers: dict, method: str = "GET",
-                  payload: dict | None = None, raw_data: bytes | None = None) -> dict:
+                  payload: dict | None = None, raw_data: bytes | None = None,
+                  get_attempts: int | None = None,
+                  get_timeout: float | None = None) -> dict:
     if raw_data is not None and payload is not None:
         raise ValueError("Pass payload or raw_data, not both")
     data = raw_data if raw_data is not None else (
@@ -38,8 +40,11 @@ def _json_request(url: str, headers: dict, method: str = "GET",
     )
     req = Request(url, data=data, headers=headers, method=method)
     is_read_only_get = method.upper() == "GET"
-    attempts = 4 if is_read_only_get else 1
-    request_timeout = max(float(HTTP_TIMEOUT), 15.0) if is_read_only_get else HTTP_TIMEOUT
+    attempts = (max(1, int(get_attempts)) if get_attempts is not None else 4) if is_read_only_get else 1
+    request_timeout = (
+        float(get_timeout) if get_timeout is not None
+        else max(float(HTTP_TIMEOUT), 15.0)
+    ) if is_read_only_get else HTTP_TIMEOUT
     for attempt in range(attempts):
         try:
             with urlopen(req, timeout=request_timeout) as response:
@@ -183,7 +188,9 @@ class NobitexAccount:
         self.last_balance_summary_error = None
 
     def _request(self, path: str, method: str = "GET",
-                 params: dict | None = None, payload: dict | None = None) -> dict:
+                 params: dict | None = None, payload: dict | None = None,
+                 get_attempts: int | None = None,
+                 get_timeout: float | None = None) -> dict:
         if not self.api_key:
             raise AccountAPIError("NOBITEX_API_KEY is not configured")
         if not self.private_key:
@@ -208,11 +215,15 @@ class NobitexAccount:
         result = _json_request(
             self.base + request_path, headers, method,
             raw_data=raw_body if payload is not None else None,
+            get_attempts=get_attempts, get_timeout=get_timeout,
         )
         return _require_nobitex_ok(result)
 
-    def _get(self, path: str, params: dict | None = None) -> dict:
-        return self._request(path, "GET", params=params)
+    def _get(self, path: str, params: dict | None = None, *,
+             get_attempts: int | None = None,
+             get_timeout: float | None = None) -> dict:
+        return self._request(path, "GET", params=params,
+                             get_attempts=get_attempts, get_timeout=get_timeout)
 
     def _readonly_post(self, path: str, payload: dict) -> dict:
         # POST endpoints are explicitly allow-listed and read-only.
@@ -257,7 +268,10 @@ class NobitexAccount:
         # Nobitex documents /v2/wallets as an alternative wallet listing endpoint.
         # Official API documents GET /v2/wallets (not POST).
         try:
-            summary = self._get("/v2/wallets")
+            # This endpoint is an optional cross-check. Keep it bounded so an
+            # unavailable secondary endpoint cannot delay the primary wallet
+            # balance result for a full four-attempt retry cycle.
+            summary = self._get("/v2/wallets", get_attempts=1, get_timeout=5.0)
             self.last_balance_summary_error = None
         except AccountAPIError as exc:
             # The primary documented wallet-list endpoint already succeeded.
