@@ -3,8 +3,11 @@ from __future__ import annotations
 
 import argparse
 import logging
+import json
 import math
+import os
 import time
+from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
 from config import TRADE_AMOUNT_TOMAN, MIN_PROFIT_PCT, FEE_BUY, FEE_SELL, SLIPPAGE_BPS
@@ -409,6 +412,55 @@ def _fresh_nobitex(book: dict, now: float) -> bool:
     return math.isfinite(stamp) and math.isfinite(age) and -30 <= age <= 180
 
 
+
+def _send_success_heartbeat(fresh_counts: dict, scan_successes: int, scan_errors: list, reports: list, stale_triangles: dict) -> bool:
+    """Send a throttled Telegram heartbeat only after both venues scan cleanly."""
+    if scan_successes != 2 or scan_errors or reports or any(stale_triangles.values()):
+        return False
+    if not os.getenv("TELEGRAM_BOT_TOKEN", "").strip() or not os.getenv("TELEGRAM_CHAT_ID", "").strip():
+        log.info("SINGLE-EXCHANGE HEARTBEAT SKIPPED | reason=telegram_not_configured")
+        return False
+    state_path = Path(os.getenv("SINGLE_EXCHANGE_HEARTBEAT_STATE", "data/single-exchange-heartbeat.json"))
+    interval = max(900, int(os.getenv("SINGLE_EXCHANGE_HEARTBEAT_SECONDS", "3600")))
+    now = int(time.time())
+    try:
+        state = json.loads(state_path.read_text(encoding="utf-8"))
+        if not isinstance(state, dict):
+            raise ValueError("heartbeat state is not an object")
+        last_sent = int(state.get("last_sent_at", 0))
+    except FileNotFoundError:
+        last_sent = 0
+    except (OSError, ValueError, TypeError, json.JSONDecodeError):
+        log.warning("SINGLE-EXCHANGE HEARTBEAT SKIPPED | reason=state_unavailable")
+        return False
+    if now - last_sent < interval:
+        log.info("SINGLE-EXCHANGE HEARTBEAT SKIPPED | reason=throttled remaining_seconds=%d", interval - (now - last_sent))
+        return False
+    message = (
+        "🟢 وضعیت اسکن آربیتراژ تک‌صرافی\n"
+        "هر دو صرافی با موفقیت بررسی شدند؛ خطای دریافت/اعتبارسنجی گزارش نشد.\n"
+        f"بازارهای معتبر والکس: {int(fresh_counts.get('wallex', 0))}\n"
+        f"بازارهای معتبر نوبیتکس: {int(fresh_counts.get('nobitex', 0))}\n"
+        f"حداقل سود خالص: {MIN_PROFIT_PCT:.3f}٪\n"
+        "در این اجرا فرصت واجد شرایطی پیدا نشد.\n"
+        "حالت فقط‌خواندنی و PAPER است؛ هیچ سفارش واقعی ارسال نمی‌شود."
+    )
+    try:
+        send_message(message)
+    except Exception as exc:
+        log.warning("SINGLE-EXCHANGE HEARTBEAT FAILED: %s", type(exc).__name__)
+        return False
+    try:
+        state_path.parent.mkdir(parents=True, exist_ok=True)
+        temporary = state_path.with_name(state_path.name + ".tmp")
+        temporary.write_text(json.dumps({"last_sent_at": now}), encoding="utf-8")
+        temporary.replace(state_path)
+    except OSError as exc:
+        log.warning("SINGLE-EXCHANGE HEARTBEAT STATE SAVE FAILED: %s", type(exc).__name__)
+        return False
+    log.info("SINGLE-EXCHANGE HEARTBEAT SENT | interval_seconds=%d", interval)
+    return True
+
 def run(amount_toman: float) -> list:
     reports = []
     scan_successes = 0
@@ -701,6 +753,7 @@ def run(amount_toman: float) -> list:
             log.warning("SINGLE-EXCHANGE TELEGRAM REPORT FAILED: %s", type(exc).__name__)
     else:
         log.info("SINGLE-EXCHANGE TELEGRAM REPORT SKIPPED | reason=no_opportunity_no_errors")
+        _send_success_heartbeat(fresh_counts, scan_successes, scan_errors, reports, stale_triangles)
 
     return reports
 
