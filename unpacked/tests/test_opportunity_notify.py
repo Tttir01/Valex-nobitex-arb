@@ -239,6 +239,31 @@ class OpportunityNotifyTests(unittest.TestCase):
         self.assertNotIn("مورد ردشده دیگر ثبت شد", combined)
 
 
+
+    def test_multipart_chunks_are_rate_limited(self):
+        diagnostics = [{
+            "symbol": f"PACE{i:03d}USDT",
+            "reason": "فعالیت معاملاتی والکس قدیمی است",
+            "age_seconds": 600 + i,
+            "estimated_net_pct": 3.0,
+            "estimated_net_quote": 0.3,
+            "quote_currency": "USDT",
+            "buy_exchange": "wallex",
+            "sell_exchange": "nobitex",
+        } for i in range(45)]
+        with tempfile.TemporaryDirectory() as tmp, patch.dict("os.environ", {
+            "TELEGRAM_BOT_TOKEN": "test-token",
+            "TELEGRAM_CHAT_ID": "test-chat",
+            "TELEGRAM_ALERT_STATE": str(Path(tmp) / "history.json"),
+            "TELEGRAM_MULTIPART_INTERVAL_SECONDS": "1.1",
+        }), patch("live.opportunity_notify.send_message") as send, patch(
+            "live.opportunity_notify.time.sleep"
+        ) as sleep:
+            self.assertEqual(notify_opportunities([], rejected_diagnostics=diagnostics), 0)
+        self.assertGreater(len(send.call_args_list), 1)
+        self.assertEqual(sleep.call_count, len(send.call_args_list) - 1)
+        self.assertTrue(all(call.args == (1.1,) for call in sleep.call_args_list))
+
     def test_multipart_failure_resumes_from_last_confirmed_chunk(self):
         diagnostics = [{
             "symbol": f"RESUME{i:03d}USDT",
