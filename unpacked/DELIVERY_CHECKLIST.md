@@ -97,3 +97,29 @@ API smoke=PASS, RESULT=PASS.
 
 A successful Python validation run does not by itself satisfy the operational
 multi-workflow, persistent-store, Telegram-delivery, or consecutive-run gates.
+
+
+## Operational review record — 2026-12-21 (automation review)
+
+Scope: this review did not change `main`, merge branches, place/cancel orders, transfer assets, or enable live trading. All exchange probes and scans referenced below are READ-ONLY/PAPER.
+
+### Ten independent technical activities and evidence
+
+1. **Branch/base integrity:** refreshed both refs. Review branch head was `7b3f648b5bcb99f55df02092b43b6e2568cdb181`; `main` remained `7761e4081b9d8df52bd494520a47a12b2aa6ea65`. Compare reported 330 commits ahead, zero behind. No merge performed.
+2. **Commit-chain review:** inspected the latest eight branch commits. The latest two only refreshed this delivery checklist; the scanner implementation under review was last operationally exercised at `0ef1c99fe99267571fe29d9115552e73e60988c4`.
+3. **Current-head Actions validation:** run [50753394346](https://github.com/Tttir01/Valex-nobitex-arb/actions/runs/50753394346) completed successfully on the current head. Job `validate` passed; authenticated read-only order endpoint checks passed; Python compile/tests/imports and public REST smoke checks passed.
+4. **Regression-suite log audit:** inspected job `156615242451` from run 50753394346. It reports 286 tests in 5.913 seconds, then Wallex BTCUSDT and Nobitex BTCUSDT REST smoke checks both PASS. This is test evidence, not proof of continuous production availability.
+5. **Artifact verification:** confirmed run 50753394346 uploaded non-expired artifact `python-validation-report`, ID `17416799852`, SHA-256 `0d8e32abfe9c63576ce9b884ffdb9d2b1dedfba3cc92046cee932c5ebad7220d`.
+6. **Telegram outbox regression audit:** reviewed `unpacked/live/opportunity_notify.py` and `unpacked/tests/test_opportunity_notify.py`. Test `test_multipart_failure_resumes_from_last_confirmed_chunk` passes and verifies the next attempt resumes after the confirmed first chunk. Ambiguous network acceptance can still duplicate the unconfirmed chunk because Telegram sendMessage has no idempotency key.
+7. **Freshness/cache gate audit:** reviewed `unpacked/live/exchanges.py`, `unpacked/live/cycle.py`, `unpacked/live/single_exchange_scan.py`, and `unpacked/tests/test_wallex_triangle_freshness.py`. Bulk Wallex eligibility requires HTTP 200, explicit Cache MISS, and bounded response age; the triangle filter enforces <=180 seconds and rejects missing timestamps. Regression log confirms stale and cache-hit rejection tests pass.
+8. **REST/fallback quality audit:** reviewed `unpacked/tests/test_wallex_fallback.py` and the scanner log from run 50670755025. Tests reject Cache HIT, unknown cache status, HTTP 503, invalid books, and empty catalogues. The run observed 342 accepted Wallex books and 574 accepted Nobitex books in the separate single-exchange scan; no single-exchange triangle qualified.
+9. **Paper ledger/risk audit:** reviewed `unpacked/live/triangle_paper.py`, `unpacked/live/triangle_paper_store_postgres.py`, `unpacked/live/risk.py`, and tests `test_triangle_paper.py` / `test_paper_risk.py`. Tests cover exactly three legs, replay idempotency, interrupted-run recovery, projected daily-loss rejection, restart persistence, and concurrent execution. The successful scanner run 50670755025 completed the durable-journal audit, fresh-process idempotency check, and rollback-only three-leg PostgreSQL fixture.
+10. **Operational scan/WebSocket evidence:** inspected jobs and logs for runs 50670755025 and 50670751959 plus artifact 17384835016. The scanner run succeeded on older commit 0ef1c99 and recorded one synthetic-inventory PAPER cross-exchange candidate (XMRTMN, estimated net 13,363.19 Toman), while suppressing two stale Wallex candidates. The same scan showed 34 invalid Wallex books (5 empty, 29 wide), and zero qualified single-exchange triangles on either venue. The separate WebSocket probe failed: Socket.IO polling returned HTTP 503 `no healthy upstream` for Engine.IO 3 and 4, while REST markets/depth/trades returned HTTP 200. This remains an operational blocker.
+
+### Result and remaining release gates
+
+- Current-head Python validation is green, but a full autonomous scanner run tied to current head `7b3f648...` was not found; the latest successful autonomous scanner run in this review is older (0ef1c99...).
+- The older successful scan is evidence of one PAPER candidate only; it is not a current opportunity and is not withdrawable profit.
+- WebSocket remains unavailable in the observed probe; REST is the currently evidenced data path.
+- Repeated consecutive scheduled runs on current head, production persistence across independent runner executions, and operational Telegram delivery/recovery still require direct evidence.
+- Live trading remains disabled. No order, cancellation, or transfer was attempted.
