@@ -5,6 +5,7 @@ from types import SimpleNamespace
 from live.single_exchange import find_toman_triangles, _split_market, _convert
 from live.single_exchange_scan import (
     _nobitex_fallback_symbols, _stale_triangle_report_lines, _split_report_message,
+    _send_success_heartbeat,
 )
 
 
@@ -245,6 +246,33 @@ class SingleExchangeTriangleTests(unittest.TestCase):
         for i in range(120):
             self.assertIn(f"COIN{i}USDT", combined)
         self.assertIn("غیرقابل معامله", combined)
+
+
+    def test_success_heartbeat_is_throttled_and_state_persists(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            state = Path(tmp) / "heartbeat.json"
+            env = {"TELEGRAM_BOT_TOKEN": "test-token", "TELEGRAM_CHAT_ID": "test-chat",
+                   "SINGLE_EXCHANGE_HEARTBEAT_STATE": str(state), "SINGLE_EXCHANGE_HEARTBEAT_SECONDS": "3600"}
+            with patch.dict(os.environ, env), patch("live.single_exchange_scan.time.time", return_value=10000), patch("live.single_exchange_scan.send_message") as send:
+                self.assertTrue(_send_success_heartbeat({"wallex": 270, "nobitex": 574}, 2, [], [], {}))
+                self.assertFalse(_send_success_heartbeat({"wallex": 270, "nobitex": 574}, 2, [], [], {}))
+            self.assertEqual(send.call_count, 1)
+            self.assertEqual(json.loads(state.read_text())["last_sent_at"], 10000)
+            self.assertIn("بازارهای معتبر والکس: 270", send.call_args.args[0])
+            self.assertIn("بازارهای معتبر نوبیتکس: 574", send.call_args.args[0])
+            self.assertIn("هیچ سفارش واقعی ارسال نمی‌شود", send.call_args.args[0])
+
+    def test_success_heartbeat_requires_both_clean_venue_scans(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, {"TELEGRAM_BOT_TOKEN": "test-token", "TELEGRAM_CHAT_ID": "test-chat", "SINGLE_EXCHANGE_HEARTBEAT_STATE": str(Path(tmp) / "heartbeat.json")}), patch("live.single_exchange_scan.send_message") as send:
+            self.assertFalse(_send_success_heartbeat({"wallex": 270, "nobitex": 0}, 1, ["nobitex failed"], [], {}))
+            self.assertFalse(_send_success_heartbeat({"wallex": 270, "nobitex": 574}, 2, [], [], {"wallex": [("x", "stale")]}))
+            self.assertFalse(_send_success_heartbeat({"wallex": 270, "nobitex": 574}, 2, [], [object()], {}))
+        send.assert_not_called()
+
+    def test_success_heartbeat_does_not_advance_state_when_telegram_fails(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, {"TELEGRAM_BOT_TOKEN": "test-token", "TELEGRAM_CHAT_ID": "test-chat", "SINGLE_EXCHANGE_HEARTBEAT_STATE": str(Path(tmp) / "heartbeat.json")}), patch("live.single_exchange_scan.send_message", side_effect=RuntimeError("offline")):
+            self.assertFalse(_send_success_heartbeat({"wallex": 270, "nobitex": 574}, 2, [], [], {}))
+        self.assertFalse((Path(tmp) / "heartbeat.json").exists())
 
 if __name__ == "__main__":
     unittest.main()
