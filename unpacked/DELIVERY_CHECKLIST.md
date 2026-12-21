@@ -123,3 +123,14 @@ Scope: this review did not change `main`, merge branches, place/cancel orders, t
 - WebSocket remains unavailable in the observed probe; REST is the currently evidenced data path.
 - Repeated consecutive scheduled runs on current head, production persistence across independent runner executions, and operational Telegram delivery/recovery still require direct evidence.
 - Live trading remains disabled. No order, cancellation, or transfer was attempted.
+
+
+## Latest verification — 2026-12-21 (commit 18a9efa87b178a061337183aa93438c0f271c077)
+
+- [x] Added regression test for a multipart Telegram report failing after 25 confirmed chunks out of 29; the next invocation must resume from chunk 26, then send the current scan report and clear the outbox.
+- [x] Python validation run [50822898614](https://github.com/Tttir01/Valex-nobitex-arb/actions/runs/50822898614) completed successfully on this exact commit.
+- [x] Validation job reports 294 tests passed; authenticated Wallex and Nobitex READ-ONLY checks both PASS.
+- [x] Heartbeat throttle restore and Telegram outbox restore steps completed successfully in the autonomous workflow.
+- [ ] Autonomous scanner run [50822898627](https://github.com/Tttir01/Valex-nobitex-arb/actions/runs/50822898627) was still in progress at the time of this update. Its market-scan, durable journal, and end-of-run diagnostics are not yet verified for this commit.
+- [ ] Consecutive scheduled runs, production persistence, Telegram external delivery acknowledgement, and all other release gates above remain outstanding.
+- No live orders, cancellations, withdrawals, or transfers were enabled or attempted. `main` remains unchanged.
