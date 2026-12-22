@@ -57,9 +57,13 @@ def _load_state(path: Path) -> dict:
         return data if isinstance(data, dict) else {}
     except FileNotFoundError:
         return {}
-    except (OSError, json.JSONDecodeError):
-        log.warning("Telegram alert history unavailable; starting with empty history")
-        return {}
+    except (OSError, json.JSONDecodeError) as exc:
+        # Losing a persisted outbox/cooldown file can silently discard an
+        # interrupted multipart report or resend already delivered alerts.
+        # Fail closed instead of replacing uncertain state with an empty one.
+        raise RuntimeError("Telegram alert history is unreadable; refusing to send") from exc
+    if not isinstance(data, dict):
+        raise RuntimeError("Telegram alert history has an invalid structure; refusing to send")
 
 
 
@@ -145,7 +149,11 @@ def notify_opportunities(opportunities: Iterable[ArbitrageOpportunity], usdt_tom
         return 0
 
     path = _state_path()
-    state = _load_state(path)
+    try:
+        state = _load_state(path)
+    except RuntimeError as exc:
+        log.error("%s", exc)
+        return 0
     had_pending, pending_ok = _send_pending_outbox(path, state)
     if had_pending and not pending_ok:
         # Never overwrite an interrupted report that could not be fully resumed.
