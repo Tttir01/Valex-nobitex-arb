@@ -134,3 +134,38 @@ Scope: this review did not change `main`, merge branches, place/cancel orders, t
 - [ ] Autonomous scanner run [50822898627](https://github.com/Tttir01/Valex-nobitex-arb/actions/runs/50822898627) was still in progress at the time of this update. Its market-scan, durable journal, and end-of-run diagnostics are not yet verified for this commit.
 - [ ] Consecutive scheduled runs, production persistence, Telegram external delivery acknowledgement, and all other release gates above remain outstanding.
 - No live orders, cancellations, withdrawals, or transfers were enabled or attempted. `main` remains unchanged.
+
+
+## Current-head verification addendum — 2026-12-22 review
+
+This addendum supersedes earlier "latest run" references above. Both workflows below ran on the same current branch head:
+`c275ac6a1bd0e7321742018f9c0098a88c4b6e7f` (commit: "Align rejected-diagnostics test with Telegram report cap").
+The `main` ref remains `7761e4081b9d8df52bd494520a47a12b2aa6ea65`.
+The branch comparison reports 354 commits ahead and 0 behind.
+
+### Ten independently checked activities
+
+1. **Branch integrity and base comparison:** fetched both branch refs and compared `main...fix/wallex-triangle-freshness-paper`; no base change or merge was made.
+2. **Latest commit review:** inspected commit `c275ac6`; its only changed file is `unpacked/tests/test_opportunity_notify.py`. The diff aligns the rejected-diagnostic test with the 30-item report cap and explicitly checks the 5 omitted diagnostics summary.
+3. **Python validation workflow:** [Run 411 / 50823993015](https://github.com/Tttir01/Valex-nobitex-arb/actions/runs/50823993015), job `validate` (156853606955), completed successfully. Every executed step succeeded; conditional failure steps were skipped.
+4. **Regression test log:** the validation log reports 295 tests in 15.574s, followed by `OK`; application imports passed.
+5. **Authenticated read-only checks:** the same validation job reports the Wallex and Nobitex read-only order-endpoint checks passed; public BTCUSDT REST smoke checks for both venues passed. No orders were submitted.
+6. **Validation artifact:** run 411 uploaded non-expired `python-validation-report`, artifact ID 17447238028.
+7. **Autonomous scanner workflow:** [Run 498 / 50823992867](https://github.com/Tttir01/Valex-nobitex-arb/actions/runs/50823992867), job `read-only-scan` (156853598846), completed successfully on the same SHA. All 23 listed steps completed successfully, including state restore/save, offline regression, cross-exchange scan, durable-journal audit, fresh-process idempotency, rollback-only three-leg PostgreSQL fixture, separate single-exchange scan, and diagnostics upload.
+8. **Cross-exchange REST/freshness/fail-closed audit:** the scan requested 293 markets, received 270 of 293 attempted books, rejected 33 invalid books, recorded 31 Wallex recovery failures, 2 stats divergences, and suppressed 1 stale Wallex candidate. Summary: 1 qualifying opportunity; 1 Paper attempt; 1 Paper execution; virtual inventory enabled. A Wallex bulk snapshot was accepted only with HTTP 200, explicit Cache MISS, bounded response-age metadata, and request cache bypass. No cache-hit or stale candidate was accepted.
+9. **Separate single-exchange scans:** Wallex accepted 342 books and qualified 0 triangles; Nobitex accepted 574 books and qualified 0 triangles. Near-misses remained below the 2.25% net threshold. Both venue scans remained separate.
+10. **Paper ledger and risk audit:** the scan recorded one synthetic-inventory cross-exchange Paper result (ONETMN, Wallex buy / Nobitex sell): gross 13,070.54 Toman, fees 1,782.68, slippage 1,426.14, transfer estimate 1,050.00, net 8,811.72 Toman. The durable audit reported 2 executions / 4 filled pair-legs and matching risk/ledger daily PnL of 17,623.44398340 Toman. This is simulated and not withdrawable. The audit reported `safe_to_submit=false`.
+11. **Fresh-process idempotency:** `PAPER_IDEMPOTENCY_TEST_OK committed_pair=2 fresh_process_retry=duplicate risk_unchanged=true cleanup=scheduled`; cleanup also passed.
+12. **Three-leg PostgreSQL atomicity fixture:** `TRIANGLE_PAPER_POSTGRES_INTEGRATION_OK three_filled_legs=true duplicate_replay=true rollback_verified=true`. This was a rollback-only synthetic fixture, not a live order.
+13. **Telegram multipart recovery:** regression logs exercised failure after confirmed part 25/29 and after part 1/2; the next invocation resumed the pending report before sending the current scan. The current cross-exchange report was logged as sent successfully (qualifying=1). Ambiguous delivery of the interrupted chunk can still duplicate if Telegram accepted the request before the connection reset; this remains an inherent external-acknowledgement limitation.
+14. **Opportunity report completeness:** the test suite includes `test_more_than_twenty_qualifying_opportunities_are_all_reported` (27 opportunities) and `test_large_rejected_diagnostics_are_capped_but_qualified_opportunities_remain_complete`; rejected diagnostics are bounded without truncating qualifying opportunities.
+
+### Current-head result and remaining release gates
+
+- Python validation and the full autonomous READ-ONLY/PAPER scanner both completed successfully on the same current head `c275ac6`.
+- The autonomous run confirmed one cross-exchange Paper execution with virtual inventory only; both single-exchange scans found zero qualifying triangles.
+- Freshness remains capped at 180 seconds. Cache HIT, unknown cache state, stale data, invalid books, and unavailable freshness evidence remain fail-closed.
+- Daily-risk and durable-ledger checks passed in the current workflow; the PostgreSQL three-leg transaction test was rollback-only.
+- No real order, cancellation, withdrawal, or transfer was submitted. Live trading remains disabled.
+- Still outstanding: multiple consecutive successful scheduled runs on this head; proof that the intended deployment's durable store persists across independent runner executions (the workflow's triangle JSON state is also restored/saved through Actions cache); explicit external Telegram acknowledgement/reconciliation for ambiguous sends; WebSocket remains unavailable in prior evidence and REST remains the verified data path; final operator runbook and permission review.
+- Therefore this evidence improves the handoff position but does not yet satisfy final delivery. Do not treat a successful CI run or a synthetic Paper result as production readiness or real profit.
