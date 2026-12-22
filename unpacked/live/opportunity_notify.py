@@ -54,7 +54,9 @@ def _split_telegram_message(message: str, limit: int = 3800) -> list[str]:
 def _load_state(path: Path) -> dict:
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
-        return data if isinstance(data, dict) else {}
+        if not isinstance(data, dict):
+            raise RuntimeError("Telegram alert history has an invalid structure; refusing to send")
+        return data
     except FileNotFoundError:
         return {}
     except (OSError, json.JSONDecodeError) as exc:
@@ -62,8 +64,6 @@ def _load_state(path: Path) -> dict:
         # interrupted multipart report or resend already delivered alerts.
         # Fail closed instead of replacing uncertain state with an empty one.
         raise RuntimeError("Telegram alert history is unreadable; refusing to send") from exc
-    if not isinstance(data, dict):
-        raise RuntimeError("Telegram alert history has an invalid structure; refusing to send")
 
 
 
