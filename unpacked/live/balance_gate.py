@@ -113,7 +113,7 @@ def log_balance_snapshot(exchange: str, balances) -> int:
             unit = "TMN" if exchange == "nobitex" and asset in ("RLS", "IRT", "TMN") else asset
             # GitHub Actions logs and artifacts may be visible to repository readers.
             # Never publish exact wallet amounts; retain only asset/schema health.
-            log.info("BALANCE SNAPSHOT | exchange=%s asset=%s unit=%s status=available",
+            log.info("BALANCE SNAPSHOT | exchange=%s asset=%s unit=%s status=readable_schema",
                      exchange, asset, unit)
             emitted += 1
         except (BalanceDataError, TypeError, ValueError):
