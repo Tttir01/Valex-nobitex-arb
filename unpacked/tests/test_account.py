@@ -170,7 +170,7 @@ class AccountReadOnlyTests(unittest.TestCase):
             def __enter__(self):
                 return self
             def __exit__(self, *_args):
-                    return False
+                return False
             def read(self):
                 return b'{"status":"ok","orders":[]}'
 
