@@ -246,6 +246,40 @@ class AccountReadOnlyTests(unittest.TestCase):
         sleep_mock.assert_not_called()
 
     @patch("live.account.time.sleep")
+    @patch("live.account.urlopen")
+    def test_read_only_get_does_not_retry_http_401(self, urlopen_mock, sleep_mock):
+        from email.message import Message
+        from urllib.error import HTTPError
+
+        headers = Message()
+        error = HTTPError(
+            "https://example.invalid/private", 401, "Unauthorized",
+            headers, None,
+        )
+        urlopen_mock.side_effect = error
+        with self.assertRaisesRegex(AccountAPIError, "HTTP 401"):
+            _json_request("https://example.invalid/private", {}, method="GET")
+        self.assertEqual(urlopen_mock.call_count, 1)
+        sleep_mock.assert_not_called()
+
+    @patch("live.account.time.sleep")
+    @patch("live.account.urlopen")
+    def test_post_does_not_retry_http_503(self, urlopen_mock, sleep_mock):
+        from email.message import Message
+        from urllib.error import HTTPError
+
+        headers = Message()
+        error = HTTPError(
+            "https://example.invalid/read-only-post", 503,
+            "Service Unavailable", headers, None,
+        )
+        urlopen_mock.side_effect = error
+        with self.assertRaisesRegex(AccountAPIError, "HTTP 503"):
+            _json_request("https://example.invalid/read-only-post", {}, method="POST")
+        self.assertEqual(urlopen_mock.call_count, 1)
+        sleep_mock.assert_not_called()
+
+    @patch("live.account.time.sleep")
     @patch("live.account.urlopen", side_effect=TimeoutError("temporary"))
     def test_post_does_not_retry_timeout(self, urlopen_mock, sleep_mock):
         with self.assertRaisesRegex(AccountAPIError, "TimeoutError"):
