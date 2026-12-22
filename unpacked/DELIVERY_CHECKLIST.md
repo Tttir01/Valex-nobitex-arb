@@ -200,3 +200,45 @@ This record is scoped to branch `fix/wallex-triangle-freshness-paper`. No change
 - Operational gaps remain: consecutive scheduled runs on current HEAD, durable store persistence across independent runner executions, external Telegram acknowledgement/reconciliation for ambiguous sends, and the prior Wallex WebSocket 503 limitation.
 - Freshness remains <=180 seconds; stale, Cache HIT, unknown cache state, and missing freshness evidence remain rejected. Cross-exchange and single-exchange reporting remain separate.
 - All actions remain READ-ONLY/PAPER. Live trading remains disabled.
+
+
+## Technical review addendum — 2026-12-22 (current HEAD b811133)
+
+Scope: `Tttir01/Valex-nobitex-arb`, branch `fix/wallex-triangle-freshness-paper`. Main remains `7761e4081b9d8df52bd494520a47a12b2aa6ea65`; no merge, live order, cancellation, withdrawal, or transfer was performed.
+
+### Ten independent activities completed
+
+1. **Branch/base refresh and compare:** fetched both refs and compared `main...fix/wallex-triangle-freshness-paper`. Current branch HEAD is `b8111336360cc88b88fdebfe56ca38b9b1b60d72`; main is unchanged; branch is 359 commits ahead and 0 behind.
+2. **Recent commit and failure-chain review:** inspected the latest commits and current Actions list. Runs 51007211317 and 51007370105 failed on the non-object Telegram-state regression (mock send unexpectedly called). The subsequent code correction is at current HEAD; no failed run was represented as a success.
+3. **Autonomous workflow step audit:** Run [51007412557](https://github.com/Tttir01/Valex-nobitex-arb/actions/runs/51007412557), job `read-only-scan` (157475181408), completed successfully on exact HEAD. Restore/save of triangle Paper state and Telegram multipart outbox, full regression, cross-exchange scan, durable journal audit, fresh-process idempotency, rollback-only three-leg PostgreSQL fixture, and separate single-exchange scan all completed successfully.
+4. **Autonomous log/test audit:** job log reports 297 tests in 12.746 seconds, `OK`. Relevant tests include multipart failure recovery, cache-hit rejection, strict 180-second freshness, stale/missing timestamp rejection, concurrent idempotency, projected daily-loss rejection, and exactly-three-leg PostgreSQL transaction checks.
+5. **Python validation/auth audit:** Run [51007412540](https://github.com/Tttir01/Valex-nobitex-arb/actions/runs/51007412540), job `validate` (157474950698), completed successfully on the same HEAD. Wallex and Nobitex authenticated read-only order endpoints both PASS; public BTCUSDT REST smoke checks, compileall, poller compile, unit tests, and imports passed. No order was submitted.
+6. **Artifact verification:** autonomous artifact `arbitrage-read-only-agent-51007412557`, ID `17524264708`, is present and not expired. Validation artifact `python-validation-report`, ID `17525487421`, is present and not expired.
+7. **Telegram multipart/state integrity:** reviewed `unpacked/live/opportunity_notify.py`, `unpacked/tests/test_opportunity_notify.py`, and the failed/successful run logs. The non-object state test failed on earlier commits because a notification was sent despite invalid state; current HEAD fixes this and the full 297-test suite passes. Multipart checkpoint tests cover resume after early and late-part failure. Ambiguous Telegram acceptance remains non-idempotent externally; no exactly-once claim is made.
+8. **REST quality, bulk/single, cache and freshness:** current cross-exchange log requested/received 293/293 books; Wallex bulk source was HTTP 200, explicit Cache MISS, request cache bypass, response age bounds 0.445–1.445s and 7.346s request elapsed. Market-stats accepted 338 and rejected 32; cycle summary recorded 33 invalid books (6 empty, 25 wide), 31 Wallex recovery failures, 2 stats divergences, and 1 stale Wallex candidate suppressed. Cache HIT recovery attempts were rejected. No stale/cache-hit candidate was accepted.
+9. **Independent single-exchange and risk/ledger audit:** Wallex single-exchange scan accepted 338 books and qualified 0 triangles; Nobitex freshness diagnostic covered 574 books and its scan qualified 0 triangles. Cross-exchange summary: 0 qualifying opportunities, 519 candidates below the 2.25% minimum, 0 Paper attempts/executions. Paper DB audit reported executions=2, filled_legs=4, and matching risk/ledger PnL 17,623.44398340 Toman; fresh-process retry reported duplicate=true and risk_unchanged=true. Rollback-only PostgreSQL fixture reported three_filled_legs=true, duplicate_replay=true, rollback_verified=true. This fixture is not a real trade.
+10. **Delivery-gate/documentation refresh:** this addendum records the exact current-head evidence and distinguishes completed CI from unresolved deployment gates. No production-readiness claim is made.
+
+### Current-head result and unresolved gates
+
+- Both autonomous scanner and Python validation completed successfully on exact HEAD `b811133`.
+- No cross-exchange opportunity qualified in this scan; neither independent single-exchange scan found a qualifying triangle. No Paper execution was made in this run.
+- Freshness remains capped at 180 seconds; stale, cache-hit, unknown-cache, invalid-book, and unavailable-freshness cases remain fail-closed.
+- Three-leg PostgreSQL behavior passed a rollback-only integration fixture; the workflow also restores/saves local triangle JSON state via Actions cache. Persistence across independent intended production runners is not yet proven.
+- Earlier Python validation runs on commits `025aa08` and `7094c46` failed because the non-object Telegram state regression exposed a real notification fail-open. The correction is included in `b811133`; both workflows now pass on this exact head.
+- Wallex WebSocket remains a known operational limitation from the latest dedicated probe evidence (Socket.IO HTTP 503); REST is the currently verified path.
+- External Telegram delivery acknowledgement/reconciliation for an ambiguous send, multiple consecutive scheduled runs on the same head, intended deployment DB persistence, and operator handoff/runbook review remain release gates.
+- No percentage or time estimate is assigned. Do not enable live trading or merge to main as part of this review.
+
+### Next ten concrete actions
+
+1. Collect a second consecutive scheduled autonomous run on the same code head and compare diagnostics.
+2. Collect a third consecutive run and check for stale/cache-hit leakage or unresolved state.
+3. Compare Wallex bulk snapshot with individually recovered books for a controlled sample, preserving Cache MISS and 180-second rules.
+4. Classify each Wallex invalid/recovery failure by reason and endpoint response; do not loosen acceptance thresholds.
+5. Verify the intended deployment's PostgreSQL URL/required mode without printing credentials; confirm triangle journal actually routes to PostgreSQL rather than local JSON.
+6. Run a two-independent-runner persistence test against an isolated PostgreSQL fixture and verify duplicate execution does not alter PnL.
+7. Inspect daily-loss guard under concurrent triangle attempts and confirm no leg inserts occur after projected loss breach.
+8. Test Telegram multipart recovery with a controlled bot/chat and an operator reconciliation record for ambiguous sends; never auto-retry ambiguous delivery.
+9. Re-run the dedicated Wallex WebSocket probe and document whether the 503 persists; retain REST as fallback.
+10. Complete operator runbook, rollback/recovery instructions, and final permission review; stop code changes only after every release gate has evidence.
