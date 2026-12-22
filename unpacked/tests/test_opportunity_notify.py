@@ -11,6 +11,34 @@ from live.opportunity_notify import notify_opportunities
 
 
 class OpportunityNotifyTests(unittest.TestCase):
+    def test_corrupt_telegram_state_fails_closed_without_sending(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            state_path = Path(tmp) / "history.json"
+            state_path.write_text("{broken-json", encoding="utf-8")
+            opportunity = ArbitrageOpportunity(
+                "BTCUSDT", "wallex", "nobitex", 100.0, 102.0, 2.0, 2.0,
+            )
+            with patch.dict("os.environ", {
+                "TELEGRAM_BOT_TOKEN": "test-token",
+                "TELEGRAM_CHAT_ID": "test-chat",
+                "TELEGRAM_ALERT_STATE": str(state_path),
+            }), patch("live.opportunity_notify.send_message") as send:
+                self.assertEqual(notify_opportunities([opportunity]), 0)
+            send.assert_not_called()
+            self.assertEqual(state_path.read_text(encoding="utf-8"), "{broken-json")
+
+    def test_non_object_telegram_state_fails_closed_without_sending(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            state_path = Path(tmp) / "history.json"
+            state_path.write_text("[]", encoding="utf-8")
+            with patch.dict("os.environ", {
+                "TELEGRAM_BOT_TOKEN": "test-token",
+                "TELEGRAM_CHAT_ID": "test-chat",
+                "TELEGRAM_ALERT_STATE": str(state_path),
+            }), patch("live.opportunity_notify.send_message") as send:
+                self.assertEqual(notify_opportunities([]), 0)
+            send.assert_not_called()
+
     def test_cooldown_suppresses_repeat_alert_but_lists_each_opportunity(self):
         with tempfile.TemporaryDirectory() as tmp:
             state_path = Path(tmp) / "history.json"
