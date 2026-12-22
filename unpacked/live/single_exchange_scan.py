@@ -15,6 +15,12 @@ from live.telegram_notify import send_message
 log = logging.getLogger("live.single_exchange_scan")
 
 
+def _send_empty_status_enabled() -> bool:
+    """Opt in to a quiet, diagnostic-only Telegram status on clean empty scans."""
+    import os
+    return os.getenv("TELEGRAM_SEND_EMPTY_SINGLE_SCAN_STATUS", "").strip().lower() in {"1", "true", "yes", "on"}
+
+
 def _fresh_nobitex(book: dict, now: float) -> bool:
     """Accept Nobitex Unix seconds/milliseconds or ISO-8601 timestamps."""
     from datetime import datetime, timezone
@@ -170,9 +176,11 @@ def run(amount_toman: float) -> list:
             "و سودهایشان قابل جمع‌کردن نیست."
         )
         message.append("تمام ارقام صرفاً برآورد نظری‌اند؛ موجودی حساب و امکان اجرای سه سفارش تأیید نشده است.")
-    # Avoid sending an empty/no-error heartbeat every five minutes.
-    # Notify Telegram only for qualified opportunities or actionable scan errors.
-    if reports or scan_errors:
+    # Empty status is opt-in: the scheduled workflow runs every 15 minutes,
+    # so a clean no-op can be useful without creating a high-frequency alert loop.
+    # Qualified opportunities and actionable errors always retain priority.
+    send_empty_status = not reports and not scan_errors and _send_empty_status_enabled()
+    if reports or scan_errors or send_empty_status:
         try:
             send_message("\n".join(message))
             log.info("SINGLE-EXCHANGE TELEGRAM REPORT SENT")
