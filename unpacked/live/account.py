@@ -71,9 +71,12 @@ def _json_request(url: str, headers: dict, method: str = "GET",
             safe_detail = " ".join(safe_detail.split())[:160]
             suffix = f" ({safe_detail})" if safe_detail else ""
             error = AccountAPIError(f"HTTP {exc.code}{suffix}")
-            # Preserve only the standard HTTP Date header for safe clock-skew
-            # correction; never retain or log authentication headers or bodies.
+            # Preserve only safe metadata needed for clock correction/retry.
             error.server_date = exc.headers.get("Date") if exc.headers else None
+            error.status_code = exc.code
+            if is_read_only_get and exc.code in (429, 500, 502, 503, 504) and attempt + 1 < attempts:
+                time.sleep(0.5 * (2 ** attempt))
+                continue
             raise error from exc
         except (URLError, TimeoutError, json.JSONDecodeError) as exc:
             if is_read_only_get and attempt + 1 < attempts:
@@ -256,7 +259,11 @@ class NobitexAccount:
                             continue
                     except (TypeError, ValueError, OverflowError):
                         pass
-                transient = "account api request failed:" in message
+                status_code = getattr(exc, "status_code", None)
+                transient = (
+                    "account api request failed:" in message
+                    or status_code in (429, 500, 502, 503, 504)
+                )
                 if is_read_only_get and transient and attempt + 1 < attempts:
                     time.sleep(0.5 * (2 ** attempt))
                     continue
