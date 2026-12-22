@@ -169,3 +169,34 @@ The branch comparison reports 354 commits ahead and 0 behind.
 - No real order, cancellation, withdrawal, or transfer was submitted. Live trading remains disabled.
 - Still outstanding: multiple consecutive successful scheduled runs on this head; proof that the intended deployment's durable store persists across independent runner executions (the workflow's triangle JSON state is also restored/saved through Actions cache); explicit external Telegram acknowledgement/reconciliation for ambiguous sends; WebSocket remains unavailable in prior evidence and REST remains the verified data path; final operator runbook and permission review.
 - Therefore this evidence improves the handoff position but does not yet satisfy final delivery. Do not treat a successful CI run or a synthetic Paper result as production readiness or real profit.
+
+
+## Technical review addendum — 2026-12-22 (Telegram state integrity)
+
+This record is scoped to branch `fix/wallex-triangle-freshness-paper`. No change was made to `main`; no live order, cancellation, withdrawal, or transfer was attempted.
+
+### Independently completed activities
+
+1. Refreshed branch refs: working branch head was `272b0c07222b917eb42583b365711560a794ccf3`; `main` remained `7761e4081b9d8df52bd494520a47a12b2aa6ea65`.
+2. Compared branch against main: branch was 355 commits ahead and 0 behind at that snapshot; after this review's two code/test commits it is 357 ahead and 0 behind.
+3. Inspected latest evidence commit `272b0c0`; it only amended this checklist and its recorded evidence referred to prior scanner head `c275ac6`, not the new HEAD.
+4. Inspected Python validation Run [50979805985](https://github.com/Tttir01/Valex-nobitex-arb/actions/runs/50979805985), job `validate` (`157384917862`): completed successfully on `272b0c0`.
+5. Audited that job's log: 295 unit tests passed; compileall, Telegram poller compile, app imports, Wallex read-only endpoint, Nobitex read-only endpoint, and both public BTCUSDT REST smoke checks passed.
+6. Confirmed validation artifact `python-validation-report`, ID `17513933801`, non-expired.
+7. Inspected full autonomous scanner Run [50823992867](https://github.com/Tttir01/Valex-nobitex-arb/actions/runs/50823992867), job `read-only-scan` (`156853598846`): all listed steps completed successfully, but its head was `c275ac6`, one commit before `272b0c0`.
+8. Downloaded and inspected scanner artifact `arbitrage-read-only-agent-50823992867`, ID `17446678251`: 295 tests passed; cross-exchange summary was 293 requested, 270 received, 33 invalid books, 31 Wallex recovery failures, 2 stats divergences, 1 stale Wallex candidate suppressed, 1 qualifying Paper attempt/execution with virtual inventory. Separate single-exchange log reported 342 Wallex books and 574 Nobitex books; no qualified triangle on either venue.
+9. Audited freshness/cache behavior in `unpacked/live/exchanges.py`, `unpacked/tests/test_wallex_triangle_freshness.py`, and artifact logs: Cache HIT and unknown cache state are rejected; a stale Wallex activity sample at 67,011.5 seconds was suppressed; three-leg freshness tests reject >180 seconds and missing/non-finite timestamps. REST bulk attempt in this scanner was Cache HIT, so the scanner used individually verified Cache MISS fallback; 23 cached individual responses were rejected.
+10. Audited the Telegram outbox loader in `unpacked/live/opportunity_notify.py`: corrupt JSON or a valid non-object state previously fell back to an empty state, risking silent loss of an interrupted multipart outbox and duplicate alert delivery.
+11. **Code fix:** changed unreadable/corrupt/non-object Telegram state handling to fail closed; notification returns without sending and preserves the bad state for operator recovery. Commit `7977bee3cdd478bf7c57cac3611b7eed8967d228`.
+12. **Regression coverage:** added tests for malformed JSON and non-object state, asserting no Telegram send and no overwrite. Commit `025aa0870b4deb1f20ff3edd8900db4bfb5806e7`.
+13. Reviewed Paper three-leg and daily-risk implementation in `unpacked/live/triangle_paper.py` and `unpacked/live/risk.py`: the local Paper path serializes risk/ledger updates, checks projected daily loss before new legs, and reconciles all three filled legs; the durable PostgreSQL path is separately covered by rollback-only integration and idempotency tests in the previous scanner run.
+14. Verified the two latest workflow runs created by the code commit: Python validation [51007204014](https://github.com/Tttir01/Valex-nobitex-arb/actions/runs/51007204014) and public market scan [51007204023](https://github.com/Tttir01/Valex-nobitex-arb/actions/runs/51007204023) were still in progress when this record was written, both on commit `7977bee3`. They are not counted as successful, and they do not include the subsequent regression-test commit `025aa08`.
+
+### Release status
+
+- The latest full autonomous scan evidence is on `c275ac6`, not current HEAD.
+- The current HEAD `025aa08` contains the Telegram state fail-closed fix and two regression tests; these exact tests have not yet been confirmed by a completed CI run.
+- Current scanner runs on `7977bee3` must be treated as in progress until GitHub reports a final conclusion.
+- Operational gaps remain: consecutive scheduled runs on current HEAD, durable store persistence across independent runner executions, external Telegram acknowledgement/reconciliation for ambiguous sends, and the prior Wallex WebSocket 503 limitation.
+- Freshness remains <=180 seconds; stale, Cache HIT, unknown cache state, and missing freshness evidence remain rejected. Cross-exchange and single-exchange reporting remain separate.
+- All actions remain READ-ONLY/PAPER. Live trading remains disabled.
