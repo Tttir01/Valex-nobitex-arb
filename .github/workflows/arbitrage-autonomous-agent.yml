@@ -104,7 +104,7 @@ jobs:
           MIN_PROFIT_PCT: "2.25"
           SLIPPAGE_BPS: "20"
           TRADE_AMOUNT_TOMAN: "350000"
-          TELEGRAM_SEND_EMPTY_SINGLE_SCAN_STATUS: "true"
+          TELEGRAM_SEND_EMPTY_SINGLE_SCAN_STATUS: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
         run: |
           set -o pipefail
           python -m live.single_exchange_scan --amount-toman 350000 2>&1 | tee ../single-exchange-scan.log
