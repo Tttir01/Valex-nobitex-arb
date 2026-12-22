@@ -37,7 +37,7 @@ class BalanceGateTests(unittest.TestCase):
         self.assertEqual(count, 1)
         output = "\n".join(captured.output)
         self.assertIn("asset=USDT", output)
-        self.assertIn("status=available", output)
+        self.assertIn("status=readable_schema", output)
         self.assertNotIn("free=10", output)
         self.assertNotIn("locked=2.5", output)
         self.assertNotIn("12.5", output)
