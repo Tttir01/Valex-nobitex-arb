@@ -133,6 +133,68 @@ class AccountReadOnlyTests(unittest.TestCase):
 
     @patch("live.account.time.sleep")
     @patch("live.account.urlopen")
+    def test_read_only_get_retries_http_503(self, urlopen_mock, sleep_mock):
+        import io
+        from email.message import Message
+        from urllib.error import HTTPError
+
+        class Response:
+            def __enter__(self):
+                return self
+            def __exit__(self, *_args):
+                return False
+            def read(self):
+                return b'{"status":"ok"}'
+
+        headers = Message()
+        error = HTTPError(
+            "https://example.invalid/read-only", 503, "Service Unavailable",
+            headers, io.BytesIO(b'{"message":"temporary upstream failure"}'),
+        )
+        urlopen_mock.side_effect = [error, Response()]
+        result = _json_request("https://example.invalid/read-only", {}, method="GET")
+        self.assertEqual(result, {"status": "ok"})
+        self.assertEqual(urlopen_mock.call_count, 2)
+        sleep_mock.assert_called_once_with(0.5)
+
+    @patch("live.account.time.sleep")
+    @patch("live.account.time.time", side_effect=[1000.0, 1001.0, 1002.0])
+    @patch("live.account.urlopen")
+    def test_nobitex_get_resigns_after_http_503(self, urlopen_mock, time_mock, sleep_mock):
+        import io
+        from email.message import Message
+        from urllib.error import HTTPError
+
+        class Response:
+            headers = {}
+            def __enter__(self):
+                return self
+            def __exit__(self, *_args):
+                    return False
+            def read(self):
+                return b'{"status":"ok","orders":[]}'
+
+        headers = Message()
+        error = HTTPError(
+            "https://api.nobitex.ir/market/orders/list", 503,
+            "Service Unavailable", headers,
+            io.BytesIO(b'{"message":"temporary upstream failure"}'),
+        )
+        urlopen_mock.side_effect = [error, Response()]
+        client = NobitexAccount()
+        client.api_key = "test-public-key"
+        client.private_key = "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE="
+        with patch("live.account._nobitex_signature", side_effect=["sig-before", "sig-after"]):
+            result = client.open_orders()
+        self.assertEqual(result, [])
+        self.assertEqual(urlopen_mock.call_count, 2)
+        self.assertEqual(urlopen_mock.call_args_list[0].args[0].headers["Nobitex-timestamp"], "1000")
+        self.assertEqual(urlopen_mock.call_args_list[1].args[0].headers["Nobitex-timestamp"], "1001")
+        self.assertEqual(urlopen_mock.call_args_list[1].args[0].headers["Nobitex-signature"], "sig-after")
+        sleep_mock.assert_called_once_with(0.5)
+
+    @patch("live.account.time.sleep")
+    @patch("live.account.urlopen")
     def test_read_only_get_retries_transient_timeout(self, urlopen_mock, sleep_mock):
         class Response:
             def __enter__(self):
