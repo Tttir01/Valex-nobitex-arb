@@ -53,8 +53,20 @@ class BalanceGateTests(unittest.TestCase):
         output = "\n".join(captured.output)
         self.assertIn("unit=TMN", output)
         self.assertNotIn("raw_unit=RLS", output)
-        self.assertIn("status=available", output)
+        self.assertIn("status=readable_schema", output)
         self.assertNotIn("1000000", output)
         self.assertNotIn("200000", output)
+
+
+    def test_zero_balance_is_schema_readable_not_claimed_available(self):
+        from live.balance_gate import log_balance_snapshot
+        with self.assertLogs("live.balance", level="INFO") as captured:
+            count = log_balance_snapshot("nobitex", [
+                {"currency": "meme", "activeBalance": "0"}
+            ])
+        self.assertEqual(count, 1)
+        output = "\\n".join(captured.output)
+        self.assertIn("status=readable_schema", output)
+        self.assertNotIn("status=available", output)
 
 if __name__=="__main__": unittest.main()
