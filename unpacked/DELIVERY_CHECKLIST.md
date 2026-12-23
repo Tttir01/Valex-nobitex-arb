@@ -279,3 +279,35 @@ Scope: Wallex and Nobitex only; READ-ONLY/PAPER. No real order, cancellation, wi
 - The dedicated Wallex WebSocket 503 limitation remains from prior probe evidence; REST is the verified path.
 - Freshness remains <=180 seconds; stale, missing timestamp, unknown cache status and Cache HIT remain rejected. No threshold was relaxed.
 - Main remains unchanged. No merge or live exchange mutation was performed.
+
+
+## Automation verification — 2026-12-23 (fresh run, HEAD 10ba24f)
+
+Scope remains Wallex + Nobitex only; READ-ONLY/PAPER. No live orders, cancellations, transfers, withdrawals, live enablement, merge, or main-branch mutation.
+
+### Fresh ref and CI evidence
+- Branch HEAD: 10ba24f4c58ddcb5166c854f36137779ed40dd8d; main HEAD: 7761e4081b9d8df52bd494520a47a12b2aa6ea65.
+- Direct compare main...branch: 361 commits ahead, 0 behind. Compare from previous documented scanner code b811133 to current HEAD shows exactly two commits, both touching only this checklist; scanner code has not changed since b811133.
+- Latest Python validation: Run 51254449943 on exact HEAD 10ba24f4c58ddcb5166c854f36137779ed40dd8d; completed success. Job 158321374717 completed all substantive steps: secret-presence check (values not printed), dependencies, authenticated read-only endpoints, compile/tests/imports/public API smoke tests, artifact upload.
+- Validation log: 297 tests passed in 14.089 seconds; imports OK; Wallex BTCUSDT PASS; Nobitex BTCUSDT PASS. WALLEX fallback regression explicitly discarded Cache HIT and rejected the individual fallback when its response was cached. Unknown cache state and unavailable timestamps remain fail-closed.
+- Artifact 17629427548 (python-validation-report, 272 bytes) exists and is not expired.
+
+### Latest full scanner evidence (not on current HEAD)
+- Latest available autonomous full scan remains Run 51007412557 on code SHA b811133, dated 2026-12-22; it completed all 23 job steps successfully. No full autonomous scan has been run on exact current HEAD 10ba24f4c58ddcb5166c854f36137779ed40dd8d; do not treat the older scan as current-head operational validation.
+- Its REST bulk Wallex response was HTTP 200, Cache MISS, request-cache-bypass true, 338 books accepted after 32 market-stats rejections. The response header Date delta was 0.445 seconds and the conservative response-age bound was 0.445..1.445 seconds; freshness gate remained <=180 seconds.
+- Single-exchange result: Wallex 338 accepted books / 0 qualified triangles; Nobitex 574 accepted / 0 qualified triangles. No stale candidates passed.
+- PostgreSQL integration log: three filled legs true, duplicate replay true, rollback verified true. Fresh-process retry reported duplicate=true and risk_unchanged=true. This is test/audit evidence, not proof of continuous production deployment.
+
+### Paper and workflow safety audit
+- unpacked/live/triangle_paper.py checks TRIANGLE_PAPER_DB_REQUIRED; current .github/workflows/arbitrage-autonomous-agent.yml single-exchange job explicitly sets it to true. PostgreSQL path rejects non-PAPER/live-enabled configuration and requires exactly three normalized legs.
+- unpacked/live/triangle_paper_store_postgres.py uses one transaction, a shared advisory risk lock, locks daily risk state, checks three pre-existing filled legs for duplicate replay, enforces current/projected daily loss, inserts all three filled legs and updates risk state atomically.
+- Workflow still restores/saves local JSON files using Actions cache for non-DB triangle/Paper state and Telegram outbox. Cache restore/save is workflow state transport, not a durable transactional database guarantee. The PostgreSQL journal is the durable source for the three-leg triangle store; persistence of all other runner state across arbitrary runners remains a deployment gate.
+- Telegram tests cover corrupt/non-object state fail-closed, all qualifying opportunities, multipart resume, and late-part resume. Telegram Bot API still cannot provide exactly-once acknowledgement for ambiguous network outcomes.
+- WebSocket probe remains a separate open gate; REST is the validated fallback. Do not infer WebSocket health from REST success.
+
+### Remaining release gates
+1. Run the complete autonomous scanner on exact HEAD 10ba24f4c58ddcb5166c854f36137779ed40dd8d; current evidence is Python validation on HEAD plus full scanner on parent code.
+2. Demonstrate consecutive scheduled runs with DB state continuity and no reliance on ephemeral runner-local files for critical state.
+3. Reconcile ambiguous Telegram sends operationally; do not blindly retry an outcome that may already have been accepted.
+4. Repeat the dedicated Wallex WebSocket probe; retain REST fallback and do not weaken the 180-second freshness rule.
+5. Preserve the explicit live-trading lock and require all release gates before declaring delivery.
