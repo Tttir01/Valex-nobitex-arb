@@ -242,3 +242,40 @@ Scope: `Tttir01/Valex-nobitex-arb`, branch `fix/wallex-triangle-freshness-paper`
 8. Test Telegram multipart recovery with a controlled bot/chat and an operator reconciliation record for ambiguous sends; never auto-retry ambiguous delivery.
 9. Re-run the dedicated Wallex WebSocket probe and document whether the 503 persists; retain REST as fallback.
 10. Complete operator runbook, rollback/recovery instructions, and final permission review; stop code changes only after every release gate has evidence.
+
+
+## Automation verification — 2026-12-23 (current branch head 15e2c4b)
+
+Scope: Wallex and Nobitex only; READ-ONLY/PAPER. No real order, cancellation, withdrawal, transfer, live enablement, merge, or main-branch update.
+
+### Ref and commit evidence
+- Branch head: 15e2c4b8b0b99e336d00626ec3cfe87f15bd0223, commit message "Record current-head validation and scanner evidence" (2026-12-22).
+- Main: 7761e4081b9d8df52bd494520a47a12b2aa6ea65, unchanged.
+- Compare main...branch: 360 commits ahead, 0 behind.
+- The current HEAD commit changes only this checklist (+42 lines); scanner implementation is unchanged from parent b8111336360cc88b88fdebfe56ca38b9b1b60d72.
+
+### Ten independent technical activities
+1. Ref integrity: fetched branch and main refs; verified exact SHAs and unchanged main.
+2. History/diff review: compared main to branch and inspected current HEAD patch; only DELIVERY_CHECKLIST.md changed.
+3. Latest Actions inventory: enumerated the newest 12 branch runs; distinguished completed, failed, cancelled and successful results. No in-progress run was treated as successful.
+4. Current-head Python job audit: Run 51043148830 (#418), job 157596130239, completed success; 8 substantive steps succeeded, conditional failure steps were skipped.
+5. Python regression log audit: 297 tests passed in 11.085 seconds; application imports passed.
+6. Authenticated REST audit: Wallex and Nobitex read-only authentication checks both PASS; no order submitted. Public BTCUSDT smoke tests were part of this validation workflow.
+7. Artifact audit: Run 51043148830 uploaded non-expired python-validation-report artifact 17540836307 (272 bytes).
+8. Latest autonomous scanner audit: Run 51007412557 (#504) on parent code SHA b811133 completed success; its read-only-scan job 157475181408 completed all 23 steps successfully.
+9. Scanner regression and safety log audit: 297 tests passed in 12.746 seconds; logs explicitly show stale/missing timestamps rejected, Cache HIT restore-key used only for workflow state (not market data), and the market scan produced 0 qualifying cross-exchange opportunities, 0 Paper attempts, 0 Paper executions. It received 293/293 books; 33 invalid, including 6 empty, 25 wide; 31 Wallex recoveries failed, 2 stats divergences, and 1 stale Wallex candidate was suppressed. 519 candidates were below minimum.
+10. Independent single-exchange and durable Paper audit: Wallex accepted 338 books / 0 qualifying triangles; Nobitex accepted 574 / 0 qualifying triangles. PostgreSQL audit reported 2 prior executions and 4 filled legs with matching risk/ledger PnL 17,623.44398340 Toman. Fresh-process retry was duplicate=true and risk_unchanged=true; rollback-only three-leg fixture passed.
+11. Telegram regression audit: current tests cover corrupt/non-object state fail-closed, multipart chunk resume, all qualifying opportunities beyond 20, and rate limiting. Actual external exactly-once acknowledgement remains unavailable; ambiguous send cannot be safely auto-retried.
+12. Workflow configuration audit: autonomous workflow sets PAPER_MODE=true and ENABLE_LIVE_TRADING=false, requires durable DB for Paper, and keeps cross-exchange and single-exchange scans separate. The separate public-market scan workflow is public-scan-only and is not evidence of authenticated Paper persistence.
+13. Paper store/schema audit: triangle journal uses one PostgreSQL transaction and shared advisory risk lock; schema constrains exchange to Wallex/Nobitex and leg index to 1..3. Unit and rollback-only integration tests cover three filled legs, idempotent replay, incomplete execution quarantine, daily-loss rejection and rollback.
+14. Delivery gate update: this addendum records current evidence and leaves production deployment, consecutive scheduled-run durability and Telegram acknowledgement as open gates.
+
+### Current evidence and open gates
+- Python validation is green on exact current HEAD 15e2c4b.
+- Latest full autonomous scanner is green on parent code SHA b811133; current HEAD differs only in this checklist. The autonomous workflow has not been rerun on the exact documentation-only HEAD.
+- Cross-exchange and both single-exchange scans found no qualifying opportunity in Run 504. No Paper execution was made in that scan.
+- Run 504's durable audit and isolated tests passed, but this does not prove durable state across separate production runner environments; the workflow still uses Actions cache restore/save for local triangle state.
+- The prior unresolved Telegram ambiguous-acceptance limitation remains.
+- The dedicated Wallex WebSocket 503 limitation remains from prior probe evidence; REST is the verified path.
+- Freshness remains <=180 seconds; stale, missing timestamp, unknown cache status and Cache HIT remain rejected. No threshold was relaxed.
+- Main remains unchanged. No merge or live exchange mutation was performed.
