@@ -350,3 +350,18 @@ Scope: READ-ONLY/PAPER only; no live orders, cancellations, transfers, main-bran
 - Obtain an operational Telegram delivery acknowledgement or operator reconciliation for ambiguous sends.
 - Keep WebSocket as unavailable unless a new probe explicitly passes; current REST success is not WebSocket evidence.
 - Final handoff remains blocked until all above gates and runtime permission review pass.
+
+
+## Current-head Python validation — 2026-12-23 (verified 2026-12-24)
+
+- Branch head validated: `10ba24f4c58ddcb5166c854f36137779ed40dd8d`.
+- [x] Python validation Run 51254449943 completed `success` on this exact branch SHA.
+- [x] Job `validate` (158321374717) completed; all substantive steps succeeded.
+- [x] Regression log: 297 tests passed in 14.089s; application imports passed.
+- [x] Authenticated READ-ONLY checks: Wallex PASS; Nobitex PASS. No order was submitted.
+- [x] Public REST smoke checks: Wallex BTCUSDT PASS; Nobitex BTCUSDT PASS.
+- [x] Non-expired artifact `python-validation-report`, ID 17629427548, uploaded.
+- [ ] This is Python validation only; it is not a full autonomous scanner run. A scheduled workflow lookup for this exact SHA returned no run.
+- [ ] The full current-head operational scan, consecutive-run persistence, deployed PostgreSQL recovery, and Telegram ambiguous-send reconciliation remain release gates.
+- Node.js 20 deprecation warning was emitted by the runner; it did not fail the job.
+- No live exchange mutation, merge, or main-branch update was performed.
