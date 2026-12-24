@@ -375,3 +375,38 @@ Scope: READ-ONLY/PAPER only; no live orders, cancellations, transfers, main-bran
 - The same run's authenticated read-only checks passed for Wallex and Nobitex, and its public BTCUSDT API smoke checks passed for both venues. No order submission was performed.
 - Full autonomous scanner run `51540044013` on commit `574da3c` remained in progress at the last check; no operational result is inferred from a running job.
 - Next diagnostic: inspect the deployed PostgreSQL foreign-key definition and test cleanup behavior read-only. Do not alter production constraints or delete non-test records as part of diagnosis.
+
+
+## 2026-12-24 scheduled engineering audit — branch HEAD 8a25901
+
+Scope: `Tttir01/Valex-nobitex-arb`, branch `fix/wallex-triangle-freshness-paper` only. No main update, merge, live order, cancellation, or transfer was performed.
+
+### Ten independently evidenced activities
+
+1. Refreshed both branch refs. Branch HEAD was `8a25901ae17b00913bd180b82c3781221ee71558`; main remained `7761e4081b9d8df52bd494520a47a12b2aa6ea65`.
+2. Compared branch to main: 368 commits ahead, 0 behind. Compare base is main; no merge performed.
+3. Compared scanner SHA `2c2ddad4bcf8d1222bf944e3b4171c70f1ab47d5` with HEAD: the only difference is this checklist file (10 added lines before this addendum). Thus scanner code tree is identical, but no claim is made that the scanner workflow ran on the documentation-only HEAD SHA.
+4. Audited exact-HEAD Python Validation Run [51540236108](https://github.com/Tttir01/Valex-nobitex-arb/actions/runs/51540236108), job `validate` 159287134979: all substantive steps succeeded; 301 tests passed in 7.569s, imports passed, authenticated READ-ONLY Wallex and Nobitex checks passed. No order was submitted.
+5. Audited scanner Run [51540049109](https://github.com/Tttir01/Valex-nobitex-arb/actions/runs/51540049109), job `read-only-scan` 159287200269: all 23 steps succeeded, including restore/save, regression, cross-exchange scan, journal audit, fresh-process idempotency, rollback-only three-leg PostgreSQL fixture, and separate single-exchange scan. It ran on `2c2ddad`, whose code tree matches HEAD; the only intervening change was documentation.
+6. Read scanner logs: 301 tests passed in 7.377s. Cross-exchange summary: 293/293 books received; 38 invalid (5 empty, 33 wide); 38 Wallex recovery failures; 510 below-minimum candidates; 0 qualifying opportunities; 0 Paper attempts/executions. Do not interpret a green workflow as a profitable market result.
+7. Audited live REST/freshness: Wallex bulk was HTTP 200, explicit Cache MISS, request cache bypass, 340 usable market-stat books, response-age bounds 0.248–1.248s. The response itself did not provide an exchange timestamp. Cache HIT fallback is explicitly rejected in regression logs. Nobitex bulk accepted 574 books. Separate triangle scans: Wallex 340 accepted / 0 qualified; Nobitex 574 accepted / 0 qualified. The <=180s freshness rule remains unchanged.
+8. Audited durable journal recovery and risk gate: log reports `backend=postgresql checked=2 unresolved=2 integrity_ok=true safe_to_submit=false`; the application explicitly says no automatic retry and manual reconciliation is required. Paper attempts remained zero. This is a hard safety block, not a successful recovery.
+9. Audited Paper journal and Telegram: `PAPER_DB_AUDIT_OK executions=2 filled_legs=4` with matching risk/ledger PnL 17,623.44398340 Toman; fresh-process retry returned duplicate=true and risk_unchanged=true; rollback-only three-leg fixture reported three_filled_legs=true, duplicate_replay=true, rollback_verified=true. Telegram tests include empty/corrupt state fail-closed, multipart resume/rate limiting, and all 27 qualifying opportunities visible in a synthetic test. External ambiguous-send acknowledgement remains unavailable.
+10. Investigated older failed validation Run [51540044019](https://github.com/Tttir01/Valex-nobitex-arb/actions/runs/51540044019): 300 tests discovered; one PostgreSQL order-journal integration test errored during cleanup with FK violation on `exchange_order_events_exchange_client_order_id_fkey`. The fixture deletes event rows before parent order rows, but the referenced production schema/constraint definition was not available at the checked paths. No speculative SQL or production mutation was made. Later validation on current HEAD passed; the cleanup issue remains a test-fixture reliability item to resolve against the actual migration/schema.
+
+### Artifacts and current-head evidence
+
+- Scanner artifact: `arbitrage-read-only-agent-51540049109`, ID 17749101601, non-expired.
+- Exact-HEAD validation artifact: `python-validation-report`, ID 17749775026, non-expired.
+- Exact-HEAD Python validation is green. Full scanner evidence is from the immediately preceding code-identical SHA `2c2ddad`, not the documentation-only HEAD itself.
+
+### Release gates still open
+
+- Resolve and manually reconcile the two persistent unresolved order-journal records; keep `safe_to_submit=false` until independently verified.
+- Fix the PostgreSQL integration cleanup FK failure only after inspecting the deployed migration/constraint and ensuring test-owned rows are deleted in dependency order.
+- Obtain repeated scheduled scanner runs with the same code and verified durable DB state across independent runners.
+- Obtain operator-visible Telegram acknowledgement/reconciliation for ambiguous sends.
+- WebSocket availability remains unproven; REST is the currently verified path.
+- Continue diagnosing invalid/wide/empty Wallex books and recovery failures without weakening Cache MISS, fail-closed, or 180-second freshness.
+
+No live trading, order submission, cancellation, transfer, main update, or merge occurred.
