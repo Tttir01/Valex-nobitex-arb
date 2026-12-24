@@ -295,6 +295,28 @@ class OpportunityNotifyTests(unittest.TestCase):
         self.assertEqual(sleep.call_count, len(send.call_args_list) - 1)
         self.assertTrue(all(call.args == (1.1,) for call in sleep.call_args_list))
 
+    def test_empty_multipart_outbox_fails_closed_and_preserves_alert_keys(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            state_path = Path(tmp) / "history.json"
+            original = {
+                "__telegram_outbox_v1__": {
+                    "alert_keys": ["BTCUSDT|wallex|nobitex"],
+                    "chunks": [],
+                    "next_part": 0,
+                    "report_id": "empty",
+                    "sent_at": 1234,
+                }
+            }
+            state_path.write_text(json.dumps(original), encoding="utf-8")
+            with patch.dict("os.environ", {
+                "TELEGRAM_BOT_TOKEN": "test-token",
+                "TELEGRAM_CHAT_ID": "test-chat",
+                "TELEGRAM_ALERT_STATE": str(state_path),
+            }), patch("live.opportunity_notify.send_message") as send:
+                self.assertEqual(notify_opportunities([]), 0)
+            send.assert_not_called()
+            self.assertEqual(json.loads(state_path.read_text(encoding="utf-8")), original)
+
     def test_multipart_failure_resumes_from_last_confirmed_chunk(self):
         diagnostics = [{
             "symbol": f"RESUME{i:03d}USDT",
