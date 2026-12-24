@@ -365,3 +365,13 @@ Scope: READ-ONLY/PAPER only; no live orders, cancellations, transfers, main-bran
 - [ ] The full current-head operational scan, consecutive-run persistence, deployed PostgreSQL recovery, and Telegram ambiguous-send reconciliation remain release gates.
 - Node.js 20 deprecation warning was emitted by the runner; it did not fail the job.
 - No live exchange mutation, merge, or main-branch update was performed.
+
+
+## 2026-12-24 follow-up — Telegram outbox and validation gate
+
+- Telegram multipart outbox validation now rejects an empty chunk list and blank chunk values. An empty outbox must not be treated as a delivered report or advance alert cooldown keys.
+- Regression test: `test_empty_multipart_outbox_fails_closed_and_preserves_alert_keys` in `tests/test_opportunity_notify.py`. The test commit is newer than validation run `51540044019`; that run therefore does not include this test.
+- Validation run `51540044019` completed with failure: 300 tests were discovered and one PostgreSQL integration test errored during cleanup with a foreign-key violation on `private.exchange_order_events`. The failure is in `test_postgres_order_store_integration.py:65`; do not treat the job as green.
+- The same run's authenticated read-only checks passed for Wallex and Nobitex, and its public BTCUSDT API smoke checks passed for both venues. No order submission was performed.
+- Full autonomous scanner run `51540044013` on commit `574da3c` remained in progress at the last check; no operational result is inferred from a running job.
+- Next diagnostic: inspect the deployed PostgreSQL foreign-key definition and test cleanup behavior read-only. Do not alter production constraints or delete non-test records as part of diagnosis.
