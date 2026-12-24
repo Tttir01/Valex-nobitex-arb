@@ -90,7 +90,7 @@ def _send_pending_outbox(path: Path, state: dict) -> tuple[bool, bool]:
     if not isinstance(pending, dict):
         return False, True
     chunks = pending.get("chunks")
-    if not isinstance(chunks, list) or not all(isinstance(part, str) for part in chunks):
+    if not isinstance(chunks, list) or not chunks or not all(isinstance(part, str) and part for part in chunks):
         log.error("Telegram outbox is invalid; refusing to discard pending report")
         return True, False
     try:
