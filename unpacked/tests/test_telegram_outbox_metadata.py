@@ -30,6 +30,15 @@ class TelegramOutboxMetadataTests(unittest.TestCase):
     def test_duplicate_or_blank_alert_keys_fails_closed_before_send(self):
         self._check_rejected({"chunks": ["part 1"], "next_part": 0, "sent_at": 100, "alert_keys": ["BTC", "BTC"]})
 
+    def test_string_checkpoint_fails_closed_before_send(self):
+        self._check_rejected({"chunks": ["part 1"], "next_part": "0", "sent_at": 100, "alert_keys": ["BTC"]})
+
+    def test_float_checkpoint_fails_closed_before_send(self):
+        self._check_rejected({"chunks": ["part 1"], "next_part": 0.0, "sent_at": 100, "alert_keys": ["BTC"]})
+
+    def test_boolean_checkpoint_fails_closed_before_send(self):
+        self._check_rejected({"chunks": ["part 1"], "next_part": False, "sent_at": 100, "alert_keys": ["BTC"]})
+
 
 if __name__ == "__main__":
     unittest.main()
