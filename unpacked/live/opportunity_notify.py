@@ -93,12 +93,15 @@ def _send_pending_outbox(path: Path, state: dict) -> tuple[bool, bool]:
     if not isinstance(chunks, list) or not chunks or not all(isinstance(part, str) and part for part in chunks):
         log.error("Telegram outbox is invalid; refusing to discard pending report")
         return True, False
-    try:
-        next_part = int(pending.get("next_part", 0))
-    except (TypeError, ValueError):
-        log.error("Telegram outbox checkpoint is invalid; refusing to discard pending report")
+    raw_next_part = pending.get("next_part", 0)
+    # JSON checkpoints are written as integers by this module. Do not coerce
+    # strings, floats, or booleans: accepting them can hide malformed/corrupt
+    # delivery state and advance the outbox from an ambiguous position.
+    if type(raw_next_part) is not int:
+        log.error("Telegram outbox checkpoint is not an integer; refusing to discard pending report")
         return True, False
-    if isinstance(pending.get("next_part", 0), bool) or next_part < 0 or next_part > len(chunks):
+    next_part = raw_next_part
+    if next_part < 0 or next_part > len(chunks):
         log.error("Telegram outbox checkpoint is out of range; refusing to discard pending report")
         return True, False
     sent_at = pending.get("sent_at")
