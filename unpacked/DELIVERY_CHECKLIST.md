@@ -410,3 +410,27 @@ Scope: `Tttir01/Valex-nobitex-arb`, branch `fix/wallex-triangle-freshness-paper`
 - Continue diagnosing invalid/wide/empty Wallex books and recovery failures without weakening Cache MISS, fail-closed, or 180-second freshness.
 
 No live trading, order submission, cancellation, transfer, main update, or merge occurred.
+
+
+## 2026-12-25 scheduled audit — current HEAD a875d85c049bf373b52e55685731e221fdb4f83f
+
+Scope: Wallex and Nobitex only; READ-ONLY/PAPER. No main update, merge, order submission, cancellation, or transfer.
+
+### Fresh evidence
+- Branch HEAD: `a875d85c049bf373b52e55685731e221fdb4f83f`; main: `7761e4081b9d8df52bd494520a47a12b2aa6ea65`; compare: 369 ahead, 0 behind.
+- Python validation Run [51574566445](https://github.com/Tttir01/Valex-nobitex-arb/actions/runs/51574566445) ran on exact HEAD and completed success. Job `validate` (159401260014): substantive steps succeeded; 301 tests passed in 13.951s; imports and public REST smoke checks for Wallex/Nobitex passed. Artifact `python-validation-report` ID 17763072462 is not expired.
+- Autonomous scanner Run [51540049109](https://github.com/Tttir01/Valex-nobitex-arb/actions/runs/51540049109) ran on `2c2ddad`. Compare from that SHA to current HEAD shows exactly two commits and only `unpacked/DELIVERY_CHECKLIST.md` changed; scanner code is unchanged. All 23 substantive scanner steps succeeded.
+- Cross-exchange: 293/293 books received; 38 invalid (5 empty, 33 wide); 38 Wallex recovery failures; 510 below-minimum candidates; 0 qualifying opportunities; 0 Paper attempts/executions. Telegram scan report sent.
+- Separate triangle scans: Wallex 340 accepted / 0 qualified; Nobitex 574 accepted / 0 qualified. Wallex bulk was HTTP 200, explicit Cache MISS and request cache bypass; response-age bounds 0.248–1.248s. Exchange event timestamp was not provided, so response age is not represented as exchange-event freshness. The <=180s rule and fail-closed timestamp tests remain mandatory.
+- Durable order journal recovery reported `backend=postgresql checked=2 unresolved=2 integrity_ok=true safe_to_submit=false`. This is a release blocker. The separate exchange open-order API check reported no unresolved exchange open orders; it does not clear the two persistent journal records.
+- Paper audit reconciled 2 executions / 4 filled pair legs and PnL 17,623.44398340 Toman. Fresh-process pair replay was duplicate=true with risk unchanged; rollback-only three-leg PostgreSQL fixture passed. These do not authorize execution while the durable order journal remains unresolved.
+- Historical validation Run [51540044019](https://github.com/Tttir01/Valex-nobitex-arb/actions/runs/51540044019) failed 1 of 300 tests during PostgreSQL order-journal integration cleanup with FK violation on `exchange_order_events_exchange_client_order_id_fkey`. The test already deletes matching event rows before parent order rows. Checked migration `001_exchange_order_journal.sql` defines a differently named FK with ON DELETE CASCADE; deployed schema/constraint may differ. Do not change cleanup SQL or production schema until the actual deployed constraint and test-owned rows are inspected. A later scanner run passed this test, but the earlier cleanup anomaly remains open.
+- Telegram multipart checkpoint tests pass, but ambiguous network delivery can still duplicate the unconfirmed chunk; no external acknowledgement/reconciliation evidence is available.
+
+### Release gate
+- Keep `safe_to_submit=false`; do not clear, retry, delete, or mutate the two unresolved journal records automatically.
+- Manual read-only inspection/reconciliation of those records is required. Direct DB inspection was not attempted in this audit because the connected Supabase context exposes two accounts and the intended project/account mapping is not unambiguous; do not guess an account or project.
+- No full autonomous scanner run exists on exact HEAD; the latest scanner evidence is code-identical except for this checklist. Obtain an exact-head scheduled run and repeated consecutive runs.
+- Resolve the PostgreSQL cleanup/schema discrepancy only after read-only inspection of the deployed FK definition.
+
+No live order, cancellation, transfer, main update, or merge occurred.
