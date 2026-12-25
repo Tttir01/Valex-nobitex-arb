@@ -434,3 +434,14 @@ Scope: Wallex and Nobitex only; READ-ONLY/PAPER. No main update, merge, order su
 - Resolve the PostgreSQL cleanup/schema discrepancy only after read-only inspection of the deployed FK definition.
 
 No live order, cancellation, transfer, main update, or merge occurred.
+
+
+## 2026-12-25 follow-up — Telegram outbox metadata integrity
+
+- Validation on commit 8a25901 completed successfully: run 51540236108, job 159287134979; 301 tests passed, imports and public BTCUSDT smoke checks passed, authenticated read-only checks for Wallex and Nobitex passed.
+- Review of the multipart outbox found that malformed `sent_at` or `alert_keys` metadata could be accepted after message delivery, allowing the outbox to be deleted without recording valid cooldown keys. This could cause repeated alert delivery after a malformed persisted state.
+- Updated `live/opportunity_notify.py` to validate checkpoint type, nonnegative integer `sent_at`, a list of non-empty unique alert keys, and to preserve the pending outbox when metadata is invalid.
+- Added `tests/test_telegram_outbox_metadata.py` with regression cases for missing timestamp, non-list alert keys, and duplicate alert keys. These tests are newly committed and are NOT covered by run 51540236108.
+- Current branch HEAD after code and test commits: `2538c6fc4956efefa9eedec2db70317f1c1e7283`. No push-triggered workflow run was returned for this exact SHA at the time of this check; do not infer test success.
+- Workflow audit: autonomous scanner has separate cross-exchange and single-exchange steps, sets `ENABLE_LIVE_TRADING=false`, and requires durable PostgreSQL for both PAPER paths. It also restores/saves JSON state through GitHub Actions cache; cache is not a substitute for the durable PostgreSQL ledger.
+- Remaining release gate: run Python validation and the complete autonomous scanner on the exact current HEAD, then verify consecutive-run state restoration and live REST freshness. No main-branch change, merge, exchange order, cancellation, or transfer was performed.
