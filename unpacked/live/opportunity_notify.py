@@ -98,8 +98,16 @@ def _send_pending_outbox(path: Path, state: dict) -> tuple[bool, bool]:
     except (TypeError, ValueError):
         log.error("Telegram outbox checkpoint is invalid; refusing to discard pending report")
         return True, False
-    if next_part < 0 or next_part > len(chunks):
+    if isinstance(pending.get("next_part", 0), bool) or next_part < 0 or next_part > len(chunks):
         log.error("Telegram outbox checkpoint is out of range; refusing to discard pending report")
+        return True, False
+    sent_at = pending.get("sent_at")
+    alert_keys = pending.get("alert_keys")
+    if (isinstance(sent_at, bool) or not isinstance(sent_at, int) or sent_at < 0
+            or not isinstance(alert_keys, list)
+            or any(not isinstance(key, str) or not key.strip() for key in alert_keys)
+            or len(alert_keys) != len(set(alert_keys))):
+        log.error("Telegram outbox delivery metadata is invalid; refusing to send or discard pending report")
         return True, False
 
     try:
@@ -126,12 +134,8 @@ def _send_pending_outbox(path: Path, state: dict) -> tuple[bool, bool]:
         )
         return True, False
 
-    sent_at = pending.get("sent_at")
-    alert_keys = pending.get("alert_keys", [])
-    if isinstance(alert_keys, list):
-        for key in alert_keys:
-            if isinstance(key, str):
-                state[key] = sent_at
+    for key in alert_keys:
+        state[key] = sent_at
     del state[_OUTBOX_KEY]
     try:
         _persist_state(path, state)
