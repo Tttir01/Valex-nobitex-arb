@@ -501,3 +501,30 @@ The connected Supabase accounts were enumerated read-only. The only active proje
 - Keep `safe_to_submit=false`. Do not retry, cancel, delete, overwrite, or mark either quarantined record filled/canceled.
 - The next permitted investigation is a read-only authenticated lookup of the exact Nobitex order ID and a separate Wallex reconciliation using the available intent metadata, with account/API errors captured without exposing credentials. If those lookups remain unavailable, operator-side exchange statements/support evidence are required.
 - Only after both records are reconciled can an explicitly reviewed, forward-only schema migration be considered. No migration or DDL was applied in this review.
+
+
+## 2026-12-26 root-cause correction — production database was used by an integration test
+
+A read-only comparison of the two quarantined rows against `unpacked/tests/test_postgres_order_store_integration.py` identifies them as test fixtures, not evidence of real exchange submissions:
+
+- The test creates client IDs as `w-<20 hex>` for Wallex and `n-<20 hex>` for Nobitex, with BTCUSDT buy quantity 2 and limit price 50,000.
+- The deployed rows match those exact venue-specific client-ID patterns. The Nobitex exchange-order ID has the literal `test-` prefix and its stored fixture snapshot is exactly 0.5 filled / 1.5 remaining. The Wallex fixture is explicitly marked lookup-failed with no exchange-order ID.
+- Each fixture has 15 journal events. The test code itself calls `register_intent`, `begin_submission`, `record_snapshot`, and `mark_lookup_failed`; its docstring says it never calls exchange APIs or submits an order.
+- The Python validation workflow previously passed the operational `SUPABASE_DB_URL` into the full unit-test process. Thus the optional integration test wrote synthetic fixture rows into the same durable journal used by the scanner. The scanner subsequently retried read-only status lookups for those synthetic IDs and added repeated `status_lookup_failed` events. This explains the two persistent unresolved records and the `safe_to_submit=false` gate.
+- The historical FK cleanup failure is consistent with a cleanup/concurrency race against the scanner on the same database, but that precise race has not yet been reproduced. The deployed FK remains NO ACTION while the checked-in SQL declares ON DELETE CASCADE.
+
+### Corrective code change
+
+- `unpacked/tests/test_postgres_order_store_integration.py` now requires `SUPABASE_TEST_DB_URL` and passes it explicitly to `PostgresExchangeOrderStore(dsn=...)`. It no longer reads `SUPABASE_DB_URL`.
+- `.github/workflows/test-python.yml` now supplies only the dedicated `SUPABASE_TEST_DB_URL` secret to the test step, not the operational database URL.
+- `unpacked/tests/test_workflow_safety_contract.py` adds a regression assertion that the integration test and workflow cannot fall back to the operational database variable.
+- Validation Run [51898059730](https://github.com/Tttir01/Valex-nobitex-arb/actions/runs/51898059730) completed success on commit `11d0d4ddbd06454df83ba9181d373e8b473f9a82`. It ran 308 tests successfully with 1 skipped; the new dedicated-test-database safety contract passed. The optional PostgreSQL integration test was skipped because no dedicated test database URL was configured. Compile, imports, authenticated read-only checks, and public REST smoke checks passed. Artifact: python-validation-report, ID 17892865990; report says RESULT=PASS.
+- No production database rows were deleted or modified. The two confirmed fixture rows remain quarantined, so `safe_to_submit=false` remains in force until a separately reviewed cleanup is performed. Do not auto-delete them or relax the startup gate.
+- The latest autonomous scanner run for the corrected code head was still pending at the time of this update; do not infer a scanner result from the successful Python validation.
+
+### Remaining database actions
+
+1. Keep the operational journal untouched and keep paper submission blocked.
+2. Provision a dedicated test database and set only `SUPABASE_TEST_DB_URL` for integration testing; do not point it at the operational Arbix database.
+3. Reproduce cleanup under the deployed NO ACTION FK in an isolated test database, including concurrent scanner activity, then add a deterministic regression.
+4. Prepare a separately reviewed, transaction-scoped cleanup of only the confirmed synthetic fixture rows. No cleanup has been executed.
