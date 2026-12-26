@@ -528,3 +528,46 @@ A read-only comparison of the two quarantined rows against `unpacked/tests/test_
 2. Provision a dedicated test database and set only `SUPABASE_TEST_DB_URL` for integration testing; do not point it at the operational Arbix database.
 3. Reproduce cleanup under the deployed NO ACTION FK in an isolated test database, including concurrent scanner activity, then add a deterministic regression.
 4. Prepare a separately reviewed, transaction-scoped cleanup of only the confirmed synthetic fixture rows. No cleanup has been executed.
+
+
+## 2026-12-26 scheduled verification — dedicated integration database guard
+
+### Repository and branch evidence
+- Repository: `Tttir01/Valex-nobitex-arb`.
+- Work branch: `fix/wallex-triangle-freshness-paper`; default/main SHA remains `7761e4081b9d8df52bd494520a47a12b2aa6ea65`.
+- GitHub compare reports the work branch ahead of main by 381 commits and 0 behind. No merge or main update was performed in this run.
+- The last independently verified safety-fix commit is `11d0d4ddbd06454df83ba9181d373e8b473f9a82` (`Guard against production database use in integration tests`). It is 5 commits after the previously reviewed Telegram checkpoint-test commit `78d46db5a38e63b9f6ec92f75f08db458ae9e195`; the current branch compare contains one additional commit beyond that safety-fix commit, so do not label `11d0d4d` as the branch HEAD without resolving the ref SHA.
+ 
+### CI evidence
+- Python validation Run [51898059730](https://github.com/Tttir01/Valex-nobitex-arb/actions/runs/51898059730): success; Job `160454771515`; 308 tests passed with 1 skipped; compile/import and authenticated read-only checks passed; public REST smoke checks for Wallex and Nobitex passed. Artifact `python-validation-report`, ID `17892865990`.
+- The skipped test is the optional live PostgreSQL order-journal integration test. It skipped because `SUPABASE_TEST_DB_URL` was not configured. This is intentional: it must not write test fixtures to operational `SUPABASE_DB_URL`.
+- Autonomous READ-ONLY scan Run [51898059739](https://github.com/Tttir01/Valex-nobitex-arb/actions/runs/51898059739): success; Job `160455443003`; artifact `arbitrage-read-only-agent-51898059739`, ID `17893165154`.
+- Scanner log: 293 markets requested/received; 41 invalid orderbooks; 6 empty Wallex books; 35 wide Wallex books; 41 Wallex recovery failures; 503 opportunities below minimum profit; 1 stale Wallex candidate suppressed; 0 qualifying cross-exchange opportunities; 0 Paper attempts/executions.
+- Single-exchange scan: Wallex 339 accepted books, 0 qualifying triangles; Nobitex 574 accepted books, 0 qualifying triangles. Bulk Wallex response was HTTP 200, Cache MISS, explicit cache bypass; response-age bounds 1.191–2.191 seconds. Nobitex sampled timestamps were fresh. The 180-second freshness rule was not relaxed.
+- Durable Paper audit reported 2 existing executions and 4 filled paired legs; Risk and ledger PnL both `17623.44398340` toman. Independent-process idempotency and three-leg PostgreSQL transaction/rollback fixtures passed.
+- Order-journal recovery still reported `checked=2 unresolved=2 integrity_ok=True safe_to_submit=False`. Keep submission blocked; do not delete, rewrite, retry, cancel, or mark either record resolved without read-only exchange evidence and a separately reviewed reconciliation.
+
+### Root-cause correction confirmed in source
+- `unpacked/tests/test_postgres_order_store_integration.py` now reads only `SUPABASE_TEST_DB_URL` and constructs `PostgresExchangeOrderStore(dsn=TEST_DATABASE_URL)`.
+- `.github/workflows/test-python.yml` passes only `SUPABASE_TEST_DB_URL` to the test step; it does not pass operational `SUPABASE_DB_URL` to unit tests.
+- `unpacked/tests/test_workflow_safety_contract.py` asserts that the integration test and workflow cannot fall back to the operational DB variable.
+- Commit `11d0d4ddbd06454df83ba9181d373e8b473f9a82` contains the regression contract. Validation Run 51898059730 passed it.
+- No production rows, exchange orders, cancellations, transfers, or live settings were changed.
+
+### Telegram and safety regression evidence
+- Validation logs show strict checkpoint tests for string, float, and Boolean values all passed and failed closed without sending.
+- Multipart recovery tests passed, including failure at part 25/29 and second-part failure; logs explicitly preserve the at-least-once duplicate caveat for ambiguous network delivery.
+- Triangle tests passed for three filled legs, replay idempotency, restart recovery, shared daily-loss guard, and atomic PostgreSQL transaction/rollback.
+- Cross-exchange and single-exchange scan paths remain separately tested; cache-hit and unavailable/invalid timestamps fail closed.
+
+### Remaining blockers
+1. Supply a genuinely separate `SUPABASE_TEST_DB_URL` and run the optional order-journal integration test; current run skipped it.
+2. Keep the two known unresolved synthetic journal fixtures quarantined. Verify their origin/read-only exchange status, then plan a reviewed, narrowly scoped cleanup; no cleanup has occurred.
+3. Diagnose the 41 Wallex recovery failures and 41 invalid books from this run without weakening validation.
+4. Revalidate the Wallex WebSocket path; successful REST does not prove WebSocket availability.
+5. Run consecutive scans against the same durable state and prove cross-run persistence.
+6. Keep live order submission, cancellation, and transfers disabled.
+
+### This run's disposition
+- Existing code and safety fixes were validated; no new trading logic or threshold relaxation was introduced.
+- This checklist update is documentation only. A new validation run for this documentation commit must complete before treating that new commit as CI-verified.
