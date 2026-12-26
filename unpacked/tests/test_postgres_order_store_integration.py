@@ -1,7 +1,8 @@
 """Optional live PostgreSQL integration tests for the durable order journal.
 
-These tests never call exchange APIs or submit orders. They run only when the
-SUPABASE_DB_URL GitHub secret is configured.
+These tests never call exchange APIs or submit orders. They run only against a
+separate test database supplied as SUPABASE_TEST_DB_URL. The operational
+SUPABASE_DB_URL is deliberately never used for test fixtures.
 """
 import os
 import unittest
@@ -10,10 +11,16 @@ from uuid import uuid4
 from live.exchange_order_store_postgres import PostgresExchangeOrderStore
 
 
-@unittest.skipUnless(os.getenv("SUPABASE_DB_URL"), "SUPABASE_DB_URL is not configured")
+TEST_DATABASE_URL = os.getenv("SUPABASE_TEST_DB_URL", "").strip()
+
+
+@unittest.skipUnless(
+    TEST_DATABASE_URL,
+    "SUPABASE_TEST_DB_URL is not configured; refusing to write fixtures to the operational journal",
+)
 class PostgresOrderJournalIntegrationTests(unittest.TestCase):
     def test_durable_intent_one_shot_gate_partial_fill_and_quarantine(self):
-        store = PostgresExchangeOrderStore()
+        store = PostgresExchangeOrderStore(dsn=TEST_DATABASE_URL)
         suffix = uuid4().hex[:20]
         records = [("wallex", "w-" + suffix), ("nobitex", "n-" + suffix)]
         try:
