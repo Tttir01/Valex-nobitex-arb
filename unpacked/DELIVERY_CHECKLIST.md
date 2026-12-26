@@ -474,3 +474,30 @@ Reviewed branch head `78d46db5a38e63b9f6ec92f75f08db458ae9e195` on 2026-12-26. T
 - Do not mark the system ready for paper submission while the persistent exchange-order journal has 2 unresolved records and `safe_to_submit=false`.
 - Resolve those records only by authorized, read-only inspection of the correct database/project and reconciliation against Wallex/Nobitex evidence. Do not guess the connected Supabase account or alter records.
 - Main was not changed; no merge, real order, cancellation, withdrawal, transfer, or live-mode activation occurred.
+
+
+## 2026-12-26 read-only Supabase reconciliation — unresolved exchange-order journal
+
+The connected Supabase accounts were enumerated read-only. The only active project whose name and private schema matched this repository's Arbix order-journal tables was the project named `Arbix` (status `ACTIVE_HEALTHY`). No database writes, migrations, deletes, or order actions were performed.
+
+### Confirmed database facts
+
+- `private.exchange_orders` contains two visible quarantined records, one for each supported venue. Both are `BTCUSDT` buy intents with `decision=quarantine` and `last_reason=status_lookup_failed:AccountAPIError`.
+- Nobitex record: exchange order ID is present; expected quantity 2, filled quantity 0.5, remaining quantity 1.5. Its status is unresolved; do not infer whether the remainder is still open, canceled, or otherwise completed.
+- Wallex record: exchange order ID is absent; expected quantity 2, filled quantity 0, remaining quantity 2. Its status is unresolved.
+- Event aggregation shows 12 `status_lookup_failed:AccountAPIError` events for Nobitex, 12 for Wallex, and one additional Wallex `status_lookup_failed:TimeoutError`. All report `retry_allowed=false`.
+- The scanner's independent open-order list check returned no unresolved open orders, but this does not reconcile the known Nobitex partial-fill record or the Wallex intent without an exchange order ID. Keep the startup gate closed.
+- `private.paper_triangle_legs` has 0 rows in the schema inventory. The scanner artifact's triangle-paper-orders file is also empty. Pair-paper audit results are a separate journal and must not be counted as triangle executions.
+
+### Confirmed deployed schema discrepancy
+
+- The deployed FK is named `exchange_order_events_exchange_client_order_id_fkey`, validated, and its `confdeltype` is `a` (NO ACTION).
+- Repository file `unpacked/sql/001_exchange_order_journal.sql` defines a differently named FK `fk_exchange_order_events_order` with `ON DELETE CASCADE`.
+- The applied Supabase migration history contains `create_private_exchange_order_journal`; the live catalog does not match the repository migration's FK name/delete action. This confirms schema drift or an earlier table definition; it is not safe to repair by deleting or rewriting existing order/event rows.
+- The earlier integration cleanup test deletes child events before parent orders. The historical FK failure still requires isolated reproduction against a disposable schema; do not weaken the production FK or alter production rows as a shortcut.
+
+### Required reconciliation before release
+
+- Keep `safe_to_submit=false`. Do not retry, cancel, delete, overwrite, or mark either quarantined record filled/canceled.
+- The next permitted investigation is a read-only authenticated lookup of the exact Nobitex order ID and a separate Wallex reconciliation using the available intent metadata, with account/API errors captured without exposing credentials. If those lookups remain unavailable, operator-side exchange statements/support evidence are required.
+- Only after both records are reconciled can an explicitly reviewed, forward-only schema migration be considered. No migration or DDL was applied in this review.
