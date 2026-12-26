@@ -445,3 +445,32 @@ No live order, cancellation, transfer, main update, or merge occurred.
 - Current branch HEAD after code and test commits: `2538c6fc4956efefa9eedec2db70317f1c1e7283`. No push-triggered workflow run was returned for this exact SHA at the time of this check; do not infer test success.
 - Workflow audit: autonomous scanner has separate cross-exchange and single-exchange steps, sets `ENABLE_LIVE_TRADING=false`, and requires durable PostgreSQL for both PAPER paths. It also restores/saves JSON state through GitHub Actions cache; cache is not a substitute for the durable PostgreSQL ledger.
 - Remaining release gate: run Python validation and the complete autonomous scanner on the exact current HEAD, then verify consecutive-run state restoration and live REST freshness. No main-branch change, merge, exchange order, cancellation, or transfer was performed.
+
+
+## 2026-12-26 exact-head verification — Telegram outbox and persistent-journal gate
+
+Reviewed branch head `78d46db5a38e63b9f6ec92f75f08db458ae9e195` on 2026-12-26. The branch compare against main reports 375 commits ahead and 0 behind; main remains `7761e4081b9d8df52bd494520a47a12b2aa6ea65`.
+
+### Exact-head Actions evidence
+
+- Python validation Run [51772874049](https://github.com/Tttir01/Valex-nobitex-arb/actions/runs/51772874049), run number 442, completed success on exact HEAD. Job `validate` completed success; setup, checkout, Python, secret-presence check (values not printed), dependencies, authenticated read-only order-endpoint checks, compile/tests/imports/public REST smoke, and artifact upload passed. Two conditional failure gates were skipped because their failure conditions were false.
+- Autonomous READ-ONLY scanner Run [51772874151](https://github.com/Tttir01/Valex-nobitex-arb/actions/runs/51772874151), run number 533, completed success on the same exact HEAD. Job `read-only-scan` completed success; all 23 operational steps passed, including full offline regression, cross-exchange scan, persistent paper audit, fresh-process idempotency, rollback-only three-leg PostgreSQL fixture, and separate single-exchange scan.
+- Scanner artifact `arbitrage-read-only-agent-51772874151`, ID 17843222709, was downloaded and inspected. It contains agent tests/scan logs, separate single-exchange log, risk state, Telegram state, triangle paper order state, and triangle paper risk state.
+- Regression log: 307 tests passed in 6.606 seconds; imports passed. Telegram metadata tests reject string, float, and boolean `next_part` values before any send, preserving the pending outbox. No real order action is involved.
+
+### Exact-head market and safety results
+
+- Cross-exchange: 293 markets requested; 293 books received; 37 invalid books (5 empty Wallex, 32 wide Wallex); 37 Wallex recovery failures; 512 candidates below minimum net profit; 0 qualifying opportunities; 0 paper attempts and 0 paper executions. Stale Wallex/Nobitex counts were 0 in this scan.
+- Separate single-exchange scan: Wallex 340 accepted books / 0 qualified; Nobitex 574 accepted books / 0 qualified.
+- Wallex bulk source log: HTTP 200, explicit Cache MISS, cache bypass enabled, response-age bounds 0.243..1.243 seconds, request elapsed 4.752 seconds; exchange event timestamp was not provided. Missing event timestamps must not be inferred from HTTP response age; triangle freshness remains fail-closed and <=180 seconds.
+- Telegram scan report sent successfully with qualifying=0. Single-exchange heartbeat was sent. No opportunity alert was generated.
+- Persistent order journal recovery still reports `backend=postgresql checked=2 unresolved=2 integrity_ok=true safe_to_submit=false`. The separate exchange open-order read-only check reports no unresolved exchange open orders; that does not reconcile the two internal journal records. This remains a hard release blocker; no automatic retry, deletion, mutation, or submission is allowed.
+- Paper audit: 2 pair executions / 4 filled pair legs; risk and ledger PnL both 17,623.44398340 Toman. Fresh-process replay was idempotent. The rollback-only three-leg PostgreSQL fixture passed. Triangle-specific persisted orders artifact was empty; do not confuse pair-paper rows with triangle-paper executions.
+- Telegram outbox metadata validation is stricter: checkpoint must be an actual integer (not bool/string/float), sent_at a nonnegative integer, alert keys a list of unique nonblank strings. Malformed pending metadata fails closed before sending or deleting the outbox. Ambiguous network acceptance can still duplicate the unconfirmed chunk because Telegram sendMessage has no idempotency key.
+
+### Release decision
+
+- Exact-head Python validation and autonomous scanner both passed on 2026-12-25.
+- Do not mark the system ready for paper submission while the persistent exchange-order journal has 2 unresolved records and `safe_to_submit=false`.
+- Resolve those records only by authorized, read-only inspection of the correct database/project and reconciliation against Wallex/Nobitex evidence. Do not guess the connected Supabase account or alter records.
+- Main was not changed; no merge, real order, cancellation, withdrawal, transfer, or live-mode activation occurred.
