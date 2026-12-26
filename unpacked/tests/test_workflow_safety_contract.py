@@ -38,5 +38,14 @@ class AutonomousWorkflowSafetyContractTests(unittest.TestCase):
         self.assertIn("Run READ-ONLY single-exchange triangular scan", self.source)
 
 
+    def test_order_journal_integration_uses_a_dedicated_test_database(self):
+        test_source = (ROOT / "unpacked" / "tests" / "test_postgres_order_store_integration.py").read_text(encoding="utf-8")
+        validation_workflow = (ROOT / ".github" / "workflows" / "test-python.yml").read_text(encoding="utf-8")
+        self.assertIn('os.getenv("SUPABASE_TEST_DB_URL"', test_source)
+        self.assertIn("PostgresExchangeOrderStore(dsn=TEST_DATABASE_URL)", test_source)
+        self.assertNotIn('os.getenv("SUPABASE_DB_URL"', test_source)
+        self.assertIn("SUPABASE_TEST_DB_URL: ${{ secrets.SUPABASE_TEST_DB_URL }}", validation_workflow)
+        self.assertNotIn("SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}", validation_workflow)
+
 if __name__ == "__main__":
     unittest.main()
