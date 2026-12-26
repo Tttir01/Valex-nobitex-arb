@@ -81,7 +81,7 @@ jobs:
         continue-on-error: true
         env:
           PYTHONPATH: unpacked
-          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          SUPABASE_TEST_DB_URL: ${{ secrets.SUPABASE_TEST_DB_URL }}
         run: |
           set +e
           python -m compileall -q unpacked
