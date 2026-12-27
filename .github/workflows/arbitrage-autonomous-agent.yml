@@ -122,7 +122,6 @@ jobs:
           PYTHONPATH: .
           PAPER_MODE: "true"
           ENABLE_LIVE_TRADING: "false"
-          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
         run: |
           set -o pipefail
           python -m unittest discover -s tests -p "test_*.py" -v 2>&1 | tee ../agent-tests.log
