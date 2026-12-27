@@ -36,6 +36,8 @@ class AutonomousWorkflowSafetyContractTests(unittest.TestCase):
     def test_cross_exchange_and_single_exchange_scans_remain_separate(self):
         self.assertIn("Run READ-ONLY cross-exchange scan", self.source)
         self.assertIn("Run READ-ONLY single-exchange triangular scan", self.source)
+        offline_tests = step_block(self.source, "Run full offline regression suite")
+        self.assertNotIn("SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}", offline_tests)
 
 
     def test_order_journal_integration_uses_a_dedicated_test_database(self):
