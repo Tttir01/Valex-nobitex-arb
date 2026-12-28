@@ -40,6 +40,23 @@ class AutonomousWorkflowSafetyContractTests(unittest.TestCase):
         self.assertNotIn("SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}", offline_tests)
 
 
+    def test_postgres_paper_fixtures_never_target_operational_database(self):
+        workflow = self.source
+        for step_name in (
+            "Verify durable paper retry idempotency (fresh Python process, isolated fixture)",
+            "Verify three-leg PostgreSQL transaction (rollback-only fixture)",
+        ):
+            block = step_block(workflow, step_name)
+            self.assertIn("SUPABASE_TEST_DB_URL: ${{ secrets.SUPABASE_TEST_DB_URL }}", block)
+            self.assertNotIn("SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}", block)
+
+        idempotency = (ROOT / "unpacked" / "scripts" / "test_paper_store_idempotency.py").read_text(encoding="utf-8")
+        triangle = (ROOT / "unpacked" / "scripts" / "test_triangle_paper_postgres_integration.py").read_text(encoding="utf-8")
+        self.assertIn('os.getenv("SUPABASE_TEST_DB_URL"', idempotency)
+        self.assertIn('os.getenv("SUPABASE_TEST_DB_URL"', triangle)
+        self.assertNotIn('os.getenv("SUPABASE_DB_URL"', idempotency)
+        self.assertNotIn('os.getenv("SUPABASE_DB_URL"', triangle)
+
     def test_order_journal_integration_uses_a_dedicated_test_database(self):
         test_source = (ROOT / "unpacked" / "tests" / "test_postgres_order_store_integration.py").read_text(encoding="utf-8")
         validation_workflow = (ROOT / ".github" / "workflows" / "test-python.yml").read_text(encoding="utf-8")
