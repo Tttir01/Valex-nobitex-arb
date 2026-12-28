@@ -51,9 +51,9 @@ def retry_in_fresh_process(dsn: str, execution_id: str) -> int:
 
 
 def main() -> int:
-    dsn = os.getenv("SUPABASE_DB_URL", "").strip()
+    dsn = os.getenv("SUPABASE_TEST_DB_URL", "").strip()
     if not dsn:
-        print("PAPER_IDEMPOTENCY_TEST_FAIL: SUPABASE_DB_URL is missing")
+        print("PAPER_IDEMPOTENCY_TEST_FAIL: SUPABASE_TEST_DB_URL is missing")
         return 2
 
     # Child mode deliberately runs in a separate interpreter/process.
