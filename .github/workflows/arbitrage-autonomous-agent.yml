@@ -179,7 +179,7 @@ jobs:
         working-directory: unpacked
         env:
           PYTHONPATH: .
-          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          SUPABASE_TEST_DB_URL: ${{ secrets.SUPABASE_TEST_DB_URL }}
         run: |
           python scripts/test_paper_store_idempotency.py
 
@@ -187,7 +187,7 @@ jobs:
         working-directory: unpacked
         env:
           PYTHONPATH: .
-          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          SUPABASE_TEST_DB_URL: ${{ secrets.SUPABASE_TEST_DB_URL }}
         run: |
           python scripts/test_triangle_paper_postgres_integration.py
 
