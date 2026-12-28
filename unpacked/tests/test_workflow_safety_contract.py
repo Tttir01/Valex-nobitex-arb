@@ -57,6 +57,21 @@ class AutonomousWorkflowSafetyContractTests(unittest.TestCase):
         self.assertNotIn('os.getenv("SUPABASE_DB_URL"', idempotency)
         self.assertNotIn('os.getenv("SUPABASE_DB_URL"', triangle)
 
+    def test_postgres_fixture_steps_are_gated_by_dedicated_test_database(self):
+        gate = step_block(self.source, "Detect dedicated PostgreSQL test database")
+        self.assertIn("SUPABASE_TEST_DB_URL: ${{ secrets.SUPABASE_TEST_DB_URL }}", gate)
+        self.assertIn('echo "configured=true" >> "$GITHUB_OUTPUT"', gate)
+        self.assertIn('echo "configured=false" >> "$GITHUB_OUTPUT"', gate)
+        for step_name in (
+            "Verify durable paper retry idempotency (fresh Python process, isolated fixture)",
+            "Verify three-leg PostgreSQL transaction (rollback-only fixture)",
+        ):
+            block = step_block(self.source, step_name)
+            self.assertIn("if: steps.postgres-test-db.outputs.configured == 'true'", block)
+        skipped = step_block(self.source, "Report PostgreSQL integration checks skipped")
+        self.assertIn("if: steps.postgres-test-db.outputs.configured == 'false'", skipped)
+        self.assertIn("operational", skipped)
+
     def test_order_journal_integration_uses_a_dedicated_test_database(self):
         test_source = (ROOT / "unpacked" / "tests" / "test_postgres_order_store_integration.py").read_text(encoding="utf-8")
         validation_workflow = (ROOT / ".github" / "workflows" / "test-python.yml").read_text(encoding="utf-8")
