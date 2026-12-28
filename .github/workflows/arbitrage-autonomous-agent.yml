@@ -211,7 +211,7 @@ jobs:
           echo "::warning::PostgreSQL idempotency and three-leg transaction checks were not run because the dedicated SUPABASE_TEST_DB_URL secret is missing."
           {
             echo "### PostgreSQL integration checks: SKIPPED"
-            echo "- Reason: dedicated `SUPABASE_TEST_DB_URL` secret is not configured."
+            echo '- Reason: dedicated SUPABASE_TEST_DB_URL secret is not configured.'
             echo "- Safety: the operational `SUPABASE_DB_URL` was not substituted; isolated database tests remain unverified."
           } >> "$GITHUB_STEP_SUMMARY"
 
