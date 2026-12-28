@@ -30,9 +30,9 @@ class BorrowedTransaction:
 
 
 def main() -> int:
-    dsn = os.getenv("SUPABASE_DB_URL", "").strip()
+    dsn = os.getenv("SUPABASE_TEST_DB_URL", "").strip()
     if not dsn:
-        print("TRIANGLE_PAPER_POSTGRES_INTEGRATION_FAIL: SUPABASE_DB_URL missing")
+        print("TRIANGLE_PAPER_POSTGRES_INTEGRATION_FAIL: SUPABASE_TEST_DB_URL missing")
         return 2
 
     execution_id = "triangle-db-rollback-test-" + uuid.uuid4().hex
