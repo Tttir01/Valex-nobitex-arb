@@ -175,7 +175,20 @@ jobs:
         run: |
           python scripts/audit_paper_store.py
 
+      - name: Detect dedicated PostgreSQL test database
+        id: postgres-test-db
+        env:
+          SUPABASE_TEST_DB_URL: ${{ secrets.SUPABASE_TEST_DB_URL }}
+        run: |
+          if [ -n "$SUPABASE_TEST_DB_URL" ]; then
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::SUPABASE_TEST_DB_URL is not configured; isolated PostgreSQL integration checks will be skipped. No production database will be used as a substitute."
+          fi
+
       - name: Verify durable paper retry idempotency (fresh Python process, isolated fixture)
+        if: steps.postgres-test-db.outputs.configured == 'true'
         working-directory: unpacked
         env:
           PYTHONPATH: .
@@ -184,12 +197,23 @@ jobs:
           python scripts/test_paper_store_idempotency.py
 
       - name: Verify three-leg PostgreSQL transaction (rollback-only fixture)
+        if: steps.postgres-test-db.outputs.configured == 'true'
         working-directory: unpacked
         env:
           PYTHONPATH: .
           SUPABASE_TEST_DB_URL: ${{ secrets.SUPABASE_TEST_DB_URL }}
         run: |
           python scripts/test_triangle_paper_postgres_integration.py
+
+      - name: Report PostgreSQL integration checks skipped
+        if: steps.postgres-test-db.outputs.configured == 'false'
+        run: |
+          echo "::warning::PostgreSQL idempotency and three-leg transaction checks were not run because the dedicated SUPABASE_TEST_DB_URL secret is missing."
+          {
+            echo "### PostgreSQL integration checks: SKIPPED"
+            echo "- Reason: dedicated `SUPABASE_TEST_DB_URL` secret is not configured."
+            echo "- Safety: the operational `SUPABASE_DB_URL` was not substituted; isolated database tests remain unverified."
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Run READ-ONLY single-exchange triangular scan
         working-directory: unpacked
