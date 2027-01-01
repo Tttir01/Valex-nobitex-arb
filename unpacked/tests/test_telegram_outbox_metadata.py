@@ -21,6 +21,10 @@ class TelegramOutboxMetadataTests(unittest.TestCase):
             self.assertEqual(path.read_text(encoding="utf-8"), original)
             self.assertIn(_OUTBOX_KEY, state)
 
+    def test_oversized_chunk_fails_closed_before_send(self):
+        self._check_rejected({"chunks": ["x" * 3801], "next_part": 0,
+                              "sent_at": 100, "alert_keys": ["BTC|wallex|nobitex"]})
+
     def test_missing_sent_at_fails_closed_before_send(self):
         self._check_rejected({"chunks": ["part 1"], "next_part": 0, "alert_keys": ["BTC|wallex|nobitex"]})
 
