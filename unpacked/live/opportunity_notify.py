@@ -90,8 +90,9 @@ def _send_pending_outbox(path: Path, state: dict) -> tuple[bool, bool]:
     if not isinstance(pending, dict):
         return False, True
     chunks = pending.get("chunks")
-    if not isinstance(chunks, list) or not chunks or not all(isinstance(part, str) and part for part in chunks):
-        log.error("Telegram outbox is invalid; refusing to discard pending report")
+    if (not isinstance(chunks, list) or not chunks
+            or not all(isinstance(part, str) and part and len(part) <= 3800 for part in chunks)):
+        log.error("Telegram outbox chunks are invalid or exceed the 3800-character limit; refusing to discard pending report")
         return True, False
     raw_next_part = pending.get("next_part", 0)
     # JSON checkpoints are written as integers by this module. Do not coerce
