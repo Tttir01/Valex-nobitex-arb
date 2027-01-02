@@ -29,7 +29,7 @@ Scope: `fix/wallex-triangle-freshness-paper` فقط؛ Wallex و Nobitex؛ READ-O
 
 ## موانع تحویل
 - روی SHA دقیق d957 فقط Python Validation موفق است؛ autonomous cross-exchange scan و دو single-exchange scan روی همین SHA شواهد ندارند.
-- یک تست DB در مجموعه 310تایی Skip شده؛ integration واقعی PostgreSQL روی DB اختصاصی هنوز اثبات نشده.
+- یک تست DB در مجموعه 310تایی Skip شده چون `SUPABASE_TEST_DB_URL` در job خالی بوده؛ integration واقعی PostgreSQL روی DB اختصاصی هنوز اثبات نشده. این یک مانع پیکربندی مشخص است، نه شکست تست.
 - REST smoke فقط BTCUSDT است؛ پوشش کامل بازار و تطبیق Bulk/Single را ثابت نمی‌کند.
 - رکوردهای unresolved تاریخی باید فقط‌خواندنی تطبیق داده شوند؛ retry یا mutation خودکار ممنوع.
 - تا رفع موانع، `safe_to_submit=false` حفظ شود.
